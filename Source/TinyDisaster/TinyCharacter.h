@@ -1,0 +1,61 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "TinyCharacter.generated.h"
+
+class UInputMappingContext;
+class UInputAction;
+class UCameraComponent;
+class USpringArmComponent;
+class ATinyItem;
+class UExplorerVisual;
+struct FInputActionValue;
+
+UCLASS()
+class TINYDISASTER_API ATinyCharacter : public ACharacter
+{
+    GENERATED_BODY()
+public:
+    ATinyCharacter();
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void Landed(const FHitResult& Hit) override;
+    virtual void OnJumped_Implementation() override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Component) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+    UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<UExplorerVisual> Explorer;
+    UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<USpringArmComponent> Boom;
+    UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<UCameraComponent> Camera;
+    UPROPERTY(Replicated) uint8 Seat=0;
+    UPROPERTY(Replicated) TObjectPtr<ATinyItem> Carry;
+    bool bFirstPerson=false;
+    ATinyItem* Target() const;
+    void Drop(bool bThrow);
+    void ToggleView();
+    void Interact();
+    void Release();
+    UFUNCTION(Server,Reliable) void ServerUse(ATinyItem* Item);
+    UFUNCTION(Server,Reliable) void ServerRelease(bool bThrow);
+    UFUNCTION(Server,Reliable) void ServerSprint(bool bActive);
+    void Sprint(bool bActive);
+private:
+    UPROPERTY() TObjectPtr<UInputMappingContext> Keys;
+    UPROPERTY() TArray<TObjectPtr<UInputAction>> Actions;
+    void Forward(const FInputActionValue& Value);
+    void Strafe(const FInputActionValue& Value);
+    void Look(const FInputActionValue& Value);
+    void Turn(const FInputActionValue& Value);
+    void StartRunning();
+    void StopRunning();
+    void Duck();
+    void Stand();
+    void DoJump();
+    bool Playing() const;
+    float HeldTime=0, StepDistance=0;
+    bool bPressed=false,bAltStep=false;
+    int32 LastSeat=-1;
+    bool bLastCarry=false;
+    double NextUse=0;
+};
