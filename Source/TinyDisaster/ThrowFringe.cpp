@@ -242,4 +242,4 @@ void AThrowFringe::DrawThread(FThreadState& T, bool bCreate)
             Ring(Centre, Axis, Frame, T.Radius * (.55 - .51 * V * V), A, .875 + V * .125, 5, J == 0);
         }
     }
-}\n
+}

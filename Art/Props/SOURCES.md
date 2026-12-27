@@ -23,4 +23,4 @@ The AA and water multipacks examined had unlabelled pastel cells and low-detail 
 
 1. Keep the supplied Art/PropMaps or regenerate it on Windows with Python, NumPy and Pillow. Name the three archives Cork001.zip, Plastic013B.zip and SurfaceImperfections008.zip. Run `python build_maps.py path/to/archives`.
 2. From Art/Props run `blender --factory-startup -b -t 4 -P build_props.py` in Blender 4.0. Measurements are authored in millimetres and converted to metres at export.
-3. Keep the PropMaps directory next to Props for relative texture paths. FBX slot names starting with P_ refer to Art/PropMaps/slots.json. Remaining slots reference Art/Room/palette.json. The UV scale is baked in UV0.\n
+3. Keep the PropMaps directory next to Props for relative texture paths. FBX slot names starting with P_ refer to Art/PropMaps/slots.json. Remaining slots reference Art/Room/palette.json. The UV scale is baked in UV0.

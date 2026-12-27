@@ -377,4 +377,4 @@ export('Cork')
 for i,ob in enumerate(scene.objects):
     ob.location=((i%4)*.08,(i//4)*.054,0)
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(out/'Props.blend'),compress=True)\n
+bpy.ops.wm.save_as_mainfile(filepath=str(out/'Props.blend'),compress=True)

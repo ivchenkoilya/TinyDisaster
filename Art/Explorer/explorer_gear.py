@@ -133,4 +133,4 @@ def fit_gear(body,rig,cap):
     body.select_set(True)
     bpy.context.view_layer.objects.active=body
     bpy.ops.object.join()
-    rig.select_set(True)\n
+    rig.select_set(True)

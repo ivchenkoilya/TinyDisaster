@@ -78,4 +78,4 @@ for stem,names in [('dice',['Dice']),('eraser',['Rubber','Wrap']),('spool-of-thr
         normal=Image.merge('RGB',(x,ImageOps.invert(y),z))
         save(name,np.array(color)*.89+wear[...,None],normal,np.array(r)+wear*1.6)
         slot(name)
-(dst/'slots.json').write_text(json.dumps(slots,indent=2)+'\n')\n
+(dst/'slots.json').write_text(json.dumps(slots,indent=2)+'\n')

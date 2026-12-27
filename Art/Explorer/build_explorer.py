@@ -198,4 +198,4 @@ bpy.ops.object.modifier_move_to_index(modifier=m.name,index=0)
 bpy.ops.object.modifier_apply(modifier=m.name)
 gear.fit_gear(body,rig,cap)
 print('faces',len(body.data.polygons))
-bpy.ops.export_scene.fbx(filepath=str(D/'SK_Explorer.fbx'),use_selection=True,object_types={'MESH','ARMATURE'},bake_anim=False,use_armature_deform_only=False,add_leaf_bones=False,mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z')\n
+bpy.ops.export_scene.fbx(filepath=str(D/'SK_Explorer.fbx'),use_selection=True,object_types={'MESH','ARMATURE'},bake_anim=False,use_armature_deform_only=False,add_leaf_bones=False,mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z')

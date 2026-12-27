@@ -162,4 +162,4 @@ print('Loop pile', obj.dimensions, len(faces),'triangles',len(verts),'verts')
 bpy.ops.export_scene.fbx(filepath=str(Path(__file__).resolve().with_name('Loops.fbx')),
                          object_types={'MESH'}, use_selection=True, use_mesh_modifiers=True,
                          bake_anim=False, axis_forward='-Y', axis_up='Z', apply_unit_scale=True,
-                         mesh_smooth_type='FACE', use_triangles=True, add_leaf_bones=False)\n
+                         mesh_smooth_type='FACE', use_triangles=True, add_leaf_bones=False)

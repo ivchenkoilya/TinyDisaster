@@ -56,4 +56,4 @@ private:
 
     void DrawThread(FThreadState& Thread, bool bCreate);
     void Simulate(FThreadState& Thread, bool bNear);
-};\n
+};
