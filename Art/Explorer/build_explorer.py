@@ -1,5 +1,6 @@
-"""Blender 4.0: blender -b --factory-startup -P build_explorer.py -- hiker-rigged.glb.
+"""Blender 4.0: blender -b --factory-startup -P build_explorer.py -- hiker-rigged.glb baseball-cap.glb.
 Input from https://grab3d.com/dl/hiker-rigged/hiker-rigged.glb, CC0. See ASSET_LICENSES.
+Baseball cap: https://grab3d.com/dl/baseball-cap/baseball-cap.glb (Grab3D, CC0).
 """
 from pathlib import Path
 import bpy, sys, hashlib, math
@@ -27,15 +28,15 @@ def frame(loc, qs):
     x,y,z = loc
     return '{%d,%d,%d,{%s}}'%(round(-y*100),round(-x*100),round(z*100),','.join(f(qs[b.name]) for b in bones))
 
-def manual(crouch=False, carry=False, air=False, phase=None):
+def manual(crouch=False, air=False, phase=None):
     qs={b.name:Quaternion() for b in bones}
     def aim(a,b,target):
         v=rig.data.bones[b].head_local-rig.data.bones[a].head_local
         qs[a]=v.rotation_difference(Vector(target))
-    lean = 55 if crouch else 6 if air else 2
+    lean = 52 if crouch else 6 if air else 2
     for name in ('Spine02','Spine01','Spine','LeftShoulder','RightShoulder','neck'):
         qs[name] = Quaternion((1,0,0),math.radians(lean))
-    qs['Hips']=Quaternion((1,0,0),math.radians(26 if crouch else 0))
+    qs['Hips']=Quaternion((1,0,0),math.radians(30 if crouch else 0))
     qs['Head']=Quaternion((1,0,0),math.radians(lean*.32))
     for s,side in [(1,'Left'),(-1,'Right')]:
         flex=s*math.sin(phase) if phase is not None else 0
@@ -59,17 +60,16 @@ def manual(crouch=False, carry=False, air=False, phase=None):
             ankle=head(side+'Foot')
             a,b=(hip-knee).length,(knee-ankle).length
             hip_z=51.5+(qs['Hips']@(hip-head('Hips'))).z
-            reach=Vector((s*4,-10-11*flex,ankle.z-hip_z+6*lift))
+            # Stagger the resting feet and counter-swing the arms beside the knees.
+            step = 20*flex if phase is not None else 7*s
+            reach=Vector((s*5,-10-step,ankle.z-hip_z+7*lift))
             along=(a*a-b*b+reach.length_squared)/(2*reach.length_squared)
             pole=Vector((s*.13,-1,0))
             axis=(pole-pole.project(reach)).normalized()
             thigh=reach*along+axis*math.sqrt(max(0,a*a-(reach*along).length_squared))
             calf=reach-thigh
-            upper=(s*7,2,-24)
-            fore=(s*2,-25,-5)
-        if carry:
-            upper=(s*4,-17,-20)
-            fore=(-s*6,-25,9)
+            upper=(s*8,11+step*.58,-23)
+            fore=(s*2,-20+step*.28,-16-step*.44)
         aim(side+'UpLeg',side+'Leg',thigh)
         aim(side+'Leg',side+'Foot',calf)
         aim(side+'Arm',side+'ForeArm',upper)
@@ -83,7 +83,6 @@ with (D/'ExplorerPose.inl').open('w',encoding='utf8') as out:
     print('const FName Joints[] = {%s};'%','.join('TEXT("%s")'%b.name for b in bones),file=out)
     print('struct FSample { int16 X, Y, Z; int16 Q[NumJoints][4]; };',file=out)
     print('constexpr FSample Idle = '+manual()+';',file=out)
-    print('constexpr FSample Carry = '+manual(carry=True)+';',file=out)
     print('constexpr FSample Jump = '+manual(air=True)+';',file=out)
     print('constexpr FSample Low = '+manual(crouch=True)+';',file=out)
     print('constexpr FSample Crawl[] = {',file=out)
@@ -110,6 +109,9 @@ with (D/'ExplorerPose.inl').open('w',encoding='utf8') as out:
 if '--poses-only' in sys.argv:
     print('Updated pose table only.')
     sys.exit(0)
+sys.path.insert(0,str(D))
+import explorer_gear as gear
+cap=gear.load_cap(Path(sys.argv[sys.argv.index('--')+2]))
 rig.animation_data_clear()
 rig.data.pose_position='REST'
 bpy.context.view_layer.update()
@@ -137,26 +139,28 @@ for m in (2,4,8,16,32,64,128,256):
     for batch in np.array_split(np.flatnonzero(indices),1+indices.sum()*len(weights)//500000):
         x,y,z=(weights@pos[batch]).reshape(-1,3).T
         u,v=(weights@st[batch]).reshape(-1,2).astype(int).clip(0,n-1).T
-        mask[v,u]=np.where((z>165)|((y<1)&(z>155)),4,np.where((z>92)&(y>9)&(np.abs(x)<21),2,np.where(z>94,1,3)))
+        mask[v,u]=np.where((z>165)|((y<1)&(z>155)),4,np.where((z>92)&(y>9)&(np.abs(x)<21),
+                            np.where(z>108,2,5),np.where(z>94,1,3)))
 for i in range(7):
     v=np.maximum(np.roll(mask,1,axis=0),np.roll(mask,-1,axis=0))
     h=np.maximum(np.roll(mask,1,axis=1),np.roll(mask,-1,axis=1))
     mask=np.where(mask!=0,mask,np.maximum(v,h))
 r,g,b=pixels[:,:,:3].transpose(2,0,1)
-fleece=(r>g*2.5)&(r>b*2.1)&((mask==1)|(mask==2)|((mask==3)&(r>g*4)))
+fleece=(r>g*2.2)&(r>b*2.1)&((mask!=4)|((mask==4)&(r>g*4.5)))
 pack=(mask==2)&(~fleece)
-hair=(mask==4)&(r>g*2.1)&(g>b*1.9)
+hair=(mask==4)&(r>g*1.8)&(g>b*1.70)&(~fleece)
 trousers=(mask==3)&(r<g*1.4)&(~fleece)
 palettes=[
-    ((.37,.36,.20),(1,.49,.075),(.99,.76,.50),(.29,.34,.35)),
-    ((.09,.34,.38),(.11,.52,.57),(.55,.56,.58),(.15,.15,.20)),
-    ((1,.37,.04),(.09,.37,.41),(.42,.50,.58),(.32,.22,.19)),
-    ((.90,.08,.05),(.43,.32,.17),(.34,.44,.47),(.85,.8,.7))]
+    ((.44,.445,.29),(.95,.62,.12),(.98,.79,.57),(.29,.22,.15)),
+    ((.14,.43,.44),(.12,.45,.47),(.55,.56,.58),(.15,.15,.20)),
+    ((.93,.54,.055),(.09,.37,.41),(.42,.50,.58),(.32,.22,.19)),
+    ((.75,.20,.13),(.43,.32,.17),(.34,.44,.47),(.85,.8,.7))]
 for i,(coat,bag,pants,h) in enumerate(palettes):
     t=pixels.copy()
-    for m,tint,value in [(fleece,coat,r),(pack,bag,g*4.4),(hair,h,r),(trousers,pants,g*1.6)]:
+    for m,tint,value in [(fleece,coat,r),(pack,bag,g*4.0),((mask==5)&(~fleece),(.45,.32,.20),g*3.1),(hair,h,r),(trousers,pants,g*1.6)]:
         t[m,:3]=value[m,None]*tint
     tex.pixels.foreach_set(t.ravel())
+    gear.atlas(tex,'baseball-cap_body_basecolor',i)
     tex.filepath_raw=str(D/('T_Explorer_%d.png'%i))
     tex.file_format='PNG'
     tex.save()
@@ -164,6 +168,7 @@ normal=bpy.data.images['rig_normal']
 normal.pixels.foreach_get(pixels.ravel())
 pixels[:,:,1]=1-pixels[:,:,1]
 normal.pixels.foreach_set(pixels.ravel())
+gear.atlas(normal,'baseball-cap_body_normal')
 normal.filepath_raw=str(D/'T_Explorer_N.png')
 normal.file_format='PNG'
 normal.save()
@@ -191,5 +196,6 @@ m.ratio=.28
 m.use_collapse_triangulate=True
 bpy.ops.object.modifier_move_to_index(modifier=m.name,index=0)
 bpy.ops.object.modifier_apply(modifier=m.name)
+gear.fit_gear(body,rig,cap)
 print('faces',len(body.data.polygons))
-bpy.ops.export_scene.fbx(filepath=str(D/'SK_Explorer.fbx'),use_selection=True,object_types={'MESH','ARMATURE'},bake_anim=False,use_armature_deform_only=False,add_leaf_bones=False,mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z')
+bpy.ops.export_scene.fbx(filepath=str(D/'SK_Explorer.fbx'),use_selection=True,object_types={'MESH','ARMATURE'},bake_anim=False,use_armature_deform_only=False,add_leaf_bones=False,mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z')\n

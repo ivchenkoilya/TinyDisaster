@@ -1,0 +1,122 @@
+{
+  "P_Cork": {
+    "maps": "Cork",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.0
+  },
+  "P_Cap": {
+    "maps": "Cap",
+    "tint": [
+      0.035,
+      0.12,
+      0.23
+    ],
+    "roughness": 0.87,
+    "metallic": 0.0
+  },
+  "P_Resin": {
+    "maps": "Cap",
+    "tint": [
+      0.46,
+      0.117,
+      0.041
+    ],
+    "roughness": 0.68,
+    "metallic": 0.0
+  },
+  "P_Ivory": {
+    "maps": "Cap",
+    "tint": [
+      0.87,
+      0.78,
+      0.64
+    ],
+    "roughness": 0.9,
+    "metallic": 0.0
+  },
+  "P_Nickel": {
+    "maps": "Nickel",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.94
+  },
+  "P_Alloy": {
+    "maps": "Nickel",
+    "tint": [
+      1.0,
+      0.7,
+      0.32
+    ],
+    "roughness": 1.12,
+    "metallic": 0.86
+  },
+  "P_Sleeve": {
+    "maps": "Sleeve",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.13
+  },
+  "P_Dice": {
+    "maps": "Dice",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.0
+  },
+  "P_Rubber": {
+    "maps": "Rubber",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.0
+  },
+  "P_Wrap": {
+    "maps": "Wrap",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.0
+  },
+  "P_Thread": {
+    "maps": "Thread",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.0
+  },
+  "P_Pencil": {
+    "maps": "Pencil",
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 1.0,
+    "metallic": 0.0
+  }
+}

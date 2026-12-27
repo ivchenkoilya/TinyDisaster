@@ -30,8 +30,12 @@ ATinyCharacter::ATinyCharacter()
     Move->JumpZVelocity=490;
     Move->AirControl=.36f;
     Move->Mass=62;
-    Move->PushForceFactor=1600;
-    Move->InitialPushForceFactor=85;
+    Move->StandingDownwardForceScale=0;
+    Move->bIgnoreBaseRotation=true;
+    Move->bImpartBaseAngularVelocity=false;
+    Move->PushForceFactor=320;
+    Move->InitialPushForceFactor=36;
+    Move->RepulsionForce=0;
     Move->bOrientRotationToMovement=true;
     Move->RotationRate=FRotator(0,580,0);
     bUseControllerRotationYaw=false;
@@ -40,13 +44,14 @@ ATinyCharacter::ATinyCharacter()
     Boom=CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
     Boom->SetupAttachment(RootComponent);
     Boom->bUsePawnControlRotation=true;
-    Boom->TargetArmLength=398;
+    Boom->TargetArmLength=388;
     Boom->TargetOffset=FVector(0,0,69);
-    Boom->SocketOffset=FVector(0,36,6);
+    Boom->SocketOffset=FVector(0,34,6);
     Boom->ProbeSize=10;
     Boom->bEnableCameraLag=true;
-    Boom->CameraLagSpeed=19;
-    Boom->CameraLagMaxDistance=30;
+    Boom->CameraLagSpeed=14;
+    Boom->CameraLagMaxDistance=48;
+    Boom->bUseCameraLagSubstepping=true;
     Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
     Camera->SetupAttachment(Boom,USpringArmComponent::SocketName);
     Camera->FieldOfView=86;
@@ -112,7 +117,7 @@ void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
     Key(EKeys::SpaceBar,&ATinyCharacter::DoJump,&ATinyCharacter::StopJumping);
     Key(EKeys::V,&ATinyCharacter::ToggleView);
     Key(EKeys::E,&ATinyCharacter::Interact);
-    Key(EKeys::G,&ATinyCharacter::Release,&ATinyCharacter::Release);
+    Key(EKeys::G,&ATinyCharacter::BeginRelease,&ATinyCharacter::Release);
     Sub->AddMappingContext(Keys,0);
 }
 void ATinyCharacter::Forward(const FInputActionValue& V)
@@ -123,8 +128,8 @@ void ATinyCharacter::Strafe(const FInputActionValue& V)
 {
     if(Playing())AddMovementInput(FRotator(0,GetControlRotation().Yaw+90,0).Vector(),V.Get<float>());
 }
-void ATinyCharacter::Turn(const FInputActionValue& V){if(Playing())AddControllerYawInput(.125f*V.Get<float>());}
-void ATinyCharacter::Look(const FInputActionValue& V){if(Playing())AddControllerPitchInput(.125f*V.Get<float>());}
+void ATinyCharacter::Turn(const FInputActionValue& V){if(Playing())AddControllerYawInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
+void ATinyCharacter::Look(const FInputActionValue& V){if(Playing())AddControllerPitchInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
 void ATinyCharacter::DoJump(){if(Playing())Jump();}
 void ATinyCharacter::Duck(){if(Playing())Crouch();}
 void ATinyCharacter::Stand(){UnCrouch();}
@@ -140,29 +145,71 @@ void ATinyCharacter::ToggleView()
 {
     if(!Playing())return;
     bFirstPerson=!bFirstPerson;
-    Boom->TargetArmLength=bFirstPerson?0:398;
-    Boom->SocketOffset=bFirstPerson?FVector::ZeroVector:FVector(0,36,6);
+    Boom->TargetArmLength=bFirstPerson?0:388;
+    Boom->SocketOffset=bFirstPerson?FVector::ZeroVector:FVector(0,34,6);
     Boom->bEnableCameraLag=!bFirstPerson;
     Explorer->SetFirstPerson(bFirstPerson);
-    bUseControllerRotationYaw=bFirstPerson;
-    GetCharacterMovement()->bOrientRotationToMovement=!bFirstPerson;
+    bUseControllerRotationYaw=bFirstPerson || Carry;
+    GetCharacterMovement()->bOrientRotationToMovement=!bUseControllerRotationYaw;
 }
 void ATinyCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
     if(LastSeat!=Seat){LastSeat=Seat; Explorer->SetStyle(Seat);}
-    if(bLastCarry!=(Carry!=nullptr)){bLastCarry=!!Carry; Explorer->SetCarrying(bLastCarry);}
-    if(Carry && HasAuthority()) Carry->Follow();
+    if(bLastCarry!=(Carry!=nullptr))
+    {
+        bLastCarry=!!Carry;
+        Explorer->SetCarrying(bLastCarry);
+        bUseControllerRotationYaw=bFirstPerson || bLastCarry;
+        GetCharacterMovement()->bOrientRotationToMovement=!bUseControllerRotationYaw;
+        if(!bLastCarry)bPressed=false;
+    }
+    // Ownership and the lift's starting transform arrive independently.
+    if(IsValid(Carry) && Carry->Holder==this)Carry->Follow();
     if(IsLocallyControlled())
     {
         if(bPressed)HeldTime+=Dt;
         const float Eye=bFirstPerson?(bIsCrouched?39:68):(bIsCrouched?52:69);
-        Boom->TargetOffset.Z=FMath::FInterpTo(Boom->TargetOffset.Z,double(Eye),Dt,16.);
+        const float Pace=GetVelocity().Size2D();
+        const bool Grounded=GetCharacterMovement()->IsMovingOnGround();
+        const float Run=FMath::Clamp((Pace-400.f)/340.f,0.f,1.f);
+        const float StrideLength=bIsCrouched?94.f:FMath::Lerp(205.f,340.f,Run);
+        if(Grounded)Stride=FMath::Fmod(Stride+Dt*Pace*2.f*UE_PI/StrideLength,2.f*UE_PI);
+        Bob=FMath::FInterpTo(Bob,Grounded?FMath::Clamp(Pace/420.f,0.f,1.f)*(1.f+.65f*Run):0.f,Dt,11.f);
+        Landing=FMath::FInterpTo(Landing,0.f,Dt,12.f);
+        const double Amplitude=Bob*(bFirstPerson?1.25:1.85);
+        Boom->SocketOffset=FVector(0,(bFirstPerson?0.:34.)+.73*Amplitude*FMath::Sin(Stride),
+            (bFirstPerson?0.:6.)-Amplitude*FMath::Cos(2*Stride)-Landing);
+        // Filter sub-centimetre solver motion on a resting rigid body even
+        // in first person, where spring-arm lag is deliberately disabled.
+        const double Height=GetActorLocation().Z;
+        const auto* Base=Cast<UPrimitiveComponent>(GetMovementBaseObject());
+        const bool OnProp=Grounded && Pace<8.f && Base && Base->IsSimulatingPhysics();
+        if(!bOnProp || !OnProp || FMath::Abs(Height-StableFloorZ)>4.)StableFloorZ=Height;
+        else if(FMath::Abs(Height-StableFloorZ)>.6)StableFloorZ=FMath::FInterpTo(StableFloorZ,Height,Dt,7.);
+        bOnProp=OnProp;
+        const double Pivot=FMath::FInterpTo(Boom->TargetOffset.Z,double(Eye),Dt,13.);
+        Boom->TargetOffset.Z=OnProp?Eye+StableFloorZ-Height:Pivot;
         if(auto* PC=Cast<ATinyController>(Controller))
             Camera->SetFieldOfView(bFirstPerson?PC->FOV:86);
     }
     if(GetCharacterMovement()->IsMovingOnGround() && GetVelocity().Size2D()>20)
     {
+        if(HasAuthority())
+        {
+            const FVector Boot=GetActorLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-7);
+            for(TActorIterator<ATinyItem> It(GetWorld());It;++It)
+            {
+                if(It->Holder||It->Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
+                    FVector::DistSquared(Boot,It->GetActorLocation())>225.*225.)continue;
+                FVector Nearest;
+                const float Distance=It->Body->GetClosestPointOnCollision(Boot,Nearest);
+                if(Distance<0 || Distance>35)continue;
+                const FVector Normal=(Nearest-Boot).GetSafeNormal2D();
+                const double Speed=FVector::DotProduct(Normal,GetVelocity()-It->Body->GetPhysicsLinearVelocity());
+                if(Speed>15)It->Body->AddImpulseAtLocation(Normal*It->Mass*FMath::Min(Speed*.44,220.)*FMath::Min(Dt*22.,1.),Nearest);
+            }
+        }
         StepDistance+=Dt*GetVelocity().Size2D();
         if(StepDistance>(bIsCrouched?95:145))
         {
@@ -176,7 +223,12 @@ void ATinyCharacter::Tick(float Dt)
     }
 }
 void ATinyCharacter::OnJumped_Implementation(){Super::OnJumped_Implementation();TinyAudio::At(this,TEXT("Jump"),.31f);}
-void ATinyCharacter::Landed(const FHitResult& Hit){Super::Landed(Hit);TinyAudio::At(this,TEXT("Land"),.6f);}
+void ATinyCharacter::Landed(const FHitResult& Hit)
+{
+    Landing=FMath::Clamp(float(-GetVelocity().Z-170.)*.019f,0.f,9.f);
+    Super::Landed(Hit);
+    if(Landing>1)TinyAudio::At(this,TEXT("Land"),.6f);
+}
 ATinyItem* ATinyCharacter::Target() const
 {
     FVector Eye=GetPawnViewLocation();
@@ -211,22 +263,28 @@ void ATinyCharacter::ServerUse_Implementation(ATinyItem* Item)
     if(!IsValid(Item)||Carry||Item->Holder||GetWorld()->GetTimeSeconds()<NextUse||Target()!=Item)return;
     if(GetCharacterMovement()->MovementMode==MOVE_None)return;
     NextUse=GetWorld()->GetTimeSeconds()+.15;
+    if(!Item->SetGrip(this))return;
     Carry=Item;
-    Item->SetGrip(this);
     UE_LOG(LogTemp,Display,TEXT("TD pickup slot=%u item=%s"),Seat,*Item->Model);
+}
+void ATinyCharacter::BeginRelease()
+{
+    bPressed=Playing() && Carry;
+    HeldTime=0;
 }
 void ATinyCharacter::Release()
 {
-    if(!bPressed){bPressed=Playing() && Carry; HeldTime=0;return;}
+    if(!bPressed)return;
     bPressed=false;
     if(Playing())ServerRelease(HeldTime>.24f);
 }
-void ATinyCharacter::ServerRelease_Implementation(bool bThrow){Drop(bThrow);}
-void ATinyCharacter::Drop(bool bThrow)
+void ATinyCharacter::ServerRelease_Implementation(bool bThrow){Drop(bThrow,false);}
+void ATinyCharacter::Drop(bool bThrow,bool bForce)
 {
+    if(!HasAuthority())return;
     if(IsValid(Carry) && Carry->Holder==this)
     {
-        Carry->SetGrip(nullptr,bThrow);
+        if(!Carry->SetGrip(nullptr,bThrow,bForce))return;
         UE_LOG(LogTemp,Display,TEXT("TD release slot=%u item=%s throw=%d"),Seat,*Carry->Model,bThrow);
     }
     Carry=nullptr;

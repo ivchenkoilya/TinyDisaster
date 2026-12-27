@@ -16,8 +16,52 @@ for name,values in json.loads((out.parent/'Room'/'palette.json').read_text()).it
     m=bpy.data.materials.new(name)
     m.diffuse_color=(*values['linear'],1.)
     m.roughness=values['roughness']
-    if name in ('Brass','Steel'): m.metallic=.85
+    if name in ('P_Alloy','P_Nickel'): m.metallic=.85
     materials[name]=m
+import bmesh
+from math import atan2, hypot
+maps=out.parent/'PropMaps'
+for name,opts in json.loads((maps/'slots.json').read_text()).items():
+    m=bpy.data.materials.new(name)
+    m.use_nodes=True
+    m.metallic=opts['metallic']
+    ns=m.node_tree.nodes
+    link=m.node_tree.links.new
+    bs=ns.get('Principled BSDF')
+    bs.inputs['Metallic'].default_value=m.metallic
+    def texture(channel,y):
+        t=ns.new('ShaderNodeTexImage')
+        t.location=(-1050,y)
+        t.image=bpy.data.images.load(str(maps/(opts['maps']+'_'+channel+'.jpg')),check_existing=True)
+        if channel!='BaseColor':t.image.colorspace_settings.name='Non-Color'
+        # Convert to relative paths only after all shared images have loaded.
+        return t.outputs['Color']
+    col=ns.new('ShaderNodeMixRGB')
+    col.location=(-650,400)
+    col.blend_type='MULTIPLY'
+    col.inputs[0].default_value=1
+    col.inputs[2].default_value=(*opts['tint'],1.)
+    link(texture('BaseColor',430),col.inputs[1])
+    link(col.outputs[0],bs.inputs['Base Color'])
+    rough=ns.new('ShaderNodeMath')
+    rough.location=(-650,100)
+    rough.operation='MULTIPLY'
+    rough.inputs[1].default_value=opts['roughness']
+    link(texture('Roughness',100),rough.inputs[0])
+    link(rough.outputs[0],bs.inputs['Roughness'])
+    flip=ns.new('ShaderNodeVectorMath')
+    flip.location=(-700,-200)
+    flip.operation='MULTIPLY_ADD'
+    flip.inputs[1].default_value=(1,-1,1)
+    flip.inputs[2].default_value=(0,1,0)
+    link(texture('NormalDX',-230),flip.inputs[0])
+    nm=ns.new('ShaderNodeNormalMap')
+    nm.location=(-440,-200)
+    link(flip.outputs[0],nm.inputs['Color'])
+    link(nm.outputs[0],bs.inputs['Normal'])
+    materials[name]=m
+for image in bpy.data.images:
+    if image.filepath and image.users: image.filepath='//../PropMaps/'+Path(image.filepath).name
 objects=[]
 def finish(m,bev=0):
     ob=bpy.context.object
@@ -25,7 +69,7 @@ def finish(m,bev=0):
     if bev:
         mod=ob.modifiers.new('Edge','BEVEL')
         mod.width=bev
-        mod.segments=3
+        mod.segments=2 if m=='P_Cap' else 3
         mod.limit_method='ANGLE'
         bpy.ops.object.modifier_apply(modifier=mod.name)
     objects.append(ob)
@@ -86,7 +130,7 @@ def spin(axis,deg,parts=None):
     mat=Matrix.Rotation(radians(deg),4,axis)
     for ob in objects if parts is None else parts:ob.matrix_world=mat@ob.matrix_world
 
-def export(name):
+def export(name,imported=False):
     bpy.ops.object.select_all(action='DESELECT')
     for ob in objects:ob.select_set(True)
     bpy.context.view_layer.objects.active=objects[0]
@@ -100,21 +144,37 @@ def export(name):
     centre=sum((Vector(a) for a in ob.bound_box),Vector())/8
     for v in me.vertices:v.co=(v.co-centre)/1000.
     me.update()
-    while len(me.uv_layers):me.uv_layers.remove(me.uv_layers[0])
-    uv=me.uv_layers.new(name='Metres')
-    for face in me.polygons:
-        axis=max(range(3),key=lambda i:abs(face.normal[i]))
-        factor=1 if face.normal[axis]>0 else -1
-        for li in face.loop_indices:
-            co=me.vertices[me.loops[li].vertex_index].co
-            uv.data[li].uv=(factor*co[(axis+1)%3],co[(axis+2)%3])
-    if bpy.app.version >= (4,1,0):
+    if not imported:
+        while len(me.uv_layers): me.uv_layers.remove(me.uv_layers[0])
+        uv=me.uv_layers.new(name='UVMap')
+        for face in me.polygons:
+            if face.material_index>=len(me.materials):face.material_index=0
+            mat=me.materials[face.material_index].name
+            axis=max(range(3),key=lambda i:abs(face.normal[i]))
+            factor=1 if face.normal[axis]>0 else -1
+            x0,y0,z0=face.center*1000
+            mid=atan2(z0,-y0)
+            for li in face.loop_indices:
+                co=me.vertices[me.loops[li].vertex_index].co*1000
+                x,y,z=co
+                if mat in ('P_Sleeve','P_Cork') and abs(face.normal.x)<.81:
+                    th=atan2(z,-y)
+                    th+=2*pi*round((mid-th)/(2*pi))
+                    if mat=='P_Sleeve':uv.data[li].uv=((x+24.99)/48.5,.25+th/(2*pi))
+                    else:uv.data[li].uv=(.5+x/62,th/(2*pi)+.5)
+                else:
+                    scale=42. if mat.startswith('P_') else 1000.
+                    uv.data[li].uv=(.5+factor*co[(axis+1)%3]/scale,.5+co[(axis+2)%3]/scale)
+    if imported:
+        for f in me.polygons:f.use_smooth=True
+    elif bpy.app.version >= (4,1,0):
         bpy.ops.object.shade_smooth_by_angle(angle=radians(45))
     else:
         bpy.ops.object.shade_smooth(use_auto_smooth=True,auto_smooth_angle=radians(45))
-    mod=ob.modifiers.new('Highlights','WEIGHTED_NORMAL')
-    mod.keep_sharp=True
-    bpy.ops.object.modifier_apply(modifier=mod.name)
+    if not imported:
+        mod=ob.modifiers.new('Highlights','WEIGHTED_NORMAL')
+        mod.keep_sharp=True
+        bpy.ops.object.modifier_apply(modifier=mod.name)
     bpy.context.view_layer.update()
     me.calc_loop_triangles()
     print('PROP',name,[round(d*1000,3) for d in ob.dimensions],len(me.loop_triangles),flush=True)
@@ -123,22 +183,71 @@ def export(name):
         mesh_smooth_type='FACE',add_leaf_bones=False)
     objects.clear()
 
-# Jacket, insulating rings, rolled steel contact and raised printed markings.
-disk('Steel',7.1,-25.25,23.73,.31,64)
-disk('Rubber',7.24,-24.94,11.4,.14,64)
-disk('Brass',7.24,11.3,23.50,.19,64)
-disk('Steel',7.245,10.9,11.18,.04,64)
+def imported(stem,name,dims,slots):
+    # Strip set dressing and rotate the selected object back onto its game axes.
+    bpy.ops.import_scene.gltf(filepath=str(out/'Sources'/(stem+'.glb')))
+    meshes=[ob for ob in bpy.context.selected_objects if ob.type=='MESH']
+    meshes.sort(key=lambda ob:ob.name)
+    for ob,slot in zip(meshes,slots):
+        w=ob.matrix_world.copy()
+        ob.parent=None
+        ob.matrix_world=Matrix.Identity(4)
+        bm=bmesh.new()
+        bm.from_mesh(ob.data)
+        for vert in bm.verts:vert.co=w@vert.co*1000
+        remove=[]
+        for v in bm.verts:
+            x,y,z=v.co
+            if name=='Dice' and (x*x+(y-15)**2)>min((x+13)**2+(y+5)**2,(x-13)**2+(y+9)**2):remove.append(v)
+            if name=='Eraser' and y>0:remove.append(v)
+            if name=='Spool' and hypot(x+4.726,y-16.715)>16.51:remove.append(v)
+        bmesh.ops.delete(bm,geom=remove,context='VERTS')
+        bm.to_mesh(ob.data)
+        bm.free()
+        ob.data.materials.clear()
+        ob.data.materials.append(materials['P_'+slot])
+        objects.append(ob)
+    # Select minimum-area rectangle orientation within +/- 45 deg.
+    verts=[v for ob in objects for v in ob.data.vertices]
+    def bounds(angle):
+        rot=Matrix.Rotation(radians(angle),3,'Z')
+        c=[rot@v.co for v in verts]
+        lo=Vector(tuple(min(p[j] for p in c) for j in range(3)))
+        hi=Vector(tuple(max(p[j] for p in c) for j in range(3)))
+        span=hi-lo
+        return span.x*span.y,rot,(lo+hi)*.5,span
+    chosen=min(range(-45,46),key=lambda a:bounds(a)[0]) if name in ('Dice','Eraser') else 0
+    _,rot,center,span=bounds(chosen)
+    print('source',name,chosen,center,span)
+    for v in verts:
+        p=rot@v.co-center
+        if name=='Pencil' and abs(p.x)>61:
+            p.x=(1 if p.x>0 else -1)*(13+(abs(p.x)-61)*.681)
+        elif name=='Pencil':p.x*=13/61
+        v.co=tuple(p[j] if j==0 and name=='Pencil' else p[j]*dims[j]/span[j] for j in range(3))
+    export(name,True)
+
+imported('dice','Dice',(14.06,14.06,14.06),['Dice'])
+imported('eraser','Eraser',(28,13.32,7.38),['Rubber','Wrap'])
+imported('pencil','Pencil',(65,7.05,6.94),['Pencil'])
+imported('spool-of-thread','Spool',(22,22,26.31),['Thread'])
+for empty in [ob for ob in scene.objects if ob.type=='EMPTY']:
+    bpy.data.objects.remove(empty,do_unlink=True)
+
+# Rolled AA steel can, printed shrink film, gasket, welded button and cathode.
+disk('P_Nickel',7.105,-25.25,23.73,.31,96)
+disk('P_Sleeve',7.27,-24.94,23.50,.22,96)
 disk('Rubber',6.35,23.6,23.88)
-disk('Steel',5.85,23.77,24,.08)
-disk('Steel',2.72,23.92,25.25,.19)
-ring('Steel',5.98,-25.10,.14)
-ring('Ink',6.36,-25.08,.11)
-for phase in (0,pi):
-    for txt,x,y,sz in [('AA',0,1.2,6.7),('LR6  1.5V',0,-2.2,2.1),('+',18,0,6.5),('-',-20,0,6.5)]:
-        typeface('Ivory',txt,x,y,.044,sz,7.24,phase)
-    typeface('Canvas','ALKALINE',-1,0,.044,2.8,7.24,phase+pi/2)
+disk('P_Nickel',5.85,23.77,24,.08)
+disk('P_Nickel',2.72,23.92,25.25,.19)
+ring('P_Nickel',5.98,-25.10,.14,80)
+ring('P_Nickel',4.61,-25.19,.07,80)
+ring('P_Nickel',5.25,23.99,.06,80)
+ring('P_Nickel',2.86,23.98,.07,80)
+ring('Ink',6.36,-25.08,.11,80)
 spin('Y',90)
 export('Battery')
+
 
 # Nested steel wire with a slight preload on the inner tongue.
 pts=[(9,-1.83,.18)]
@@ -147,112 +256,119 @@ for x,r,s,z in [(-10.8,1.83,-1,.14),(11.5,2.97,1,0),(-10.9,4.02,-1,-.14)]:
         a=j*pi/24
         pts.append((x+s*r*sin(a),s*r*cos(a),z))
 pts.append((7,4.02,-.14))
-path('Steel',pts,.48)
+path('P_Nickel',pts,.48)
 export('Clip')
 
-disk('Brass',10.89,-.84,.84,.14,80)
+disk('P_Alloy',10.89,-.84,.84,.14,80)
 for side in (-1,1):
-    ring('Brass',10.24,.79*side,.13,72)
-    ring('Steel',7.45,.78*side,.11,72)
-    disk('Steel',7.3,.72*side-.15,.72*side+.15,.05,64)
+    ring('P_Alloy',10.24,.79*side,.13,72)
+    ring('P_Nickel',7.45,.78*side,.11,72)
+    disk('P_Nickel',7.3,.72*side-.15,.72*side+.15,.05,64)
     if side>0:
-        typeface('Brass','5',0,.45,.89,11)
-        typeface('Brass','2026',0,-4.2,.89,1.9)
+        typeface('P_Alloy','5',0,.45,.89,11)
+        typeface('P_Alloy','2026',0,-4.2,.89,1.9)
     else:
         for i in range(8):
             a=i*pi/4
-            disk('Brass',.6,-.93,-.86,.02,16,5*sin(a),5*cos(a))
+            disk('P_Alloy',.6,-.93,-.86,.02,16,5*sin(a),5*cos(a))
 for i in range(68):
     a=2*pi*i/68
-    disk('Brass',.17,-.59,.59,0,6,10.82*sin(a),10.82*cos(a))
+    disk('P_Alloy',.17,-.59,.59,0,6,10.82*sin(a),10.82*cos(a))
 export('Coin')
 
-disk('Midnight',15,-6.5,6.5,.64,72)
-for i in range(72):
-    a=2*pi*i/72
-    disk('Midnight',.48,-5.98,5.55,0,8,14.98*sin(a),14.98*cos(a))
-ring('Midnight',13.33,6.37,.18,64)
-ring('Ceramic',14.9,-5.19,.22,64)
+def revolve(mat,profile,segments=96):
+    # CCW section (r,z) with a continuous rounded lip. Leave openings unfilled.
+    verts=[]
+    for radius,z in profile:
+        for j in range(segments):
+            a=2*pi*j/segments
+            verts.append((radius*cos(a),radius*sin(a),z))
+    faces=[]
+    for i in range(len(profile)-1):
+        b=i*segments
+        for j in range(segments):
+            a=b+j
+            c=b+(j+1)%segments
+            faces.append((a,c,c+segments,a+segments))
+    if profile[0]==profile[-1]:
+        verts=verts[:-segments]
+        faces=[tuple(v%len(verts) for v in face) for face in faces]
+    else:
+        faces.extend([tuple(reversed(range(segments))),tuple(range(len(verts)-segments,len(verts)))])
+    me=bpy.data.meshes.new(mat)
+    me.from_pydata(verts,[],faces)
+    me.update()
+    ob=bpy.data.objects.new(mat,me)
+    scene.collection.objects.link(ob)
+    bpy.context.view_layer.objects.active=ob
+    return finish(mat)
+
+# Injection-moulded water cap with concentric liner, lead-in screw and grip flutes.
+revolve('P_Cap',[(13.9,5.24),(14.04,5.08),(14.04,-6.28),(14.16,-6.48),
+    (14.79,-6.48),(14.97,-6.33),(15,-5.69),(14.91,-5.62),(14.91,-5.43),
+    (15,-5.35),(15,5.58),(14.92,5.96),(14.72,6.26),(14.41,6.46),
+    (14.04,6.5),(13.68,6.5),(13.46,6.39),(12.43,6.39),(12.25,6.47),(1.1,6.47)])
+for i in range(90):
+    a=2*pi*i/90
+    rib=disk('P_Cap',.41,-5.11,5.43,.15,8,15.08*sin(a),15.08*cos(a))
 for i in range(3):
-    path('Ceramic',[(x*.45,2*i-2+sin(x*.32)*.69,6.5) for x in range(-15,16)],.17)
+    path('P_Cap',[(13.95*cos(t*.057+i*2*pi/3),13.95*sin(t*.057+i*2*pi/3),-5.32+t*.080) for t in range(109)],.49)
+revolve('P_Ivory',[(11.41,3.12),(11.64,3.05),(11.83,3.11),(11.89,5.35),(11.39,5.35),(11.41,3.12)])
+ring('P_Cap',13.13,6.44,.13,96)
+# Embossed drop emblem.
+path('P_Cap',[(sin(a)*3.14*(1-.53*cos(a)),cos(a)*4.5,6.5) for a in [j*2*pi/64 for j in range(65)]],.18)
+path('P_Cap',[(2.28*cos(a),2.34*sin(a)-1.07,6.5) for a in [3.08+j*.067 for j in range(20)]],.18)
 export('BottleCap')
 
-ob=disk('Rust',9,-1.5,1,.53,56)
-ring('Rust',7.93,.91,.59,56)
+# Concave face with rounded ridge, stepped button back and countersunk eyelets.
+ob=revolve('P_Resin',[(3.3,-.96),(4.23,-1.10),(6.58,-1.4),(7.65,-1.42),
+    (8.21,-1.38),(8.62,-1.24),(8.88,-.91),(9,-.46),(9,.29),
+    (8.92,.78),(8.77,1.07),(8.5,1.32),(8.11,1.48),(7.77,1.50),
+    (7.4,1.4),(7.09,1.15),(6.95,.86),(6.8,.66),(6.38,.45),
+    (5.83,.36),(4.62,.31),(3.6,.29)],96)
 for x in (-1.68,1.68):
     for y in (-1.68,1.68):
-        bpy.ops.mesh.primitive_cylinder_add(vertices=20,radius=.94,depth=5,location=(x,y,0))
-        tool=bpy.context.object
+        tool=revolve('P_Resin',[(1.26,-2),(1.26,-1.03),(1.11,-.95),(.98,-.86),(.94,-.71),(.94,.04),(.99,.17),(1.07,.24),(1.24,.315),(1.24,2)],32)
+        tool.location=(x,y,0)
         bpy.context.view_layer.objects.active=ob
         mod=ob.modifiers.new('Thread','BOOLEAN')
         mod.operation='DIFFERENCE'
         mod.object=tool
         bpy.ops.object.modifier_apply(modifier=mod.name)
+        objects.remove(tool)
         bpy.data.objects.remove(tool,do_unlink=True)
+ring('P_Resin',6.12,.405,.042,80)
+ring('P_Resin',7.9,1.47,.044,80)
 export('Button')
 
-disk('Brass',3.55,-23.3,21.7,.09,6)
-disk('Oak',3.53,21.61,30.11,.06,6,top=.94)
-disk('Ink',.94,30.09,32.5,.03,18,top=.11)
-disk('Steel',3.33,-28.8,-22.67,.17)
-for i in (0,1,5,6):ring('Steel',3.31,-28.12+i*.73,.16)
-disk('Rust',3.16,-32.5,-28.53,.46)
-typeface('Ink','2B',-10,0,3.12,2.3)
-spin('Y',-90,[objects[-1]])
-spin('Y',90)
-export('Pencil')
 
-block('Ivory',(0,0,0),(14,14,14),1.41)
-pattern={1:[(0,0)],2:[(-1,-1),(1,1)],4:[(a,b) for a in (-1,1) for b in (-1,1)]}
-pattern[3]=pattern[2]+pattern[1]
-pattern[5]=pattern[4]+pattern[1]
-pattern[6]=pattern[4]+[(-1,0),(1,0)]
-for count,axis,angle in [(1,'X',0),(6,'X',180),(2,'X',90),(5,'X',-90),(3,'Y',90),(4,'Y',-90)]:
-    for i,j in pattern[count]:
-        p=disk('Ink' if count!=1 else 'Rust',1.06,6.97,7.03,0,20,i*3.64,j*3.64)
-        spin(axis,angle,[p])
-export('Dice')
-
-block('Ivory',(-1.88,0,0),(24.24,13,7),1.09)
-block('Midnight',(12,0,0),(4,13,7),.65)
-block('Rust',(1.4,0,0),(14,13.32,7.31),.62)
-typeface('Ivory','SOFT',1.4,.31,3.71,3.94)
-export('Eraser')
-
-disk('Rust',8.57,-11,11,.4)
-for z in (-12,12):
-    disk('Oak',11,z-1,z+1,.29)
-    disk('Ink',2.2,z-1.04,z+1.04,.04)
-    ring('Oak',2.46,z+(1 if z>0 else -1),.18)
-for i in range(35):ring('Rust',8.59,-10.43+i*.61,.34,32)
-for i in range(3):
-    ob=ring('Terra',8.9,-5+i*5,.14,48)
-    ob.rotation_euler.x=.24*(-1)**i
-export('Spool')
-
-ob=disk('Steel',6.75,-2.5,2.5,.42,6)
+ob=disk('P_Nickel',6.75,-2.5,2.5,.42,6)
 bpy.ops.mesh.primitive_cylinder_add(vertices=36,radius=3.09,depth=8)
 cut=bpy.context.object
+cut.data.materials.append(materials['P_Nickel'])
 bpy.context.view_layer.objects.active=ob
 mod=ob.modifiers.new('Bore','BOOLEAN')
 mod.operation='DIFFERENCE'
 mod.object=cut
 bpy.ops.object.modifier_apply(modifier=mod.name)
 bpy.data.objects.remove(cut,do_unlink=True)
-for i in range(6):ring('Steel',3.06,-2+i*.80,.22,32)
+path('P_Nickel',[(3.04*cos(i*.16),3.04*sin(i*.16),-2.23+i*.020) for i in range(222)],.233)
 export('Nut')
 
-bpy.ops.mesh.primitive_uv_sphere_add(segments=48,ring_count=32,radius=7.5)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=96,ring_count=64,radius=7.5)
 ob=finish('Blueglass')
-ob.data.materials.append(materials['Ceramic'])
+ob.data.materials.append(materials['P_Ivory'])
 ob.data.materials.append(materials['Midnight'])
 for f in ob.data.polygons:
-    x,y,z=f.center
-    s=z+2.7*sin(x*.42)+1.6*sin(y*.49)
-    f.material_index=1 if abs(s)<.63 else 2 if abs(s+2)<1.5 else 0
+    z=f.center.z
+    f.material_index=1 if 0<z<.78 or -3<z<-2.66 else 2 if -2.5<z<-.12 else 0
+for vert in ob.data.vertices:
+    x,y,z=vert.co
+    # Twist the latitude bands around a second axis while preserving the sphere.
+    vert.co=Matrix.Rotation(.84*sin(x*.41),3,'X')@vert.co
 export('Marble')
 
-disk('Cardboard',9.98,-18.5,18.5,.74,48,top=9.63)
+disk('P_Cork',9.98,-18.5,18.5,.74,48,top=9.63)
 for z in (-15.1,-13.8,13.8,15.1):ring('Leather',9.81-z*.009,z,.103)
 typeface('Leather','2026',0,0,.03,4.3,9.87)
 spin('Y',90)
@@ -261,4 +377,4 @@ export('Cork')
 for i,ob in enumerate(scene.objects):
     ob.location=((i%4)*.08,(i//4)*.054,0)
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(out/'Props.blend'),compress=True)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/'Props.blend'),compress=True)\n

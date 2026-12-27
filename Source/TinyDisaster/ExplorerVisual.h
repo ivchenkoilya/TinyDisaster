@@ -28,7 +28,12 @@ private:
     TObjectPtr<class UPoseableMeshComponent> Body;
     TArray<FTransform> RestPose;
     TArray<int32> JointIndices;
-    TArray<bool> ArmMask;
+    TArray<bool> TorsoMask;
+    int32 UpperArms[2] = {INDEX_NONE, INDEX_NONE};
+    int32 Forearms[2] = {INDEX_NONE, INDEX_NONE};
+    int32 Wrists[2] = {INDEX_NONE, INDEX_NONE};
+    FVector GripPosition = FVector::ZeroVector;
+    FVector GripRadius = FVector::ZeroVector;
     FQuat MeshBasis = FQuat::Identity;
     FVector Origin = FVector::ZeroVector;
     float ModelScale = 1.f;

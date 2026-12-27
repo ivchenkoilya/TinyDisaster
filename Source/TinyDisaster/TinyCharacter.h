@@ -32,7 +32,7 @@ public:
     UPROPERTY(Replicated) TObjectPtr<ATinyItem> Carry;
     bool bFirstPerson=false;
     ATinyItem* Target() const;
-    void Drop(bool bThrow);
+    void Drop(bool bThrow,bool bForce=true);
     void ToggleView();
     void Interact();
     void Release();
@@ -51,9 +51,13 @@ private:
     void StopRunning();
     void Duck();
     void Stand();
+    void BeginRelease();
     void DoJump();
     bool Playing() const;
     float HeldTime=0, StepDistance=0;
+    float Stride=0, Bob=0, Landing=0;
+    double StableFloorZ=0;
+    bool bOnProp=false;
     bool bPressed=false,bAltStep=false;
     int32 LastSeat=-1;
     bool bLastCarry=false;

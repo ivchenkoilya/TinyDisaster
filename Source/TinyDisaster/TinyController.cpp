@@ -36,6 +36,8 @@ void ATinyController::BeginPlay()
     if(!IsLocalController())return;
     GEngine->OnNetworkFailure().AddUObject(this,&ATinyController::NetworkFailure);
     GConfig->GetFloat(Prefs,TEXT("ViewAngle"),FOV,GGameUserSettingsIni);
+    GConfig->GetFloat(Prefs,TEXT("MouseSensitivity"),Sensitivity,GGameUserSettingsIni);
+    Sensitivity=FMath::Clamp(Sensitivity,.013f,.13f);
     GConfig->GetFloat(Prefs,TEXT("Volume"),MasterVolume,GGameUserSettingsIni);
     GConfig->GetInt(Prefs,TEXT("Quality"),QualityLevel,GGameUserSettingsIni);
 #if !UE_BUILD_SHIPPING
@@ -51,7 +53,7 @@ void ATinyController::BeginPlay()
         ShowScreen(1);
     }
     else ShowScreen(State && State->bLobby?3:0);
-    if(auto* S=TinyAudio::Find(TEXT("Room")))UGameplayStatics::PlaySound2D(this,S,.13f);
+    if(auto* S=TinyAudio::Find(TEXT("Room")))UGameplayStatics::SpawnSound2D(this,S,.13f);
 }
 void ATinyController::NetworkFailure(UWorld* World,UNetDriver*,ENetworkFailure::Type,const FString& Error)
 {
@@ -117,13 +119,15 @@ void ATinyController::LaunchRoom()
     if(IsRoomHost())
         if(auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>()){Mode->Launch();ShowScreen(0);}
 }
-void ATinyController::ApplyPreferences(float NewFOV,int32 Quality,float Volume)
+void ATinyController::ApplyPreferences(float NewFOV,int32 Quality,float Volume,float NewSensitivity)
 {
     FOV=FMath::Clamp(NewFOV,70.f,110.f);
+    Sensitivity=FMath::Clamp(NewSensitivity,.013f,.13f);
     MasterVolume=FMath::Clamp(Volume,0.f,1.f);
     QualityLevel=FMath::Clamp(Quality,0,3);
     ApplySettings();
     GConfig->SetFloat(Prefs,TEXT("ViewAngle"),FOV,GGameUserSettingsIni);
+    GConfig->SetFloat(Prefs,TEXT("MouseSensitivity"),Sensitivity,GGameUserSettingsIni);
     GConfig->SetFloat(Prefs,TEXT("Volume"),MasterVolume,GGameUserSettingsIni);
     GConfig->SetInt(Prefs,TEXT("Quality"),QualityLevel,GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
@@ -134,7 +138,7 @@ void ATinyController::ApplySettings()
     if(auto* Settings=GEngine->GetGameUserSettings())
     {
         Settings->SetOverallScalabilityLevel(QualityLevel);
-        Settings->SetResolutionScaleValueEx(QualityLevel<2?67.f:85.f);
+        Settings->SetResolutionScaleValueEx(QualityLevel<2?67.f:(QualityLevel==2?85.f:100.f));
         Settings->ApplyNonResolutionSettings();
     }
     if(auto Device=GetWorld()->GetAudioDevice())Device->SetTransientPrimaryVolume(MasterVolume);
@@ -176,12 +180,8 @@ void ATinyHUD::DrawHUD()
     if(P.Y < -4710 && P.Y > -6000 && P.X > -3540 && P.X < -1800)
         Label(TEXT("МАСТЕРСКАЯ    /    Безопасная зона"),W-440*S,20*S,1.26f,Amber);
     const auto* Item=Hero->Carry?Hero->Carry.Get():Hero->Target();
-    const FLinearColor Ink=Item?Amber:White;
-    for(int D:{-1,1})
-    {
-        DrawLine(W/2+5*S*D,H/2,W/2+13*S*D,H/2,Ink,1.6f*S);
-        DrawLine(W/2,H/2+5*S*D,W/2,H/2+13*S*D,Ink,1.6f*S);
-    }
+    Canvas->K2_DrawPolygon(nullptr,FVector2D(W*.5,H*.5),FVector2D(4.1*S),28,FLinearColor(0,0,0,.36f));
+    Canvas->K2_DrawPolygon(nullptr,FVector2D(W*.5,H*.5),FVector2D(3.1*S),28,FLinearColor::White);
     if(Item)
     {
         const FString Prompt=Hero->Carry?TEXT("E    Положить       G    Отпустить   /   Удерживать для броска"):

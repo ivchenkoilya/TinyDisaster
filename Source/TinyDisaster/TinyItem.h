@@ -29,9 +29,14 @@ public:
     UFUNCTION() void InitializeBody();
     UFUNCTION() void UpdateGrip();
     void Follow();
-    void SetGrip(ATinyCharacter* NewHolder,bool bLaunch=false);
+    bool SetGrip(ATinyCharacter* NewHolder,bool bLaunch=false,bool bForce=false);
     UFUNCTION() void Impact(UPrimitiveComponent* Comp,AActor* Other,UPrimitiveComponent* OtherComp,FVector Impulse,const FHitResult& Hit);
     UFUNCTION(NetMulticast,Unreliable) void Sound(bool bPickup);
 private:
     double LastClink=0;
+    UPROPERTY(Replicated) double LiftStart=0;
+    UPROPERTY(Replicated) FVector RestingPosition=FVector::ZeroVector;
+    UPROPERTY(Replicated) FQuat RestingRotation=FQuat::Identity;
+    bool FindRelease(FVector& Point,FQuat& Rotation) const;
+    float GripHeight=110;
 };

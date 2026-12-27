@@ -19,7 +19,9 @@ swatches={
  'Leather':('7E412D',.45),'Midnight':('2C3945',.69),'Rust':('AB422D',.57),
  'Moss':('435227',.53),'Leaf':('798A37',.58),'Terra':('AE6346',.76),
  'Bulb':('FFBB57',.38),'Sky':('E8F6FF',.85),'Facade':('C0BEB6',.9),
- 'Blueglass':('6C8196',.26)}
+ 'BookPrint':('6B3523',.56),'Pages':('D7BC91',.7),'Foliage':('62803D',.48),
+ 'Sheer':('F9F3E9',.8),'Succulent':('808253',.61),'ClayPot':('AC5F39',.73),
+ 'Clock':('327E78',.4),'Blueglass':('6C8196',.26)}
 materials={}
 for name,(col,rough) in swatches.items():
     a=bpy.data.materials.new(name)
@@ -32,7 +34,7 @@ for name,(col,rough) in swatches.items():
 # Components share a local metre grid. Active groups collapse into one mesh per furniture assembly.
 class Assembly:
     def __init__(self,key):
-        self.key=key; self.vertices=[]; self.faces=[]; self.flags=[]
+        self.uvs={}; self.key=key; self.vertices=[]; self.faces=[]; self.flags=[]
     def add(self,verts,faces,m,smooth=False):
         i=len(self.vertices)
         self.vertices.extend(verts)
@@ -51,7 +53,7 @@ class Assembly:
             u,v=[(1,2),(0,2),(0,1)][l]
             for j in poly.loop_indices:
                 p=self.vertices[me.loops[j].vertex_index]
-                uv.data[j].uv=(p[u],p[v])
+                uv.data[j].uv=self.uvs[poly.index][j-poly.loop_start] if poly.index in self.uvs else (p[u],p[v])
         ob=bpy.data.objects.new(self.key,me)
         bpy.context.collection.objects.link(ob)
         print(self.key,len(self.faces),slots,flush=True)
@@ -114,24 +116,62 @@ def book(x,y,z,w,d,h,m,angle=0):
     box(m,(x+sin(angle)*(d-.004)*.5,y-cos(angle)*(d-.004)*.5,z+h*.5),(w,.006,h),.003,(0,0,angle))
     for dx in [-.36,-.32,.34]:
         box('Brass',(x+sin(angle)*(d+.002)*.5+cos(angle)*dx*w,y-cos(angle)*(d+.002)*.5+sin(angle)*dx*w,z+h*.5),(.002,.001,h*.82),.0003,(0,0,angle),1)
-def mug(x,y,z):
-    lathe('Ceramic',(x,y,z),[(0,.033),(.002,.034),(.008,.034),(.011,.039),(.018,.041),(.094,.044),(.096,.043),(.096,.041),(.094,.040),(.015,.037)],36)
-    tube('Ceramic',[(x+.039+.029*sin(pi*i/20),y,z+.053+.03*cos(pi*i/20)) for i in range(21)],.0055,12)
-    lathe('Walnut',(x,y,z),[(.078,.04),(.079,.04)])
-def plant(x,y,z,size=1,m='Ceramic'):
-    def tr(pt):return tuple(Vector((x,y,z))+size*Vector(pt))
-    lathe(m,(x,y,z),[(a*size,b*size) for a,b in [(0,.064),(.004,.066),(.136,.083),(.139,.084),(.14,.078),(.121,.076)]],32)
-    lathe('Walnut',(x,y,z),[(.122*size,.077*size),(.124*size,.077*size)])
-    for i in range(28):
-        a=i*2.4;l=R.uniform(.07,.16);h=R.uniform(.16,.4)
-        radial=Vector((cos(a),sin(a),0));across=Vector((-sin(a),cos(a),0));up=Vector((0,0,1))
-        stem=radial*l*.61+up*h
-        tube('Moss',[tr(up*.12),tr(up*(h*.56+.05)+radial*l*.18),tr(stem)],.0019*size,5)
-        def leaf(u,v):
-            s=v*2-1
-            return tr(stem+radial*(u*.103)+across*(s*.039*max(0,sin(pi*u**.77))**.7)+up*(.035*sin(pi*u)-.047*u*u-.014*abs(s)*sin(u*pi)))
-        c='Leaf' if i%3 else 'Moss'
-        sheet(c,8,4,leaf);sheet(c,8,4,leaf,True)
+def mug(x,y,z,yaw):
+    lathe('Ceramic',(x,y,z),[(0,.034),(.001,.035),(.004,.035),(.006,.038),(.009,.041),
+          (.014,.043),(.097,.046),(.100,.0458),(.1015,.0448),(.102,.0436),(.1015,.0424),
+          (.100,.0417),(.097,.0416),(.018,.038),(.014,.036)],72)
+    grip=[]
+    for i in range(41):
+        a=pi*i/40
+        d=.040+.035*sin(a)
+        grip.append((x+d*cos(yaw),y+d*sin(yaw),z+.055+.031*cos(a)+.004*sin(a*2)))
+    tube('Ceramic',grip,.0059,18)
+    lathe('Walnut',(x,y,z),[(.079,.041),(.081,.041)],48)
+# Keep author UV islands on purchased or CC0 artwork, even on split corners. All props
+# are baked into their host furniture assembly to avoid extra actors and draw calls.
+library={}
+for src in sorted((out/'CC0').glob('*.fbx')):
+    before=set(bpy.context.scene.objects)
+    bpy.ops.import_scene.fbx(filepath=str(src),use_image_search=False)
+    imported=set(bpy.context.scene.objects)-before
+    for ob in sorted(imported,key=lambda o:o.name):
+        if ob.type!='MESH':continue
+        me=ob.data
+        if ob.name=='potted_plant_02_dirt':continue  # Invisible 54k triangle pebble bed.
+        vs=[ob.matrix_world@a.co for a in me.vertices]
+        polys=[(tuple(face.vertices), face.material_index, face.use_smooth,
+                [tuple(me.uv_layers.active.data[k].uv) for k in face.loop_indices])
+               for face in me.polygons]
+        library[ob.name]=(vs,polys)
+    for ob in imported:bpy.data.objects.remove(ob,do_unlink=True)
+def place(key,mats,pos,scale=1,yaw=0,ground=False,roll=0):
+    vs,polys=library[key]
+    tr=Matrix.Rotation(yaw,3,'Z')@Matrix.Rotation(roll,3,'Y')
+    points=[scale*(tr@v) for v in vs]
+    delta=Vector(pos)
+    bounds=[(min(q),max(q)) for q in zip(*points)]
+    if ground:delta-=Vector((sum(bounds[0])/2,sum(bounds[1])/2,bounds[2][0]))
+    start=len(g.vertices)
+    g.vertices.extend(tuple(v+delta) for v in points)
+    for face,slot,smooth,uvs in polys:
+        m=mats[slot]
+        if m in ('Foliage','Succulent','BookPrint','Pages','ClayPot','Clock'):
+            g.uvs[len(g.faces)]=uvs
+        g.faces.append(tuple(i+start for i in face)); g.flags.append((m,smooth))
+    return bounds[2][1]+delta.z
+def volume(index,pos,angle,scale):
+    return place('book_encyclopedia_set_01_book%02d'%index,['BookPrint','Pages'],pos,scale,angle,True,pi/2)
+def plant(x,y,z,scale,yaw,succulent=False):
+    if succulent:
+        for piece in ['ground','dirt','plant','pot']:
+            place('potted_plant_04_'+piece,['Succulent'],(x,y,z-.0004*scale),scale,yaw)
+    else:
+        for piece,mat in [('pot','ClayPot'),('leaves','Foliage')]:
+            place('potted_plant_02_'+piece,[mat],(x,y,z),scale,yaw)
+        lathe('Walnut',(x,y,z),[(.313*scale,.208*scale),(.321*scale,.207*scale)],32)
+def shelf_clock(x,y,z,yaw):
+    for part in ['','_second_hand','_minute_hand','_hour_hand']:
+        place('alarm_clock_01'+part,['Clock'],(x,y,z+.0009),1,yaw)
 
 g=Assembly('Apartment')
 box('Walnut',(0,0,-.023),(4.62,3.82,.025))
@@ -168,14 +208,57 @@ for i in range(-26,27):box('Ivory',(i*.0265,1.767,.345),(.019,.02,.436),.006)
 for s in [-1,1]:
     tube('Ivory',[(s*.7,1.83,.218),(s*.79,1.83,.218),(s*.812,1.83,.19),(s*.812,1.83,0)],.011,10)
 tube('Brass',[(-1.57,1.636,2.48),(1.57,1.636,2.48)],.014,12)
-for s in [-1,1]:
-    def drape(u,v):
-        a=8*t*u+v*.22*sin(u*16)
-        return s*(.927+.56*u+.05*sin(v*3+u*2)),1.64+.055*cos(a)+.014*cos(2*a+.5)+.01*sin(v*7),.012+2.47*v+.007*sin(a+1)
-    sheet('Curtain',112,18,drape,s<0);sheet('Curtain',112,18,drape,s>0)
-    for i in range(8):tube('Brass',[(s*(.942+i*.072),1.636+.023*cos(t*j/12),2.464+.028*sin(t*j/12)) for j in range(12)],.003,6,True)
-plant(.24,1.801,.716,1.08)
-plant(-.584,1.797,.716,.62,'Terra')
+# Independent gathered widths and gravity creases. Inner panels are voile and must
+# be shaded two-sided so that the window is still visible from the play space.
+for side in [-1,1]:
+    for sheer in (True,False):
+        def drape(u,v):
+            wave=7*t*u+(.41+1.01*(1-v))*sin(13*u+.62*side)+.22*sin(4*v+19*u)
+            s=sin(wave+.35*sin(wave))
+            flutter=(.023+.019*(1-v))*s+.006*sin(2*wave+.65)+.004*sin(5*v+9*u)
+            x=(.55+.593*u if sheer else .982+.556*u)+(.086*u-.061)*(1-v)**2
+            y=(1.699 if sheer else 1.595)+flutter+.008*sin(3*v+u*6)
+            z=.014+v*2.45+(.005*sin(14*u+side*2)+.004*s)*(1-v)
+            return side*x,y,z
+        mat='Sheer' if sheer else 'Curtain'
+        sheet(mat,138,43,drape,side<0)
+        if not sheer:sheet(mat,138,43,drape,side>0)
+        for u in [0,1]:tube('Curtain',[drape(u,i/43) for i in range(44)],.0016,6)
+        for v in (.0,.012,.98):
+            tube('Curtain',[drape(i/138,v) for i in range(139)],.0018,6)
+        for i in range(8):
+            x,y,z=drape(i/7,1)
+            tube('Brass',[(x,1.636+.023*cos(t*j/12),2.464+.028*sin(t*j/12)) for j in range(12)],.003,6,True)
+            tube('Ivory',[(x,1.636,2.436),(x,y,2.459)],.004,6)
+# Keep the foot fully on the sill. Train foliage toward the room, away from the sash.
+plant_start=len(g.vertices)
+plant(.099,1.816,.7155,.632,-.23)
+for i in range(plant_start,len(g.vertices)):
+    x,y,z=g.vertices[i]
+    y=1.816+.92*(y-1.816)
+    if z>.913 and y>1.95:y=1.95+.12*(y-1.95)
+    g.vertices[i]=(x,y,z)
+plant(-.311,1.799,.716,.834,.2,True)
+# Trailing pothos between the two tall window sashes. Leaves have a midrib and folded lobes.
+for j in range(3):
+    a=.026+.071*j;b=1.676
+    path=[(.099,1.816,.924),(a,1.742,.972),(a,b,.936),(a,1.653,.842)]
+    n=[12,6,9][j]
+    for k in range(n):
+        p=Vector((a+.024*sin(.84*k+j),1.648-.024*sin(.34*k+j),.801-.034*k))
+        path.append(p)
+        branch=Vector(((-1)**(j+k)*(.023+.008*sin(k*1.4)),-.01,-.009))
+        root=p+branch
+        tube('Moss',[p,root],.0014,6)
+        size=.034+.009*cos(k*1.4+3*j)
+        def leaf(u,v):
+            s=v*2-1
+            width=size*s*(sin(pi*u**.65)**.78)
+            return tuple(root+Vector((width+.63*u*branch.x,-.017*sin(pi*u)+.004*abs(s)+u*branch.y,-size*u*1.76+.24*abs(width))))
+        for flip in (False,True):sheet('Moss' if k%3 else 'Leaf',8,4,leaf,flip)
+        tube('Leaf',[leaf(k/8,.5) for k in range(9)],.00054,4)
+    tube('Moss',path,.0018,6)
+
 g.finish()
 
 g=Assembly('Neighbourhood')
@@ -276,10 +359,40 @@ for s in [-1,1]:
             lathe('Steel',(x+dx,y-s*.06,.328),[(0,.004),(.002,.004)],12)
     box('Oak',(s*.28,.17,.312),(.022,.974,.036),.002)
     box('Oak',(0,.17+.52*s,.312),(.5,.022,.036),.002)
-book(.088,.403,.375,.165,.231,.03,'Midnight',.17)
-book(.086,.408,.405,.147,.213,.025,'Leather',.06)
-mug(-.158,.001,.375)
-lathe('Glass',(.195,-.205,.375),[(0,.029),(.004,.03),(.118,.036),(.119,.034),(.01,.029)],32)
+# Group of volumes scattered under the back half of the table.
+z=.009
+for index,yaw,size,x,y in [(1,-.07,1.074,-.201,.403),(13,.124,1,-.203,.413),(14,-.115,.875,-.195,.414)]:
+    z=volume(index,(x,y,z),yaw,size)
+print("stack top",z)
+z=volume(15,(.128,-.240,.375),-.073,1.032)
+z=volume(2,(.125,-.239,z),.113,.97)
+volume(8,(.142,-.236,z),-.042,.91)
+lathe('Wicker',(-.238,-.306,.375),[(0,.053),(.001,.056),(.005,.056),(.006,.054)],56)
+mug(-.238,-.306,.381,-.416)
+# A little ceramic pen cup, each pen has a sleeve and a sprung clip.
+x,y,z=.225,-.042,.375
+lathe('Ceramic',(x,y,z),[(0,.031),(.002,.034),(.09,.036),(.091,.033),(.011,.03)],44)
+for i,m in enumerate(['Brass','Midnight','Ink','Rust']):
+    a=i*2.4
+    r=(.21*cos(a),.21*sin(a),0)
+    p=(x+.006*sin(a),y-.006*cos(a),z+.011)
+    lathe(m,p,[(0,.001),(.009,.0048),(.114,.0048),(.117,.0058),(.143,.0058)],12,r)
+    lathe('Steel',p,[(.114,.0059),(.116,.0059),(.116,.002),(.146,.002)],12,r)
+    tr=Euler(r).to_matrix()
+    tube('Steel',[Vector(p)+tr@Vector(q) for q in [(0,0,.141),(.007,0,.141),(.007,0,.112)]],.00095,5)
+# Recessed navigation pad and soft keys on the television remote.
+x,y,z=-.095,-.119,.375
+ang=-.26
+def remote(dx,dy,dz):return x+dx*cos(ang)-dy*sin(ang),y+dy*cos(ang)+dx*sin(ang),z+dz
+box('Rubber',remote(0,0,.01),(.048,.175,.02),.007,(0,0,ang),5)
+box('Ink',remote(0,0,.011),(.0484,.1754,.0013),.00055,(0,0,ang))
+for r in range(10):
+    if r in (3,4,5):continue
+    for c in range(3):
+        box('Rust' if r==0 and not c else 'Screen',remote((c-1)*.012,.065-r*.014,.021),(.009,.006,.004),.00195,(0,0,ang),4)
+lathe('Screen',remote(0,.008,.02),[(0,.016),(.002,.016),(.003,.014),(.003,.009),(.002,.008),(0,.008)],36,caps=False)
+lathe('Ink',remote(0,.008,.02),[(0,.007),(.003,.007),(.004,.006)],24)
+
 g.finish()
 
 
@@ -290,41 +403,138 @@ for x in [-1.419,-2.121]:
         box('Rubber',(x,y,.004),(.072,.067,.008),.002)
         box('Steel',(x,y,.123),(.11,.087,.008),.002)
         for side in [-1,1]:lathe('Steel',(x+.045*side,y,.12),[(0,.006),(.003,.006)],8)
-box('Sofa',(-1.77,-.13,.213),(.9,2.22,.166),.032,n=7)
+# Padded panels are built as rounded cuboids with a tensioned crown, not superellipsoid
+# caps. Each ring has the same number of vertices even as the corner radius changes.
+def padded(p,d,radius,bulge,seed,r=(0,0,0)):
+    x,y,z=[v*.5 for v in d]
+    rot=Euler(r).to_matrix()
+    def ring(h):
+        # Rounded cushion corners and a little fullness at the waist.
+        a=h*pi/2
+        rho=.004+(radius-.004)*cos(a)
+        height=(z-radius)*h+radius*sin(a)
+        loop=[]
+        for i in range(4):
+            cx=[1,-1,-1,1][i]*(x-radius)
+            cy=[1,1,-1,-1][i]*(y-radius)
+            start=i*pi/2
+            for j in range(9):
+                theta=start+pi*j/16
+                loop.append((cx+rho*cos(theta),cy+rho*sin(theta)))
+            for j in range(1,33):
+                f=1-2*j/33
+                if i%2==0:loop.append((cx*f,cy+rho*sin(start+pi/2)))
+                else: loop.append((cx+rho*cos(start+pi/2),cy*f))
+        points=[]
+        for i,(u,v) in enumerate(loop):
+            s=t*i/len(loop)
+            puff=.0026*sin(4*s+seed)+.0022*sin(9*s+seed*.32+.55*h)
+            wrinkle=.00165*sin(25*s+2*h)*sin(7*s+seed)**4*abs(h)**2
+            points.append((u+(puff+wrinkle)*u/x,v+(puff+wrinkle)*v/y,
+                         height+.0017*sin(7*s+seed+.7*h)+.001*sin(17*s-h)))
+        return points
+    def pos(q):return tuple(Vector(p)+rot@Vector(q))
+    rings=[ring(k/10) for k in range(-10,11)]
+    n=len(rings[0])
+    for sign in [-1,1]:
+        edge=rings[0 if sign<0 else -1]
+        for j in range(1,10):
+            f=1-j*.1
+            layer=[(u*f,v*f,h*f+sign*(z*(1-f)+bulge*(1-f*f))) for u,v,h in edge]
+            if sign<0:rings.insert(0,layer)
+            else:rings.append(layer)
+        tube('Sofa',[pos(q) for q in ring(.755*sign)],.00245,7,True)
+    faces=[]
+    for j in range(len(rings)-1):
+        for i in range(n):
+            a=j*n+i;b=j*n+(i+1)%n
+            faces.append((a,b,b+n,a+n))
+    points=[pos(q) for ring_ in rings for q in ring_]
+    for i in range(n):
+        k=n*(len(rings)-1)
+        faces.extend([(n*len(rings),(i+1)%n,i),(n*len(rings)+1,k+i,k+(i+1)%n)])
+    g.add(points+[pos((0,0,s*(z+bulge))) for s in [-1,1]],faces,'Sofa',True)
+padded((-1.77,-.13,.213),(.9,2.22,.166),.032,.002,5)
 box('Ink',(-1.771,-.13,.133),(.852,2.154,.01),.003)
 for x in [-2.088,-1.711,-1.449]:box('Walnut',(x,-.13,.122),(.04,2.036,.02),.002)
 for y in [-1.145,.885]:
-    box('Sofa',(-1.773,y,.461),(.888,.19,.394),.065,n=8)
-    for x in [-1.926,-1.42]:box('Sofa',(x,y,.659),(.006,.094,.003),.001)
+    padded((-1.773,y,.461),(.888,.19,.394),.071,.008,3+y)
 box('Sofa',(-2.131,-.13,.538),(.179,2.177,.526),.06,n=8)
 for i in range(3):
-    y=-.77+i*.64
-    cushion('Sofa',(-1.702,y,.371),(.762,.65,.172),e=.22)
-    cushion('Sofa',(-1.982,y,.632),(.231,.65,.535),(0,-.145,0),.33)
-cushion('Canvas',(-1.74,.547,.621),(.177,.407,.398),(.134,-.265,-.057),.54)
-cushion('Velvet',(-1.633,.411,.56),(.167,.337,.334),(.087,-.46,-.424),.52)
-cushion('Linen',(-1.755,-.778,.583),(.177,.416,.379),(-.294,-.342,.287),.52)
-# A woven blanket follows the upholstery from the back over the seat and down to the floor.
-folds=[(-1.93,.789),(-1.89,.752),(-1.86,.689),(-1.83,.585),(-1.815,.512),(-1.77,.475),(-1.73,.468),(-1.68,.464),(-1.6,.465),(-1.52,.465),(-1.43,.463),(-1.37,.457),(-1.334,.439),(-1.313,.413),(-1.306,.357),(-1.305,.309),(-1.301,.223),(-1.297,.135),(-1.29,.091)]
-def throw(u,v):
-    j=min(int(v*(len(folds)-1)),len(folds)-1)
-    x,z=folds[j]
-    y=-.438+u*.494+.03*sin(v*3+u*.74)
-    d=.012*sin(u*8*t+v*.7)+.006*cos(u*18*t-v*4.3)+.006*sin(u*t*2+v*9)
-    return x+d*abs(cos(pi*v))*(.4+v),y,z+d*(.46+.47*sin(v*pi))+.022*u**3
-sheet('Linen',76,len(folds)-1,throw)
-sheet('Linen',76,len(folds)-1,throw,True)
-for u in [0,1]:tube('Canvas',[throw(u,j/(len(folds)-1)) for j in range(len(folds))],.004,6)
+    y=-.74+i*.61
+    padded((-1.705,y,.371),(.761,.606,.157),.054,.009,2.45*i)
+    padded((-1.988,y,.642),(.229,.609,.52),.091,.009,1.2*i,(.004,-.15+.012*i,.006))
+place('throw_pillows_01_pillow02',['Canvas'],(-1.693,.544,.446),.885,1.348,True)
+place('throw_pillows_01_pillow01',['Velvet'],(-1.566,.354,.45),.64,1.662,True)
+# Knit follows a curved profile over the back, seat and outer roll. Distances in metres.
+folds=[(-2.093,.835),(-2.065,.884),(-2.018,.907),(-1.961,.912),
+       (-1.922,.896),(-1.883,.837),(-1.852,.753),(-1.826,.643),
+       (-1.807,.526),(-1.784,.484),(-1.751,.472),(-1.708,.471),
+       (-1.64,.472),(-1.58,.471),(-1.512,.471),(-1.443,.472),
+       (-1.39,.47),(-1.345,.457),(-1.316,.433),(-1.301,.391),
+       (-1.294,.344),(-1.291,.283),(-1.288,.228),(-1.287,.169),(-1.286,.082)]
+def guide(v):
+    s=v*(len(folds)-1); j=min(len(folds)-2,int(s)); f=s-j
+    a,b,c,d=[folds[max(0,min(len(folds)-1,i))] for i in range(j-1,j+3)]
+    return tuple(bi+.5*f*((ci-ai)+f*((2*ai-5*bi+4*ci-di)+f*(3*(bi-ci)+di-ai)))
+                 for ai,bi,ci,di in zip(a,b,c,d))
+def throw(u,v,offset=0):
+    x,z=guide(v)
+    px,pz=guide(max(0,v-.001)); qx,qz=guide(min(1,v+.001))
+    span=math.hypot(qx-px,qz-pz)
+    a=t*u
+    # Fan the gathers toward the ground. Use different frequencies so the folds never tile.
+    phase=5.7*a+.61*sin(2.1*a+v*6)+.75*sin(12*v+a)+2*v
+    ripple=.009*sin(phase)+.0043*sin(2*phase+.32)+.0023*sin(13*a-7*v)
+    sag=.005*cos(2.2*a+9*v)+.0021*sin(a*3.1-v*17)
+    d=ripple*(.73+.25*v)+sag+offset
+    y=-.918+.553*u+.018*sin(pi*v)*sin(5*v+a*.32)+.004*sin(a*4+6*v)
+    z+=v**7*(.009*sin(a*1.8+.42)+.0032*cos(5.7*a)-.004*cos(a*.5))
+    return x-d*(qz-pz)/span,y,z+d*(qx-px)/span
+hem=[[round(q,6) for q in throw(i/77,1)] for i in range(78)]
+(out/'hem.json').write_text(json.dumps(hem,indent=1))
+
+# Woven faces have their own continuous UV strip. Use accumulated arc length to keep
+# the knit the same scale on the seat and the vertical return.
+nu,nv=154,96
+samples=[[throw(u/nu,v/nv) for u in range(nu+1)] for v in range(nv+1)]
+uvs=[];height=0
+for j,row in enumerate(samples):
+    if j:height+=sum(math.dist(a,b) for a,b in zip(row,samples[j-1]))/(nu+1)
+    uvs.extend((i*.68/nu,height) for i in range(nu+1))
+for side in [-1,1]:
+    verts=[throw(i/nu,j/nv,side*.0029) for j in range(nv+1) for i in range(nu+1)]
+    faces=[]
+    for j in range(nv):
+        for i in range(nu):
+            a=i+j*(nu+1)
+            f=(a,a+nu+1,a+nu+2,a+1)[::side]
+            g.uvs[len(g.faces)+len(faces)]=[uvs[k] for k in f]
+            faces.append(f)
+    g.add(verts,faces,'Linen',True)
+for u in [0,1]:
+    tube('Linen',[throw(u,j/nv) for j in range(nv+1)],.0041,8)
+for v in (0,1):tube('Linen',[throw(i/nu,v) for i in range(nu+1)],.0039,8)
+for v in (.965,.973,.991):
+    tube('Canvas',[throw(i/nu,v,.0029) for i in range(nu+1)],.00118,7)
 for j in range(78):
-    a,b,c=throw(j/77,1);l=R.uniform(.046,.069)
-    tube('Linen',[(a,b,c),(a+.001,b,c-.009),(a-.002,b+.003,c-l*.53),(a+.002,b-.002,c-l*.86),(a+.007,b-.002,c-l)],.0024,5)
+    u=j/77
+    tube('Linen',[throw(u+.002*sin(t*i/8),1-.013*i/8,.0037*cos(pi*i/8)) for i in range(9)],.00152,6)
+# Two strands crossed at each cable. The loose ends are simulated by the game.
+for j in range(17):
+    for sign in [-1,1]:
+        tube('Linen',[throw((j+.5)/17+.0026*sign*sin(i*.78),i/256,
+                        .003+sign*.001*cos(i*.78)) for i in range(257)],.00125,5)
 g.finish()
+
 # Original CC0 geometry by Vibrant Nordic, re-scaled and re-shaded for the room.
 bpy.ops.import_scene.fbx(filepath=str(out/'modern_arm_chair_01_1k.fbx'),use_image_search=False)
 chair=next(o for o in bpy.context.scene.objects if o.name.startswith('modern_arm'))
 g=Assembly('LoungeChair')
-tr=Matrix.Translation((1.417,1.215,-.00025))@Matrix.Rotation(-.56,4,'Z')@Matrix.Scale(.823,4)@chair.matrix_world
+tr=Matrix.Translation((1.284,.947,-.00025))@Matrix.Rotation(-.56,4,'Z')@Matrix.Scale(.823,4)@chair.matrix_world
 g.vertices=[tuple(tr@v.co) for v in chair.data.vertices]
+print("Chair AABB",[(min(i),max(i)) for i in zip(*g.vertices)])
+assert max(v[1] for v in g.vertices)<1.535 and max(v[0] for v in g.vertices)<1.819
 for face in chair.data.polygons:
     g.faces.append(tuple(face.vertices))
     g.flags.append(('Oak' if face.material_index==0 else 'Sofa',face.use_smooth))
@@ -367,7 +577,11 @@ box('Steel',(2.049,.083,.634),(.003,.049,.004),.001)
 for s in [-1,1]:
     for dx in [-1,1]:
         tube('Rubber',[(2.08,.083+s*.48,.658),(2.08,.083+s*.48,.605),(2.079+dx*.131,.083+s*.528,.557)],.009,8)
-plant(2.03,-.814,.549,1.105,'Terra')
+plant(2.035,-.812,.549,.552,-.3)
+plant(2.058,.983,.549,1.13,-.8,True)
+shelf_clock(1.967,.83,.549,-1.162)
+place('ceramic_vase_01',['Ceramic'],(2.14,-.921,.549),.466,.1,True)
+
 # Sockets and wire runs along the skirting, including the cable visible at floor level.
 for x,y in [(2.294,.38),(2.294,-1.262),(-2.294,1.406)]:
     box('Ivory',(x,y,.297),(.019,.153,.081),.005)
@@ -475,6 +689,8 @@ bpy.ops.export_scene.fbx(filepath=str(out/'LivingRoom.fbx'),object_types={'MESH'
 parts=out/'Parts'
 parts.mkdir(exist_ok=True)
 for obj in list(bpy.context.scene.objects):
+    if os.getenv('TD_WINDOW_PASS') and obj.name!='Apartment':continue
+    if os.getenv('TD_TABLE_PASS') and obj.name not in ('Apartment','ReadingTable'):continue
     bpy.ops.object.select_all(action='DESELECT')
     obj.select_set(True)
     bpy.context.view_layer.objects.active=obj

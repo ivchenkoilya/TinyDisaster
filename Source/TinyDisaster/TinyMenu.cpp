@@ -126,7 +126,7 @@ namespace TDMenu
     private:
         TWeakObjectPtr<ATinyController> PC;
         TSharedPtr<SVerticalBox> List;
-        float Fov=90.f, Volume=.8f;
+        float Fov=90.f, Volume=.8f, MousePercent=100.f;
         int32 Level=2;
         FString Address;
 
@@ -192,9 +192,12 @@ namespace TDMenu
             Heading(TEXT("Настройки"));
             Fov=C.FOV;
             Volume=C.MasterVolume;
+            MousePercent=FMath::RoundToFloat(C.Sensitivity*100.f/.052f);
             Level=FMath::Clamp(C.QualityLevel,0,3);
             Option(TEXT("Угол обзора"),[this](){ return FString::Printf(TEXT("%.0f°"),Fov); },
                 Fov,70,110,1,[this](float V){ Fov=FMath::RoundToFloat(V); });
+            Option(TEXT("Чувствительность мыши"),[this](){ return FString::Printf(TEXT("%.0f %%"),MousePercent); },
+                MousePercent,25.f,250.f,5.f,[this](float V){ MousePercent=V; });
             Option(TEXT("Качество графики"),[this]()
                 {
                     const TCHAR* Names[] = {TEXT("Низкое"),TEXT("Среднее"),TEXT("Высокое"),TEXT("Эпическое")};
@@ -205,7 +208,7 @@ namespace TDMenu
             Row(SNew(SBox).HeightOverride(15));
             Button(TEXT("Применить"),[this](ATinyController& Owner)
                 {
-                    Owner.ApplyPreferences(Fov,Level,Volume);
+                    Owner.ApplyPreferences(Fov,Level,Volume,MousePercent*.00052f);
                     Show(EPage::Main);
                 },true);
             Back();

@@ -16,7 +16,7 @@ public:
     virtual void SetupInputComponent() override;
     UPROPERTY() TObjectPtr<UTinyMenu> Menu;
     int32 Screen=0;
-    float FOV=90,MasterVolume=.8f;
+    float FOV=90,MasterVolume=.8f,Sensitivity=.052f;
     int32 QualityLevel=2;
     FString Notice;
     void StartSolo();
@@ -25,7 +25,7 @@ public:
     void ReturnToMenu();
     void ResumePlay();
     void LaunchRoom();
-    void ApplyPreferences(float NewFOV,int32 Quality,float Volume);
+    void ApplyPreferences(float NewFOV,int32 Quality,float Volume,float NewSensitivity);
     bool IsRoomHost() const;
     void Quit();
     void Click();

@@ -2,7 +2,9 @@
 #include "TinyCharacter.h"
 #include "TinyMode.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/GameStateBase.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundAttenuation.h"
 #include "Kismet/GameplayStatics.h"
@@ -43,8 +45,9 @@ ATinyItem::ATinyItem()
     Body->SetMobility(EComponentMobility::Movable);
     Body->SetCollisionProfileName(TEXT("PhysicsActor"));
     Body->SetCollisionResponseToChannel(ECC_Camera,ECR_Ignore);
-    Body->SetLinearDamping(.36f);
-    Body->SetAngularDamping(.7f);
+    Body->CanCharacterStepUpOn=ECB_No;
+    Body->SetLinearDamping(.38f);
+    Body->SetAngularDamping(.95f);
     Body->SetUseCCD(true);
     Body->SetNotifyRigidBodyCollision(true);
     Body->OnComponentHit.AddDynamic(this,&ATinyItem::Impact);
@@ -68,6 +71,13 @@ void ATinyItem::InitializeBody()
     if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path))
     {
         Body->SetStaticMesh(Mesh);
+        // Small, flat pieces yield to a boot. On larger objects the contact
+        // normal decides whether the character can stand or must slide.
+        const bool bSolid=Mesh->GetBounds().BoxExtent.Z>=19;
+        Body->SetCollisionResponseToChannel(ECC_Pawn,bSolid?ECR_Block:ECR_Ignore);
+        Body->CanCharacterStepUpOn=bSolid?ECB_Yes:ECB_No;
+        if(Model==TEXT("Marble"))Body->SetAngularDamping(.48f);
+        if(Model==TEXT("Spool")||Model==TEXT("Cork"))Body->SetAngularDamping(1.6f);
         UpdateGrip();
         Body->SetMassOverrideInKg(NAME_None,FMath::Clamp(Mass,.3f,35.f),true);
     }
@@ -79,56 +89,152 @@ void ATinyItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
     DOREPLIFETIME(ATinyItem,Model);
     DOREPLIFETIME(ATinyItem,Label);
     DOREPLIFETIME(ATinyItem,Holder);
+    DOREPLIFETIME(ATinyItem,LiftStart);
+    DOREPLIFETIME(ATinyItem,RestingPosition);
+    DOREPLIFETIME(ATinyItem,RestingRotation);
 }
 void ATinyItem::UpdateGrip()
 {
     if(!Body->GetStaticMesh())return;
     if(Holder)
     {
+        GripHeight=Holder->bIsCrouched?71:110;
         Body->SetSimulatePhysics(false);
         Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
     else
     {
+        const FRepMovement& State=GetReplicatedMovement();
+        const bool bResume=!HasAuthority() && IsReplicatingMovement() && State.bRepPhysics
+            && Body->GetCollisionEnabled()==ECollisionEnabled::NoCollision;
+        if(bResume)
+            SetActorLocationAndRotation(State.Location,State.Rotation,false,nullptr,ETeleportType::TeleportPhysics);
         Body->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
         Body->SetSimulatePhysics(true);
+        if(bResume)
+        {
+            Body->SetPhysicsLinearVelocity(State.LinearVelocity);
+            Body->SetPhysicsAngularVelocityInDegrees(State.AngularVelocity);
+        }
         Body->WakeAllRigidBodies();
     }
 }
 void ATinyItem::Follow()
 {
-    if(!IsValid(Holder))return;
-    const FRotator View=Holder->GetBaseAimRotation();
-    const FVector From=Holder->GetPawnViewLocation()-FVector(0,0,36);
+    if(!IsValid(Holder)||!Body->GetStaticMesh())return;
+    // The viewing camera can orbit independently of the arms.
+    const FRotator View=Holder->GetController()?Holder->GetControlRotation():Holder->GetBaseAimRotation();
+    const auto* State=GetWorld()->GetGameState();
+    const double Age=FMath::Max(0.,(State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds())-LiftStart);
+    const float Progress=FMath::Clamp(float(Age/.58),0.f,1.f);
+    const float Alpha=FMath::SmoothStep(.06f,1.f,Progress);
+    const float Sweep=FMath::Sin(UE_PI*Alpha);
+    const bool Low=Holder->bIsCrouched;
+    GripHeight=FMath::FInterpTo(GripHeight,Low?71.f:110.f,GetWorld()->GetDeltaSeconds(),15.f);
+    const FVector From=Holder->GetActorLocation()+FVector(0,0,GripHeight-Holder->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
     const FRotator Flat=FRotator(0,View.Yaw,0);
-    const FVector To=From+Flat.Vector()*126+FVector(0,0,FMath::Clamp(View.Vector().Z*44,-29.,34.));
+    const FVector Right=Flat.RotateVector(FVector::RightVector);
+    const float Move=FMath::Clamp(float(Holder->GetVelocity().Size2D()/525.),0.f,1.f);
+    const float Sway=Move*FMath::Sin(14.*Age);
+    const FVector Grip=From+Flat.Vector()*(Low?63.:58.)+Right*(Sway*1.65)
+        +FVector(0,0,FMath::Clamp(View.Vector().Z*17,-15.,15.)+Sway*1.7+1.1*FMath::Sin(Age*2.4));
+    const FVector To=FMath::Lerp(RestingPosition,Grip,double(Alpha))+FVector(0,0,19*Sweep)+Right*(9*Sweep);
     FHitResult Hit;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(TinyGrip),false,this);
     Params.AddIgnoredActor(Holder);
-    const FQuat Q=FRotator(0,View.Yaw+90,0).Quaternion();
-    const auto Shape=FCollisionShape::MakeBox(Body->GetStaticMesh()->GetBounds().BoxExtent+FVector(2));
-    const bool bBlocked=GetWorld()->SweepSingleByChannel(Hit,From,To,Q,ECC_Visibility,Shape,Params);
-    SetActorLocationAndRotation(bBlocked?Hit.Location:To,Q,false,nullptr,ETeleportType::TeleportPhysics);
+    const bool Disc=Model==TEXT("Button")||Model==TEXT("Coin")||Model==TEXT("BottleCap")||Model==TEXT("Nut");
+    const bool Long=Body->GetStaticMesh()->GetBounds().BoxExtent.X>60;
+    const FRotator Aim(Long?11.+3*Sway:4.+Sway,View.Yaw+(Long?81.:68.)+4*Sway,Disc?59.:-16.);
+    const FQuat Q=FQuat::Slerp(RestingRotation,Aim.Quaternion(),FMath::SmoothStep(.13f,.92f,Progress))
+        *FRotator(13*Sweep,-14*Sweep,26*Sweep).Quaternion();
+    const auto Shape=FCollisionShape::MakeBox(Body->GetStaticMesh()->GetBounds().BoxExtent);
+    // Keep the whole oriented prop clear of walls even while it rolls up
+    // from the floor. Ignore the holder and the mesh in the query.
+    const bool bBlocked=GetWorld()->SweepSingleByChannel(Hit,From,To,Q,ECC_WorldStatic,Shape,Params);
+    if(!bBlocked||!Hit.bStartPenetrating)
+        SetActorLocationAndRotation(bBlocked?Hit.Location:To,Q,false,nullptr,ETeleportType::TeleportPhysics);
+    else
+    {
+        // A long object may be able to move clear of a wall even if its
+        // starting box (centred on the character) overlaps that wall.
+        if(!GetWorld()->OverlapBlockingTestByChannel(To,Q,ECC_WorldStatic,Shape,Params)
+            && !GetWorld()->LineTraceTestByChannel(From,To,ECC_WorldStatic,Params))
+            SetActorLocationAndRotation(To,Q,false,nullptr,ETeleportType::TeleportPhysics);
+    }
 }
-void ATinyItem::SetGrip(ATinyCharacter* NewHolder,bool bLaunch)
+bool ATinyItem::FindRelease(FVector& Point,FQuat& Rotation) const
 {
-    if(!HasAuthority())return;
+    if(!Holder||!Body->GetStaticMesh())return false;
+    const FVector Centre=Holder->GetActorLocation();
+    const auto* Capsule=Holder->GetCapsuleComponent();
+    const FVector From=Centre+FVector(0,0,Holder->bIsCrouched?14.:20.);
+    const FVector Extent=Body->GetStaticMesh()->GetBounds().BoxExtent+FVector(2);
+    const auto Shape=FCollisionShape::MakeBox(Extent);
+    const FCollisionQueryParams Test(SCENE_QUERY_STAT(TinyRelease),false,this);
+    FCollisionQueryParams Path=Test;
+    Path.AddIgnoredActor(Holder);
+    const double Yaw=Holder->GetControlRotation().Yaw;
+    // Before reactivating Chaos, fit a padded OBB outside the player's
+    // capsule. Sweep the path as well to avoid dropping through thin walls.
+    for(double Turn:{0.,35.,-35.,70.,-70.,100.,-100.})
+    {
+        const FVector Dir=FRotator(0,Yaw+Turn,0).Vector();
+        for(int32 Attempt=0;Attempt<2;++Attempt)
+        {
+            const FQuat Q=Attempt==0?FRotator(0,Turn,0).Quaternion()*GetActorQuat()
+                :FRotator(0,Yaw+Turn+90,0).Quaternion();
+            const double Depth=FVector::DotProduct(Q.UnrotateVector(Dir).GetAbs(),Extent);
+            const FVector Candidate=From+Dir*(Capsule->GetScaledCapsuleRadius()+Depth+3.);
+            if(GetWorld()->OverlapBlockingTestByChannel(Candidate,Q,ECC_PhysicsBody,Shape,Test))continue;
+            if(GetWorld()->SweepTestByChannel(From,Candidate,Q,ECC_PhysicsBody,Shape,Path))continue;
+            Point=Candidate;
+            Rotation=Q;
+            return true;
+        }
+    }
+    return false;
+}
+bool ATinyItem::SetGrip(ATinyCharacter* NewHolder,bool bLaunch,bool bForce)
+{
+    if(!HasAuthority()||(NewHolder&&Holder))return false;
     auto* Previous=Holder.Get();
+    if(!NewHolder && Previous)
+    {
+        FVector Point;
+        FQuat Rotation;
+        if(!FindRelease(Point,Rotation))
+        {
+            // A normal release in a tight gap can be retried. At disconnect
+            // the last resting pose is preferable to leaving an orphan.
+            if(!bForce)return false;
+            Point=RestingPosition;
+            Rotation=RestingRotation;
+        }
+        SetActorLocationAndRotation(Point,Rotation,false,nullptr,ETeleportType::TeleportPhysics);
+    }
     Holder=NewHolder;
+    // Carry is reconstructed in each view from replicated lift data.
+    // Only free rigid bodies use networked physics transforms.
+    SetReplicateMovement(!Holder);
     UpdateGrip();
     if(Holder)
     {
+        RestingPosition=GetActorLocation();
+        RestingRotation=GetActorQuat();
+        LiftStart=GetWorld()->GetTimeSeconds();
         Follow();
         Sound(true);
     }
     else if(Previous)
     {
-        FVector Velocity=Previous->GetVelocity()*.42;
+        FVector Velocity=Previous->GetVelocity()*.62;
+        if(!bLaunch)Velocity+=Previous->GetActorForwardVector()*66;
         if(bLaunch)Velocity+=Previous->GetBaseAimRotation().Vector()*FMath::Clamp(1430.-Mass*20.,720.,1350.)+FVector(0,0,158);
         Body->SetPhysicsLinearVelocity(Velocity);
         Body->SetPhysicsAngularVelocityInDegrees(bLaunch?FVector(100,250,55):FVector::ZeroVector);
     }
     ForceNetUpdate();
+    return true;
 }
 void ATinyItem::Impact(UPrimitiveComponent*,AActor*,UPrimitiveComponent*,FVector Impulse,const FHitResult&)
 {

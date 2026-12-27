@@ -4,6 +4,16 @@
 
 ## Геометрия и анимация
 
+Дополнения к гостиной с авторами, лицензиями и источниками перечислены в [реестре интерьера](Art/Room/SOURCES.md). Для новых материалов используются условия [Poly Haven CC0](https://polyhaven.com/license) и [ambientCG CC0](https://docs.ambientcg.com/license/).
+
+| Слой | Автор | Источник |
+| --- | --- | --- |
+| Панорама двора за стеклом | Greg Zaal | [Sunny Vondelpark](https://polyhaven.com/a/sunny_vondelpark), тонально сжатая панорама |
+| Пряжа пледа | colormass, Rico Cilliers | [Knitted Fleece](https://polyhaven.com/a/knitted_fleece), 2048² |
+| Клетчатый текстиль | colormass, Rico Cilliers | [Wool Bouclé](https://polyhaven.com/a/wool_boucle), 2048² |
+| Ковёр и ворс | ambientCG | [Carpet 016](https://ambientcg.com/view?id=Carpet016), 2048² |
+| Кепка главного героя | Grab3D | [Baseball Cap](https://grab3d.com/models/props/baseball-cap/), [CC0](https://grab3d.com/license/), подогнана под голову и скелет Hiker |
+
 | Ресурс | Автор и условия | Использование |
 | --- | --- | --- |
 | [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01) | Vibrant Nordic, [Poly Haven CC0](https://polyhaven.com/license) | Файл `Art/Room/modern_arm_chair_01_1k.fbx`. Для гостиной скорректированы размеры и назначены материалы палитры |
@@ -13,9 +23,11 @@
 
 **Перед выпуском в Steam** отразите в разделе Pre-Generated [анкеты Steamworks](https://partner.steamgames.com/doc/gettingstarted/contentsurvey) применение генеративных инструментов. По данным Grab3D, базовая сетка и текстуры Hiker получены в Meshy и доработаны в Blender. При подготовке окружения и предметов использованы созданные при помощи ИИ скрипты моделирования. Проверьте полный состав релизной сборки перед отправкой анкеты.
 
-Остальная геометрия комнаты и все двенадцать переносимых предметов созданы для проекта с помощью Blender Python. Обозначения на батарейке, монете и канцелярских принадлежностях преобразованы из встроенного шрифта Blender в геометрию. Внешние шрифты, скрипты сторонних дополнений, дистрибутивы Blender и Unreal Engine в каталог `Art` не входят. Диагностика `Art/Room/check_mcp.py` использует отдельно установленный модуль `blender_mcp`. Его нет в зависимостях игры. Ни один из четырёх предоставленных референсов не встроен в сцену.
+Для повторного экспорта персонажа укажите вторым файлом [исходную модель кепки](https://grab3d.com/dl/baseball-cap/baseball-cap.glb). Восемь видов предметов сделаны в Blender для этой игры, четыре адаптированы из моделей Grab3D. В каталоге предметов описана растеризация надписей. Файлы шрифтов не включены. Диагностика `Art/Room/check_mcp.py` использует отдельно установленный модуль `blender_mcp`. Его нет в зависимостях игры. Ни один из предоставленных референсов не встроен в сцену.
 
 ## Материалы
+
+В [каталоге предметов](Art/Props/SOURCES.md) перечислены дополнения от Grab3D (карандаш, катушка, ластик, кубик, [CC0](https://grab3d.com/license/)) и картографические материалы ambientCG [Cork 001](https://ambientcg.com/a/Cork001), [Plastic 013B](https://ambientcg.com/a/Plastic013B), [Surface Imperfections 008](https://ambientcg.com/a/SurfaceImperfections008), CC0.
 
 В `Art/Surfaces` для каждой поверхности сохранены исходные JPEG с суффиксами `BaseColor`, `NormalDX` и `Roughness`. Каналы цвета и шероховатости корректируются в материале Unreal. Условия библиотек доступны у [Poly Haven](https://polyhaven.com/license) и [ambientCG](https://docs.ambientcg.com/license/).
 

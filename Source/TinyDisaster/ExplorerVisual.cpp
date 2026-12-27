@@ -1,6 +1,9 @@
 #include "ExplorerVisual.h"
+#include "TinyCharacter.h"
+#include "TinyItem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -111,15 +114,21 @@ void UExplorerVisual::BeginPlay()
             RestPose[I] *= RestPose[Parent];
         }
         const FName Bone = Ref.GetBoneName(I);
-        const FString Name = Bone.ToString();
         int32 Index = INDEX_NONE;
         for (int32 J = 0; J < TDExplorer::NumJoints; ++J)
         {
             if (Bone == TDExplorer::Joints[J]) { Index = J; break; }
         }
         JointIndices.Add(Index);
-        ArmMask.Add(Name.EndsWith(TEXT("Arm")) || Name.EndsWith(TEXT("Hand")));
+        TorsoMask.Add(Bone == TEXT("Spine02") || Bone == TEXT("Spine01") || Bone == TEXT("Spine") ||
+                      Bone == TEXT("LeftShoulder") || Bone == TEXT("RightShoulder") || Bone == TEXT("neck"));
     }
+    UpperArms[0] = Left;
+    UpperArms[1] = Right;
+    Forearms[0] = Ref.FindBoneIndex(TEXT("LeftForeArm"));
+    Forearms[1] = Ref.FindBoneIndex(TEXT("RightForeArm"));
+    Wrists[0] = Ref.FindBoneIndex(TEXT("LeftHand"));
+    Wrists[1] = Ref.FindBoneIndex(TEXT("RightHand"));
     const FVector Side = RestPose[Right].GetLocation() - RestPose[Left].GetLocation();
     MeshBasis = FRotationMatrix::MakeFromZY(FVector::UpVector, Side).ToQuat();
     ModelScale = 55.9162f / FMath::Max(.01f,float(RestPose[Head].GetLocation().Z - RestPose[Hips].GetLocation().Z));
@@ -151,7 +160,7 @@ void UExplorerVisual::TickComponent(float Dt, ELevelTick TickType, FActorCompone
 void UExplorerVisual::EvaluatePose(float Dt)
 {
     using namespace TDExplorer;
-    const ACharacter* Hero = Cast<ACharacter>(GetOwner());
+    const ATinyCharacter* Hero = Cast<ATinyCharacter>(GetOwner());
     if (!Body || !Hero || Body->BoneSpaceTransforms.Num() != RestPose.Num())
     {
         return;
@@ -161,15 +170,28 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const float Speed = Velocity.Size2D();
     const bool bAirborne = Hero->GetCharacterMovement()->IsFalling();
     const float StandHeight = Hero->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
-    const float TargetLow = FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f);
-    LowWeight = Dt > 0.f ? FMath::FInterpTo(LowWeight, TargetLow, Dt, 20.f) : TargetLow;
+    // Work in actor space, with height measured from the soles, so the reach
+    // follows the replicated prop even if the capsule changes mid-pickup.
+    const ATinyItem* Item = Hero->Carry.Get();
+    const bool bGripping = bCarrying && IsValid(Item) && Item->Body && Item->Body->GetStaticMesh();
+    if (bGripping)
+    {
+        const FTransform Local = Item->Body->GetComponentTransform().GetRelativeTransform(GetComponentTransform());
+        const FBox PropBounds = Item->Body->GetStaticMesh()->GetBoundingBox().TransformBy(Local);
+        GripRadius = PropBounds.GetExtent();
+        GripPosition = PropBounds.GetCenter() + FVector(0,0,StandHeight);
+    }
+    Hold = FMath::FInterpConstantTo(Hold, bGripping ? 1.f : 0.f, Dt, bGripping ? 6.f : 4.5f);
+    const float GripWeight = FMath::SmoothStep(0.f, 1.f, Hold);
+    const float Bend = GripWeight * (1.f - FMath::SmoothStep(30.f, 98.f, float(GripPosition.Z)));
+    const float TargetLow = FMath::Max(Bend, FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f));
+    LowWeight = Dt > 0.f ? FMath::FInterpTo(LowWeight, TargetLow, Dt, 17.f) : TargetLow;
     Motion = FMath::FInterpTo(Motion, FMath::Clamp(Speed / 110.f, 0.f, 1.f), Dt, 13.f);
     Run = FMath::FInterpTo(Run, FMath::Clamp((Speed - 340.f) / 320.f, 0.f, 1.f), Dt, 9.f);
     Air = FMath::FInterpTo(Air, bAirborne ? 1.f : 0.f, Dt, 12.f);
-    Hold = FMath::FInterpTo(Hold, bCarrying ? 1.f : 0.f, Dt, 11.f);
     Rest = FMath::Fmod(Rest + Dt * 2.8f, 2.f * UE_PI);
     const bool bReverse = FVector::DotProduct(Velocity, Hero->GetActorForwardVector()) < -.3 * Speed;
-    const float Stride = FMath::Lerp(FMath::Lerp(205.f, 340.f, Run), 128.f, LowWeight);
+    const float Stride = FMath::Lerp(FMath::Lerp(205.f, 340.f, Run), 94.f, LowWeight);
     Phase += (bReverse ? -1.f : 1.f) * Dt * (1.f - Air) * Speed / Stride;
     Phase -= FMath::FloorToFloat(Phase);
 
@@ -179,6 +201,9 @@ void UExplorerVisual::EvaluatePose(float Dt)
     FVector Center = FMath::Lerp(Pelvis(Idle), FMath::Lerp(Walking.Position(), Running.Position(), Run), Motion);
     Center = FMath::Lerp(Center, FMath::Lerp(Pelvis(Low), Crawling.Position(), Motion), LowWeight);
     Center = FMath::Lerp(Center, Pelvis(Jump), Air);
+    // At half flexion the leg projects farther down than the linear
+    // interpolation of the two hip heights. Keep both boots above the floor.
+    Center.Z += (1.f-Air) * LowWeight * (1.f-LowWeight) * 42.f;
     Center.Z += .4 * (1.f - Motion) * FMath::Sin(Rest) - StandHeight;
     Body->SetRelativeLocation(Center - Origin);
 
@@ -186,11 +211,15 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const FReferenceSkeleton& Ref = Body->GetSkinnedAsset()->GetRefSkeleton();
     TArray<FQuat,TInlineAllocator<32>> Absolute;
     Absolute.Reserve(RestPose.Num());
+    TArray<FVector,TInlineAllocator<32>> Points;
+    Points.Reserve(RestPose.Num());
     for (int32 I = 0; I < RestPose.Num(); ++I)
     {
         const int32 Parent = Ref.GetParentIndex(I);
         const int32 Joint = JointIndices[I];
         const FQuat ParentQ = Parent < 0 ? FQuat::Identity : Absolute[Parent];
+        const FVector Offset = Body->BoneSpaceTransforms[I].GetLocation();
+        Points.Add(Parent < 0 ? Offset : Points[Parent] + ParentQ.RotateVector(Offset * RestPose[Parent].GetScale3D()));
         if (Joint == INDEX_NONE)
         {
             Absolute.Add(ParentQ * Body->BoneSpaceTransforms[I].GetRotation());
@@ -200,19 +229,57 @@ void UExplorerVisual::EvaluatePose(float Dt)
             FQuat::Slerp(Walking.Rotation(Joint), Running.Rotation(Joint), Run), Motion);
         const FQuat Crouched = FQuat::Slerp(Decode(Low, Joint), Crawling.Rotation(Joint), Motion);
         FQuat Delta = FQuat::Slerp(FQuat::Slerp(Standing, Crouched, LowWeight), Decode(Jump, Joint), Air);
-        if (ArmMask[I])
-        {
-            Delta = FQuat::Slerp(Delta, Decode(Carry, Joint), Hold);
-        }
         static const FName HeadName(TEXT("Head"));
+        if (TorsoMask[I])
+        {
+            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f),0,0).Quaternion() * Delta;
+        }
         if (Joints[Joint] == HeadName)
         {
             const float Pitch = FMath::Clamp(FRotator::NormalizeAxis(Hero->GetBaseAimRotation().Pitch), -45.f, 45.f);
-            Delta = FRotator(Pitch * .58f, 0, 0).Quaternion() * Delta;
+            Delta = FRotator(Pitch * .50f - Bend * 17.f, 0, 0).Quaternion() * Delta;
         }
         const FQuat GlobalQ = MeshBasis * Delta * MeshBasis.Inverse() * RestPose[I].GetRotation();
         Absolute.Add(GlobalQ);
         Body->BoneSpaceTransforms[I].SetRotation((ParentQ.Inverse() * GlobalQ).GetNormalized());
+    }
+    // Two-bone solve with outward elbows. Never scale bones to reach a
+    // distant item. Preserve the previous contact briefly on release.
+    for (int32 Arm = 0; GripWeight > 0.f && Arm < 2; ++Arm)
+    {
+        const int32 U = UpperArms[Arm], F = Forearms[Arm], W = Wrists[Arm];
+        if (F < 0 || W < 0 || Ref.GetParentIndex(F) != U || Ref.GetParentIndex(W) != F) continue;
+        const double Side = Arm == 0 ? -1. : 1.;
+        const FVector Upper = MeshBasis.UnrotateVector(RestPose[F].GetLocation() - RestPose[U].GetLocation()) * ModelScale;
+        const FVector Lower = MeshBasis.UnrotateVector(RestPose[W].GetLocation() - RestPose[F].GetLocation()) * ModelScale;
+        const double A = Upper.Size(), B = Lower.Size();
+        const FVector Shoulder = MeshBasis.UnrotateVector(Points[U]) * ModelScale + Center - Origin + FVector(0,0,StandHeight);
+        const double Width = FMath::Clamp(GripRadius.Y * .65 + 4., 7., 23.);
+        const FVector Contact = GripPosition + FVector(-FMath::Clamp(GripRadius.X * .58, 3., 17.) - 8.,
+            Side * Width, -FMath::Clamp(GripRadius.Z * .56, 1., 13.));
+        const FVector Reach = Contact - Shoulder;
+        const FVector Direction = Reach.GetSafeNormal();
+        if (Direction.IsNearlyZero() || FMath::Min(A,B) < 1.) continue;
+        const double Distance = FMath::Clamp(Reach.Size(), FMath::Abs(A-B) + 5., A+B-.35);
+        const double Along = (A*A - B*B + Distance*Distance) / (2.*Distance);
+        const FVector Pole = FVector::VectorPlaneProject(FVector(-.72, Side*.65, -1.), Direction).GetSafeNormal();
+        const FVector Elbow = Along * Direction + Pole * FMath::Sqrt(FMath::Max(0., A*A-Along*Along));
+        const FVector Fore = Distance * Direction - Elbow;
+        const FQuat UpperQ = FQuat::FindBetweenVectors(Upper, Elbow);
+        const FQuat ForeQ = FQuat::FindBetweenVectors(Lower, Fore);
+        const FVector Fingers(.38, Side*.23, -.90);
+        const FVector Palm(1., -Side*.26, .18 - .45*Bend);
+        const FQuat HandQ = FQuat::FindBetweenVectors(ForeQ.RotateVector(Fingers), Palm) * ForeQ;
+        auto SetReach = [&](int32 Bone, const FQuat& Q)
+        {
+            const FQuat TargetQ = MeshBasis * Q * MeshBasis.Inverse() * RestPose[Bone].GetRotation();
+            Absolute[Bone] = FQuat::Slerp(Absolute[Bone], TargetQ, GripWeight);
+            const FQuat LocalQ = Absolute[Ref.GetParentIndex(Bone)].Inverse() * Absolute[Bone];
+            Body->BoneSpaceTransforms[Bone].SetRotation(LocalQ.GetNormalized());
+        };
+        SetReach(U,UpperQ);
+        SetReach(F,ForeQ);
+        SetReach(W,HandQ);
     }
     Body->MarkRefreshTransformDirty();
 }

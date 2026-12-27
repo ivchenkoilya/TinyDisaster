@@ -51,8 +51,9 @@ void ATinyMode::RestartPlayer(AController* NewPlayer)
 {
     if(!IsValid(NewPlayer)||NewPlayer->GetPawn())return;
     const int32 Seat=Seats.FindRef(NewPlayer);
-    const FVector P(-4860.+(Seat==3?-230:0),Seat==1?230.:(Seat==2?-260.:0.),96);
-    RestartPlayerAtTransform(NewPlayer,FTransform(FRotator(0,IsTitle()?17:6,0),P));
+    const FVector P(-3924.+(Seat==3?-235:0),-3780.+(Seat==1?240.:(Seat==2?-295.:0.)),96);
+    RestartPlayerAtTransform(NewPlayer,FTransform(FRotator(0,IsTitle()?24:20,0),P));
+    NewPlayer->SetControlRotation(FRotator(2.5,IsTitle()?24:20,0));
     if(auto* Hero=Cast<ATinyCharacter>(NewPlayer->GetPawn()))
     {
         Hero->Seat=Seat;
