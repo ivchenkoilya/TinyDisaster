@@ -73,7 +73,7 @@ void ATinyController::CheckNetwork(float Dt)
             UE_LOG(LogTemp,Display,TEXT("TD guest E #%d action=%s at=%s"),Calls,Purpose,*Point.ToString());
             LocalHero->Interact();
         };
-        if(TestStep>0 && Elapsed>19.)
+        if(TestStep>0 && Elapsed>(TestStep==6?28.:19.))
         {
             UE_LOG(LogTemp,Error,TEXT("TD guest stalled position=%s movement=%d phase=%d"),*Point.ToString(),int(Move->MovementMode),int(Manager->Phase));
             Fail(TEXT("guest stage timeout"));return;
@@ -136,12 +136,13 @@ void ATinyController::CheckNetwork(float Dt)
             if(Elapsed<.45)return;
             if(Manager->IsTrapped(Guest))
             {
-                if(Manager->EscapeProgress(Guest)>.55f)Samples=1;
-                if(!bHost&&FVector::Dist2D(Point,Manager->BinOrigin())<1450.)
-                    LocalHero->AddMovementInput((Manager->BinOrigin()+FVector(1020,0,0)-Point).GetSafeNormal2D());
+                if(Manager->ContactMask()==1)Samples|=1;
+                if(Manager->ContactMask()==3&&Manager->EscapeProgress(Guest)>.65f)Samples|=2;
+                if(!bHost&&FVector::Dist2D(Point,Manager->BinOrigin())<1730.)
+                    LocalHero->AddMovementInput(Manager->ChamberDirection(LocalHero));
                 return;
             }
-            if(!Samples || (!bHost && Calls!=1) || Manager->Phase!=EDisasterPhase::Cleaning)
+            if(Samples!=3 || (!bHost && Calls!=1) || Manager->Phase!=EDisasterPhase::Cleaning)
             {Fail(TEXT("unexpected release"));return;}
             if(Move->MovementMode==MOVE_None || !Move->IsMovingOnGround() || Point.Z<0.)return;
             UE_LOG(LogTemp,Display,TEXT("TD guest escaped at=%s"),*Point.ToString());

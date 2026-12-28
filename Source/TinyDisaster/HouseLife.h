@@ -93,7 +93,9 @@ public:
     double Now() const;
     static FVector Fan();
     static FVector Gust();
-    static FVector Paw(const FHomeTrip& Track);
+    // Per-player states for the danger display. 0 idle, 1 closing, 2 strike, 3 searching.
+    uint8 Threat(const ATinyCharacter* Hero,bool bCat) const;
+    bool InHand() const {return Pinned!=nullptr&&OwnerTrip.Pose==16;}
     UFUNCTION(NetMulticast,Unreliable) void Cue(uint8 Index,FVector_NetQuantize Point);
 private:
     friend class ATinyController;
@@ -124,9 +126,29 @@ private:
     TWeakObjectPtr<ATinyCharacter> CatFocus;
     float CycleSeconds() const;
     void SetCat(uint8 Pose,const FVector& Target,float Duration,float Yaw);
-    void FreeCat(double T);
+    void ReleaseHold(double T);
+    void StartHold(ATinyCharacter* Hero,bool bHand,double T);
+    void LowerHand(double T);
+    bool HuntResident(double T);
+    bool ExposedPlayer(const ATinyCharacter* Hero,double T) const;
+    bool MakeStep(const FVector& Origin,const FVector& Goal,bool bCat,FVector& Result) const;
+    bool ClearReach(const FVector& From,const FVector& To,double Radius) const;
+    float Lift(double T) const;
+    void MarkThreat(const ATinyCharacter* Hero,bool bCat,uint8 State);
+    UPROPERTY(Replicated) FVector HandPoint=FVector::ZeroVector;
+    UPROPERTY(Replicated) FVector PawPoint=FVector::ZeroVector;
+    UPROPERTY(Replicated) uint8 HumanThreat=0;
+    UPROPERTY(Replicated) uint8 AnimalThreat=0;
+    TWeakObjectPtr<ATinyCharacter> Quarry;
+    FVector LastHumanSight=FVector::ZeroVector,LastAnimalSight=FVector::ZeroVector;
+    double HumanDeadline=0.,HumanRetry=0.,HumanScan=0.,NextBeatCue=0.;
+    double NextAnimalScan=0.;
+    TArray<FVector> ReturnPath;
+    bool bChasing=false;
+    bool bStageRoutine=false;
     bool CatPath(const FVector& A,const FVector& B) const;
-    bool Suspect(const ATinyCharacter* Hero,bool bWatch) const;
+    bool Suspect(const ATinyCharacter* Hero,bool bCat) const;
+    void FinishChase(double T);
     void MoveFurniture(double T);
     void Fall();
     void Sync();
@@ -154,6 +176,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Rotor;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Leaf;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Screen;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Broadcast;
+    int32 BroadcastFrame=INDEX_NONE;
     UPROPERTY(Transient) TObjectPtr<UPointLightComponent> DeviceLight;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Props;
     UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> Blocks;

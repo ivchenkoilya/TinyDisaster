@@ -12,6 +12,7 @@ class FCatVisual
 {
 public:
     void Setup(AActor* Owner,USceneComponent* Root);
+    void Contact(FVector At){Target=At;}
     void Animate(float Delta,float Time,float Speed,int32 Pose,float Phase);
 
 private:
@@ -28,5 +29,6 @@ private:
     int32 Tail[8]={};
     float Cycle=0.f,Stride=0.f,Gallop=0.f,Rest=0.f,Sleep=0.f,Watch=0.f,Swat=0.f;
     float Hold=0.f,Sniff=0.f,Turn=0.f,Reach=0.f;
+    FVector Target=FVector(860.,0.,98.);
     bool bStarted=false;
 };

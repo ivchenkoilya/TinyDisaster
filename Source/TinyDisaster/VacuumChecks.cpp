@@ -15,7 +15,7 @@ void ATinyController::CheckVacuum(float Dt)
     TimeInGame+=Dt;
     auto* Hero=Cast<ATinyCharacter>(GetPawn());
     auto* Manager=ADisasterManager::Find(GetWorld());
-    if(TimeInGame>42.f)
+    if(TimeInGame>85.f)
     {
         UE_LOG(LogTemp,Error,TEXT("TD vacuum test timeout step=%d phase=%d"),TestStep,Manager?int(Manager->Phase):-1);
         FPlatformMisc::RequestExit(false);
@@ -23,7 +23,7 @@ void ATinyController::CheckVacuum(float Dt)
     }
     if(!Manager||!Hero)return;
     if(Manager->IsTrapped(Hero) && (Hero->GetCharacterMovement()->MovementMode==MOVE_None ||
-        FVector::Dist2D(Manager->BinOrigin(),Hero->GetActorLocation())>1390.))
+        FVector::Dist2D(Manager->BinOrigin(),Hero->GetActorLocation())>1740.))
     {
         UE_LOG(LogTemp,Error,TEXT("TD vacuum invalid passenger mode or offset"));
         FPlatformMisc::RequestExit(false);
@@ -79,26 +79,61 @@ void ATinyController::CheckVacuum(float Dt)
             }
             break;
         case 5:
+        {
+            static bool Locked=false,SawPad=false,SawOpen=false;
             if(!Manager->IsTrapped(Hero))
             {
-                if(Samples>=6 && Manager->Phase==EDisasterPhase::Cleaning)
+                if(Locked&&SawPad&&SawOpen&&Samples>=6&&Manager->Phase==EDisasterPhase::Cleaning)
                 {
-                    UE_LOG(LogTemp,Display,TEXT("TD vacuum escaped via vent movement samples=%d"),Samples);
+                    UE_LOG(LogTemp,Display,TEXT("TD vacuum escaped via vent movement samples=%d both contacts locked test PASS"),Samples);
                     ++TestStep;
                 }
                 else
                 {
-                    UE_LOG(LogTemp,Error,TEXT("TD vacuum unexpected release samples=%d"),Samples);
+                    UE_LOG(LogTemp,Error,TEXT("TD vacuum unexpected release samples=%d locked=%d pad=%d open=%d"),Samples,Locked,SawPad,SawOpen);
+                    FPlatformMisc::RequestExit(false);
+                }
+                break;
+            }
+            if(TimeInGame<Duration)break;
+            const FVector Local=Hero->GetActorLocation()-Manager->BinOrigin();
+            auto GateBlocked=[&]()
+            {
+                const FVector Base=Manager->BinOrigin();
+                const FCollisionQueryParams Q(SCENE_QUERY_STAT(VerifyVent),false,Hero);
+                return GetWorld()->LineTraceTestByChannel(Base+FVector(930,0,107),Base+FVector(1280,0,107),ECC_Pawn,Q);
+            };
+            if(!Locked&&Local.X>1020.&&FMath::Abs(Local.Y)<185.)
+            {
+                if(!Manager->ContactMask()&&Local.X<1100.&&GateBlocked())
+                {
+                    Locked=true;
+                    UE_LOG(LogTemp,Display,TEXT("TD vacuum locked vent blocked at=%s"),*Local.ToString());
+                }
+                else
+                {
+                    UE_LOG(LogTemp,Error,TEXT("TD vacuum premature contact or open gate"));
                     FPlatformMisc::RequestExit(false);
                 }
             }
-            else if(TimeInGame>=Duration)
+            const uint8 Mask=Manager->ContactMask();
+            if(!SawPad&&Mask==1){SawPad=true;Capture(TEXT("DustContact.png"));}
+            if(!SawOpen&&Mask==3)
             {
-                if(Samples==55)Capture(TEXT("DustRun.png"));
-                Hero->AddMovementInput((Manager->BinOrigin()+FVector(1020,0,0)-Hero->GetActorLocation()).GetSafeNormal2D());
-                ++Samples;
+                if(GateBlocked())
+                {
+                    UE_LOG(LogTemp,Error,TEXT("TD vacuum shutter collision still active"));
+                    FPlatformMisc::RequestExit(false);return;
+                }
+                SawOpen=true;Capture(TEXT("DustUnlocked.png"));
             }
-            break;
+            const FVector Direction=Manager->ChamberDirection(Hero,!Locked);
+            if(!Direction.IsNearlyZero())
+                SetControlRotation(FMath::RInterpTo(GetControlRotation(),FRotator(-8.,Direction.Rotation().Yaw,0.),Dt,6.f));
+            if(Samples==55)Capture(TEXT("DustRun.png"));
+            Hero->AddMovementInput(Direction);
+            ++Samples;break;
+        }
         case 6:
             if(Hero->GetCharacterMovement()->MovementMode==MOVE_None || Hero->GetActorLocation().Z<0.)
             {

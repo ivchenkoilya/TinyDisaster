@@ -7,6 +7,8 @@
 #include "Camera/CameraComponent.h"
 #include "ExplorerVisual.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "Sound/SoundBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -57,7 +59,7 @@ void ATinyController::CheckSurvival(float Dt)
         // then let a rendered frame update the camera before firing.
         const FVector Aim=FRotator(0,Yaw,0).Vector();
         const FVector Eye=Hero->GetPawnViewLocation();
-        const FCollisionQueryParams Q(SCENE_QUERY_STAT(VerifyHook),false,Hero);
+        const FCollisionQueryParams Q(SCENE_QUERY_STAT(VerifyHook),true,Hero);
         for(double Offset:{70.,46.,25.,105.,130.,159.,196.})
         {
             FVector P=Eye;
@@ -72,6 +74,7 @@ void ATinyController::CheckSurvival(float Dt)
         return false;
     };
     static bool Aimed=false;
+    static int32 HookStage=0;
     auto FireAtEdge=[&](double Top,double Yaw)
     {
         if(!Aimed)
@@ -91,6 +94,11 @@ void ATinyController::CheckSurvival(float Dt)
     if(TestStep==0)
     {
         if(TimeInGame<(Render?3.f:.6f))return;
+        for(const TCHAR* Clip:{TEXT("HouseStep1"),TEXT("HouseStep2")})
+        {
+            auto* Sample=TinyAudio::Find(Clip);
+            if(!Sample||Sample->GetDuration()<=.10f){Fail(TEXT("missing hard floor contact"));return;}
+        }
         Pack->Restore({1,2,3,4,5,0});
         Warp(FVector(1051,-2750,127),90.,26.);
         Advance();return;
@@ -108,24 +116,41 @@ void ATinyController::CheckSurvival(float Dt)
     }
     if(TestStep==2)
     {
-        if(TimeInGame>=.88f&&TimeInGame-Dt<.88f)
+        if(!Hero->Climb->IsOnLine()){Fail(TEXT("hook interrupted"));return;}
+        // Hold and reverse while still on the vertical leg. Check the
+        // measured winch speed before pausing for the close-up.
+        if(HookStage==0)
         {
+            if(Hero->Climb->Progress()<.36f)
+            {
+                if(TimeInGame>1.1f)Fail(TEXT("slow hook"));
+                return;
+            }
             Hero->Climb->ServerDrive(0);
+            HookStage=1;TimeInGame=0;return;
+        }
+        if(HookStage==1)
+        {
+            if(TimeInGame<.12f)return;
             PauseHeight=Current.Z;
+            Snap(TEXT("GrappleClose.png"));
+            HookStage=2;TimeInGame=0;return;
         }
-        if(TimeInGame>=1.35f&&TimeInGame-Dt<1.35f)
+        if(HookStage==2)
         {
-            if(FMath::Abs(Current.Z-PauseHeight)>38.){Fail(TEXT("hook idle motion"));return;}
+            if(TimeInGame<.33f)return;
+            if(FMath::Abs(Current.Z-PauseHeight)>3.){Fail(TEXT("hook idle motion"));return;}
             Hero->Climb->ServerDrive(-1);
+            HookStage=3;TimeInGame=0;return;
         }
-        if(TimeInGame>=1.7f&&TimeInGame-Dt<1.7f)
+        if(HookStage==3)
         {
+            if(TimeInGame<.18f)return;
             if(Current.Z>PauseHeight-40.){Fail(TEXT("hook reverse"));return;}
             Hero->Climb->ServerDrive(1);
+            HookStage=4;TimeInGame=0;return;
         }
-        if(TimeInGame>=1.8f&&TimeInGame-Dt<1.8f)Snap(TEXT("GrappleClose.png"));
-        if(TimeInGame<3.31f)return;
-        if(!Hero->Climb->IsOnLine()){Fail(TEXT("hook interrupted"));return;}
+        if(Hero->Climb->Progress()<.66f)return;
         Snap(TEXT("Grapple.png"));Advance();return;
     }
     if(TestStep==3)
@@ -365,6 +390,8 @@ void ATinyController::CheckSurvival(float Dt)
     {
         if(TimeInGame<.6f)return;
         if(!Hero->Climb->IsHanging()){Fail(TEXT("hold lost"));return;}
+        Hero->ServerAction();
+        if(!Hero->Climb->IsHanging()){Fail(TEXT("interaction pulled hero up"));return;}
         Snap(TEXT("Hang.png"));
         Advance();return;
     }
@@ -376,6 +403,7 @@ void ATinyController::CheckSurvival(float Dt)
     }
     if(TestStep==RescueStep+9)
     {
+        if(TimeInGame>=.19f&&TimeInGame-Dt<.19f)Snap(TEXT("PullUp.png"));
         if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
         if(FMath::Abs(Current.Z-1442.)>15.){Fail(TEXT("ledge landing"));return;}
         Warp({-1047.6,-1710,126.4},0.,15.);
@@ -390,9 +418,17 @@ void ATinyController::CheckSurvival(float Dt)
     if(TestStep==RescueStep+11)
     {
         if(TimeInGame>=.35f&&TimeInGame-Dt<.35f)PauseHeight=Current.Z;
+        if(TimeInGame>=.48f&&TimeInGame-Dt<.48f)Snap(TEXT("RungGrip.png"));
         if(TimeInGame<.87f)return;
         if(FMath::Abs(Current.Z-PauseHeight)>3.){Fail(TEXT("ladder drift"));return;}
         if(!Hero->Climb->IsOnLadder()){Fail(TEXT("ladder jump"));return;}
+        // One palm must be planted on a real lashing station from kit.py.
+        const int32 Arm=Hero->Climb->ReleaseWeight(0)<.01f?0:1;
+        const FVector Palm=Hero->Climb->Handhold(Arm);
+        const double Pitch=.366*3600./22.;
+        const double Level=(Current.Z+Palm.Z-32.4-2.41-3.8)/Pitch-.62;
+        if(Hero->Climb->ReleaseWeight(Arm)>.01f||FMath::Abs(Level-FMath::RoundToDouble(Level))>.02)
+        {Fail(TEXT("floating ladder grip"));return;}
         SetControlRotation(FRotator(-9.,56.,0.));
         Hero->DoJump();
         Advance();return;
@@ -462,6 +498,47 @@ void ATinyController::CheckSurvival(float Dt)
         if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
         if(FMath::Abs(Current.Z-124.)>15.){Fail(TEXT("return to floor"));return;}
         UE_LOG(LogTemp,Display,TEXT("TD survivor underside hold and descent PASS"));
+        if(Hero->bFirstPerson)Hero->ToggleView();
+        Hero->Stamina=100.f;
+        Warp({-5256,1200,96},180.,-9.);
+        Advance();return;
+    }
+    static TWeakObjectPtr<AActor> Barrier;
+    static FVector StopAt;
+    if(TestStep==RescueStep+20)
+    {
+        if(TimeInGame<.68f||!Move->IsMovingOnGround())return;
+        FVector Lens;
+        FRotator Heading;
+        GetPlayerViewPoint(Lens,Heading);
+        FHitResult Floor;
+        const FCollisionQueryParams Q(SCENE_QUERY_STAT(ThirdPersonCheck),true,Hero);
+        if(!GetWorld()->LineTraceSingleByChannel(Floor,Lens,Lens+Heading.Vector()*3000.,ECC_Visibility,Q)
+            ||FVector::Dist2D(Current,Floor.ImpactPoint)<475.)
+        {Fail(TEXT("no visible floor"));return;}
+        Hero->Climb->FireHook(0);
+        if(!Hero->Climb->IsOnLine()||FVector::Dist(Hero->Climb->AnchorPoint(),Floor.ImpactPoint)>1.)
+        {Fail(TEXT("third person dot mismatch"));return;}
+        // A thin solid obstacle entering the path after the shot must
+        // stop the capsule even when one frame covers its full thickness.
+        Barrier=GetWorld()->SpawnActor<AActor>();
+        if(!Barrier.IsValid()){Fail(TEXT("barrier spawn"));return;}
+        auto* Box=NewObject<UBoxComponent>(Barrier.Get());
+        Box->InitBoxExtent({3.,450.,300.});
+        Box->SetCollisionProfileName(TEXT("BlockAll"));
+        Barrier->SetRootComponent(Box);
+        Box->RegisterComponent();
+        StopAt=(Current+Floor.ImpactPoint)*.5;
+        Barrier->SetActorLocation(StopAt);
+        Hero->Climb->ServerDrive(1);
+        Advance();return;
+    }
+    if(TestStep==RescueStep+21)
+    {
+        if(Hero->Climb->IsOnLine())return;
+        if(Current.X<StopAt.X+30.){Fail(TEXT("crossed closed obstacle"));return;}
+        if(Barrier.IsValid())Barrier->Destroy();
+        UE_LOG(LogTemp,Display,TEXT("TD survivor third-person aim and obstacle PASS"));
     }
     UE_LOG(LogTemp,Display,TEXT("TD survivor PASS hook rappel canopy fall pose kit respawn bench lamp-table pull impact death ledge ladder jump-off"));
     TestStep=-1;

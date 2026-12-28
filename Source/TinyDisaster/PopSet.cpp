@@ -9,6 +9,21 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
+namespace PopInterior
+{
+    // On bare wood between walking lanes. The box sleeves have open ends
+    // on both sides, so a crouching explorer cannot be cornered inside.
+    const FVector Refuges[]={{2650,4750,0},{-11200,-3360,0},{-14900,3520,0},{-25000,-4100,0}};
+}
+
+bool UPopSet::ShelterAt(const FVector& P)
+{
+    if(P.Z<0.||P.Z>=287.)return false;
+    for(const FVector& Centre:PopInterior::Refuges)
+        if(FMath::Abs(P.X-Centre.X)<=319.&&FMath::Abs(P.Y-Centre.Y)<=269.)return true;
+    return false;
+}
+
 UPopSet::UPopSet()
 {
     PrimaryComponentTick.bCanEverTick=true;
@@ -70,6 +85,7 @@ void UPopSet::BeginPlay()
         SetComponentTickEnabled(false);
         return;
     }
+    AActor* ShellActor=nullptr;
     // Keep the original level editable and retain the licensed bench tools.
     for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
     {
@@ -80,6 +96,7 @@ void UPopSet::BeginPlay()
         // dedicated server. Render-only folds can never obstruct a pawn or
         // catch a rope, independently of Nanite fallback section ordering.
         const bool Shell=Key==TEXT("LivingShell");
+        if(Shell)ShellActor=*It;
         if(Shell||Key==TEXT("LivedIn"))
         {
             const TCHAR* Path=Shell?TEXT("/Game/Pop/SM_Structure.SM_Structure"):
@@ -152,7 +169,32 @@ void UPopSet::BeginPlay()
         if(bRender)Part(TEXT("Relay"),P);
         Block({P.X-Origin.X,Origin.Y-P.Y,P.Z+20.},{155,97,40});
     }
+    // The vacuum deliberately ignores components on its own actor. Attach
+    // shelter collision to the stationary level shell for all query channels.
+    for(int32 I=0;I<UE_ARRAY_COUNT(PopInterior::Refuges);++I)
+    {
+        const FVector Centre=PopInterior::Refuges[I];
+        if(bRender)Part(I%2?TEXT("Parcel"):TEXT("Folio"),Centre);
+        auto Wall=[&](FVector Offset,FVector Size)
+        {
+            auto* Owner=ShellActor?ShellActor:GetOwner();
+            auto* C=NewObject<UBoxComponent>(Owner,FName(*FString::Printf(TEXT("Refuge_%d"),Serial++)));
+            C->SetNetAddressable();
+            C->SetCollisionProfileName(TEXT("BlockAll"));
+            C->SetGenerateOverlapEvents(false);
+            C->CanCharacterStepUpOn=ECB_Yes;
+            C->SetBoxExtent(Size*.5,false);
+            C->SetCanEverAffectNavigation(false);
+            C->SetupAttachment(Owner->GetRootComponent());
+            C->SetAbsolute(true,true,true);
+            C->SetWorldLocationAndRotation(Centre+Offset,FRotator::ZeroRotator);
+            C->RegisterComponent();
+        };
+        Wall({0,0,306},{760,560,36});
+        for(int Side:{-1,1})Wall({352.*Side,0,144},{54,560,288});
+    }
     if(!bRender)return;
+    Part(TEXT("Signs"),Origin,false);
     auto Light=[&](FVector P,FLinearColor Color,float Power,float Radius)
     {
         auto* C=NewObject<UPointLightComponent>(GetOwner());
@@ -160,6 +202,7 @@ void UPopSet::BeginPlay()
         C->SetAttenuationRadius(Radius);
         C->SetLightColor(Color);
         C->SetSourceRadius(16.f);
+        C->SetSpecularScale(.16f);
         C->SetIntensity(Power);
         C->SetCastShadows(false);
         Place(C,P);
@@ -208,14 +251,15 @@ void UPopSet::BeginPlay()
         Sample->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Sample->SetGenerateOverlapEvents(false);
         const FRotator Pose(90,0,0);
-        const float Scale=44.f/FMath::Max(1.f,float(Mesh->GetBounds().BoxExtent.GetMax()));
+        const float Scale=34.f/FMath::Max(1.f,float(Mesh->GetBounds().BoxExtent.GetMax()));
         const FVector Span=Pose.RotateVector(Mesh->GetBounds().BoxExtent*Scale).GetAbs();
-        const FVector Centre(-1984.-Span.X,-5268.-(1-I)*137.,241.);
+        const FVector Centre(-1972.-Span.X,-5268.-(1-I)*138.,249.);
         Place(Sample,Centre-Pose.RotateVector(Mesh->GetBounds().Origin*Scale));
         Sample->SetWorldRotation(Pose);
         Sample->SetWorldScale3D(FVector(Scale));
-        auto* Ready=Part(TEXT("Cell"),FVector(-1983,Centre.Y,132),false);
+        auto* Ready=Part(TEXT("Cell"),FVector(-1979,Centre.Y,164),false);
         Ready->SetWorldRotation(FRotator(0,-90,0));
+        Ready->SetWorldScale3D({1.11,1.,.58});
         Ready->SetVisibility(false);
         Indicators.Add(Ready);
     }

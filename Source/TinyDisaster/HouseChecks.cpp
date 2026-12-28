@@ -41,7 +41,8 @@ void ATinyController::CheckHouse(float Dt)
     if(Life->Pinned)
     {
         Samples|=4;
-        if(Count>1&&Local->Seat==1&&Life->Help(Local)&&T-Life->Cat.Start>.88)Local->Interact();
+        const bool RescueWindow=Life->InHand()?T-Life->OwnerTrip.Start>1.7:T-Life->Cat.Start>.88;
+        if(Count>1&&Local->Seat==1&&Life->Help(Local)&&RescueWindow)Local->Interact();
     }
     if(Life->Active(EHouseEvent::Alert))Samples|=8;
     if(Life->Active(EHouseEvent::Falling))Samples|=16;
@@ -111,6 +112,8 @@ void ATinyController::CheckHouse(float Dt)
         return true;
     };
     static FVector Prior=FVector::ZeroVector;
+    static bool SawPaw=false,SawChase=false,SawReach=false;
+    static float BeforeGrab=0.f;
     if(FParse::Param(FCommandLine::Get(),TEXT("TDRoutine")))
     {
         // Real Windstorm itinerary. No forced poses, shortened timers or scripted footsteps.
@@ -181,26 +184,54 @@ void ATinyController::CheckHouse(float Dt)
         Next();break;
     case 3:
         if(Duration<1.4f)return;
-        Life->Cat.From=Life->Cat.To=FVector(-4590,1160,0);
-        Life->SafeUntil=Life->NextSense=Life->NoiseUntil=0;
-        Life->SetCat(2,Life->Cat.To,8.f,180);
+        // Only set starting positions. Let the actual server tick wake,
+        // perceive, chase and attack after the decoy grace period expires.
+        Life->Cat.From=Life->Cat.To=FVector(-4000,1160,0);
+        Life->SetCat(2,Life->Cat.To,14.f,180);
+        Life->Alert=FHomeAlert();
+        Life->bForced=false;
         for(auto& Entry:Life->Attention)Entry.Animal=0.f;
         for(auto& Pair:Life->Suspicion)Pair&=0xff00;
         Life->CatFocus.Reset();
-        Life->NextCuriosity=T;
         TestStep=41;Duration=0;break;
     case 41:
-        Life->Animal(T);
-        if(Duration>3.f){Fail(TEXT("cat awareness timeout"));return;}
-        if(Life->Awareness(H,true)<.85f||!Life->Prey.IsValid())return;
+        if(Duration>9.f){Fail(TEXT("sleeping cat awareness timeout"));return;}
+        if(Life->Threat(H,true)!=1)return;
+        if(Life->Awareness(H,true)<.99f||Life->Prey.Get()!=H){Fail(TEXT("cat detection"));return;}
+        if(Count==1)
+        {
+            Warp(H,Bin,{0,90,0});
+            TestStep=42;Duration=0;break;
+        }
         TestStep=3;
-        if(Life->Cat.Pose!=4||Life->Prey.Get()!=H){Fail(TEXT("motion detection"));return;}
-        Life->Cat.Seconds=.45f;
+        Next();break;
+    case 42:
+        if(Duration<1.25f)return;
+        if(!Life->Sheltered(H->GetActorLocation())||Life->Threat(H,true)!=3||
+           Life->Pinned||Life->Awareness(H,true)>.91f||FVector::Dist2D(Place,Life->LastAnimalSight)>100.)
+        {Fail(TEXT("cat tracked a concealed explorer through cover"));return;}
+        Shot(TEXT("Search.png"));
+        TestStep=43;Duration=0;break;
+    case 43:
+        if(Duration<.26f)return;
+        Warp(H,Place,{10,0,0});
+        TestStep=44;Duration=0;break;
+    case 44:
+        if(Duration>1.4f){Fail(TEXT("cat failed to reacquire target"));return;}
+        if(Life->Threat(H,true)!=1&&Life->Threat(H,true)!=2)return;
+        UE_LOG(LogTemp,Display,TEXT("TD hide PASS pursuit, last sight search, reacquisition"));
+        TestStep=3;
         Next();break;
     case 4:
-        Life->Animal(T);
-        if(Duration>4.){Fail(TEXT("paw missed"));return;}
+        if(Life->Threat(H,true)==2&&Life->Cat.Pose==6)
+        {
+            SawPaw=true;
+            if(Life->Cat.Alpha(T)>.34&&Life->Cat.Alpha(T)<.42)Shot(TEXT("PawStrike.png"));
+        }
+        if(Duration>5.){Fail(TEXT("paw missed"));return;}
         if(Life->Pinned!=H)return;
+        if(!SawPaw||Life->InHand()){Fail(TEXT("missing paw windup"));return;}
+        Life->bForced=true;
         Next();break;
     case 5:
         if(Duration<.56f)return;
@@ -222,6 +253,9 @@ void ATinyController::CheckHouse(float Dt)
         Next();break;
     case 8:
         if(Duration<.75f)return;
+        // Keep the previous rescuer out of the resident's cone until
+        // the subsequent team rescue. The second contract reuses pawns.
+        if(Count>1)Warp(Team[1],{-2800,-4900,125},{0,90,0});
         Begin(6);Next();break;
     case 9:
         if(Duration<.65f)return;
@@ -238,7 +272,49 @@ void ATinyController::CheckHouse(float Dt)
         if(Duration<2.55f)return;
         if(Life->Awareness(H,false)<=0.f){Fail(TEXT("resident failed to notice visible explorer"));return;}
         Shot(TEXT("TheGiant.png"));
+        TestStep=51;Duration=0;break;
+    case 51:
+        if(Duration<.48)return;
+        // A seated resident sees a stationary explorer on the open floor.
+        // No meter writes, warps, attack calls or shortened poses after setup.
+        Warp(H,{-4210,-2050,143},{23,-50,0});
+        Stand({-1760,-5910,0},3,90);
+        Life->OwnerTrip.Seconds=18.f;
+        Life->Cat.From=Life->Cat.To=FVector(-13690,1940,0);
+        Life->SetCat(2,Life->Cat.To,30.f,-16.f);
+        Life->bForced=false;
+        BeforeGrab=H->Health;
         Next();break;
+    case 52:
+        if(Life->Threat(H,false)==1&&Life->Awareness(H,false)>=.99f)SawChase=true;
+        if(Life->Threat(H,false)==2&&Life->OwnerTrip.Pose==15)SawReach=true;
+        if(Duration>13.f)
+        {
+            UE_LOG(LogTemp,Error,TEXT("TD pursuit pose=%d at=%s sight=%.2f threat=%d shelter=%d"),
+                Life->OwnerTrip.Pose,*Life->OwnerTrip.Point(T).ToString(),Life->Awareness(H,false),
+                Life->Threat(H,false),int(Life->Sheltered(H->GetActorLocation())));
+            Fail(TEXT("resident chase timeout"));return;
+        }
+        if(!Life->InHand())return;
+        if(!SawChase||!SawReach||Life->Pinned!=H||H->Health>=BeforeGrab)
+        {Fail(TEXT("missing resident approach or contact"));return;}
+        Next();break;
+    case 53:
+        if(Duration<1.2f)return;
+        if(!Life->InHand()||H->GetActorLocation().Z-Life->HandPoint.Z<1200.)
+        {Fail(TEXT("failed to lift"));return;}
+        Shot(TEXT("InHand.png"));
+        if(Count>1)Warp(Team[1],Life->HandPoint+FVector(0,-370,12),{8,90,0});
+        Next();break;
+    case 54:
+        if(Count==1&&Life->Pinned&&T-Life->LastEscape>.21)ServerStruggle(Life->NextGrip());
+        if(Duration>4.6f){Fail(TEXT("hand rescue timeout"));return;}
+        if(Life->Pinned)return;
+        if(Life->Protection.FindRef(H)<=T||FVector::Dist(H->GetActorLocation(),Life->HandPoint)>110.||!H->CanAct())
+        {Fail(TEXT("unsafe release"));return;}
+        UE_LOG(LogTemp,Display,TEXT("TD attack PASS sleeping cat, seated resident, pursuit, swipe, grip, lift, release, grace"));
+        Life->bForced=true;
+        TestStep=11;Duration=0;break;
     case 11:
         if(Duration<.38f)return;
         Stand({-1760,-5910,0},3,90);

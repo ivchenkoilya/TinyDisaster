@@ -172,6 +172,33 @@ void APopDevices::BeginPlay()
     HandsetBody=Solid(Studio::Remote+FVector(0,0,43),{184,635,86});
     for(int I=0;I<3;++I)BookBodies.Add(Solid(BookPoint(I),{128,567,714}));
     if(GetNetMode()==NM_DedicatedServer)return;
+    // Place fitted dials immediately in front of the fixed hands in the
+    // source room. The local +Z heading is twelve, +X is three o'clock.
+    auto Clock=[&](FVector Centre,double Yaw,double Size)
+    {
+        auto* Basis=NewObject<USceneComponent>(this);
+        Attach(Basis,Centre,FRotator(0,Yaw,0));
+        Basis->SetRelativeScale3D(FVector(Size));
+        for(const TCHAR* Part:{TEXT("Dial"),TEXT("Hour"),TEXT("Minute")})
+        {
+            auto* Component=NewObject<UStaticMeshComponent>(this);
+            const FString Asset=FString::Printf(TEXT("/Game/Pop/SM_%s.SM_%s"),Part,Part);
+            Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,*Asset));
+            Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Component->SetGenerateOverlapEvents(false);
+            Component->SetCanEverAffectNavigation(false);
+            Component->SetCastShadow(false);
+            Component->SetupAttachment(Basis);
+            Component->RegisterComponent();
+            if(FCString::Strcmp(Part,TEXT("Dial"))!=0)ClockHands.Add(Component);
+        }
+    };
+    Clock({6703,-6649.2,7426.8},90,1.);
+    Clock({-14868,8133,6948},180,1.018);
+    Clock({2945,6981,2213.26},156.58,.362);
+    Clock({-18519,7391,3395.86},177.66,.362);
+    Clock({-10220.4,-7253,4429.78},0,.362);
+    Clock({-27043.2,7267,4429.78},180,.362);
     Portal=Mesh(TEXT("PortalShell"),FVector::ZeroVector,FRotator(0,90,0));
     if(Portal->GetStaticMesh())
         for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
@@ -473,6 +500,15 @@ void APopDevices::Render(UHouseLife* Life,double Time,float Delta)
         if(Volumes.IsValidIndex(I))Volumes[I]->SetRelativeLocationAndRotation(P,Tilt);
     }
     if(!Display)return;
+    const int32 Minutes=Life->MinutesOfDay();
+    if(LastMinute!=Minutes)
+    {
+        LastMinute=Minutes;
+        const FRotator Hour(-.5*(Minutes%720),0,0);
+        const FRotator Minute(-6.*(Minutes%60),0,0);
+        for(int32 I=0;I<ClockHands.Num();++I)
+            ClockHands[I]->SetRelativeRotation((I%2)?Minute:Hour);
+    }
     const bool Awake=Monitor(Time)&&Power;
     if(Awake!=bAwake||LastDocument!=Document||LastCode!=Code)RefreshDisplay(Awake);
 

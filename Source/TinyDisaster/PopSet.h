@@ -13,6 +13,7 @@ class TINYDISASTER_API UPopSet final : public UActorComponent
     GENERATED_BODY()
 public:
     UPopSet();
+    static bool ShelterAt(const FVector& P);
     virtual void BeginPlay() override;
     virtual void TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFunction* Tick) override;
 private:

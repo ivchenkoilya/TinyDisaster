@@ -9,6 +9,8 @@ class USceneComponent;
 class UStaticMeshComponent;
 class UBoxComponent;
 class UAudioComponent;
+class UInstancedStaticMeshComponent;
+class UPointLightComponent;
 
 UENUM(BlueprintType)
 enum class EDisasterPhase : uint8 { Docked, Warning, Cleaning, Returning };
@@ -44,6 +46,11 @@ public:
     bool IsTrapped(const ATinyCharacter* Hero) const;
     static FVector BinOrigin();
     static FVector BinSpawn(int Slot);
+    static FVector ContactPoint(int Index);
+    static FVector VentPoint();
+    uint8 ContactMask() const {return Contacts;}
+    float DraftPulse() const;
+    FVector ChamberDirection(const ATinyCharacter* Hero,bool VentOnly=false) const;
     FVector PassengerPosition(int32 Slot) const;
     bool CanRescue(const ATinyCharacter* Hero) const;
     float EscapeProgress(const ATinyCharacter* Hero) const;
@@ -64,8 +71,16 @@ private:
     UPROPERTY(Replicated) float Heading = -90;
     UPROPERTY(Replicated) TArray<FVacuumPassenger> Passengers;
     TMap<TWeakObjectPtr<ATinyCharacter>, double> Grace;
-    TArray<UStaticMeshComponent*> Dust;
-    TArray<class UPointLightComponent*> ChamberLights;
+    UPROPERTY(ReplicatedUsing=OnRep_Contacts) uint8 Contacts=0;
+    UFUNCTION() void OnRep_Contacts();
+    float Dwell[2]={0.f,0.f};
+    UPROPERTY(Transient) TObjectPtr<UBoxComponent> BinGate;
+    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Streams;
+    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Rotors;
+    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Indicators;
+    UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> ChamberLights;
+    float Shutter=0.f;
+    void SimulateChamber(float Dt);
     void BuildChamber();
     void AnimateChamber();
     TArray<FVector> Path;

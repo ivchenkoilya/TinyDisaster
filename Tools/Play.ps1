@@ -2,7 +2,7 @@
 param(
     [ValidateSet('TDBotCheck','TDWorkshop','TDAfterglow','TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf')]
     [string[]]$Scenarios=@('TDGear','TDSurvivorCheck','TDChaos','TDVacuum'),
-    [string]$Game,[switch]$FileCache,[switch]$Render,[switch]$Sound,[switch]$English,[switch]$Uncapped,
+    [string]$Game,[switch]$FileCache,[switch]$Render,[switch]$Sound,[switch]$English,[switch]$Uncapped,[switch]$Fixed,
     [int]$Width=1600,[int]$Height=900,[int]$Seconds=200
 )
 $ErrorActionPreference='Stop'
@@ -25,6 +25,7 @@ foreach($Case in $Scenarios){
     if($Render){$Line+=" -windowed -ResX=$Width -ResY=$Height -ForceRes -RenderOffscreen"}else{$Line+=' -nullrhi -NoShaderCompile -ExecCmds="t.MaxFPS 60"'}
     if(!$Sound){$Line+=' -nosound'}
     if($English){$Line+=' -TDEnglish'}
+    if($Fixed){$Line+=' -UseFixedTimeStep -FPS=30'}
     if($Uncapped){$Line+=' -TDUncapped'}
     Write-Host $Log
     $Process=Start-Process -FilePath $Game -ArgumentList $Line -WindowStyle Hidden -PassThru

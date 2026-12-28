@@ -2,6 +2,8 @@
 #include "TinyCharacter.h"
 #include "TinyMode.h"
 #include "IntroStudio.h"
+#include "PopSet.h"
+#include "PopDevices.h"
 #include "HouseLife.h"
 #include "DisasterManager.h"
 #include "Camera/CameraActor.h"
@@ -89,7 +91,7 @@ void ATinyController::CheckWorkshop(float Dt)
         if(East?P.X<6380.:P.Y> -7820.)
         {
             H->AddMovementInput(East?FVector(1,0,0):FVector(0,-1,0),1.f,true);
-            if(East&&P.X>5600&&P.X<5680&&!Samples)
+            if(East&&Life->Contacts.IsValidIndex(H->Seat)&&Life->Contacts[H->Seat].Z>0&&!Samples)
             {
                 Samples=1;Shot(TEXT("Drape.png"));
             }
@@ -132,7 +134,39 @@ void ATinyController::CheckWorkshop(float Dt)
     case 24:Aim({-9620,-3210,6270},{-9421,-8066,7720},56);Next();break;
     case 25:Shot(TEXT("Folio.png"));Next();break;
     case 26:
-        UE_LOG(LogTemp,Display,TEXT("TD workshop PASS lab=1 cleanup=1 windows=2 walls=1"));
+    {
+        auto* Devices=APopDevices::Find(GetWorld());
+        if(!Devices||!Life->Broadcast){Fail(TEXT("missing broadcast"));return;}
+        Devices->TVOn=true;
+        Aim({-262,1940,3262},{299,7365,3654},58);Next();break;
+    }
+    case 27:
+        if(!Life->Screen->IsVisible()||Life->BroadcastFrame==INDEX_NONE){Fail(TEXT("TV did not start"));return;}
+        Samples=Life->BroadcastFrame;
+        Shot(TEXT("Broadcast.png"));Next();break;
+    case 28:
+        if(Samples==Life->BroadcastFrame){Fail(TEXT("TV frame stalled"));return;}
+        Shot(TEXT("BroadcastNext.png"));Next();break;
+    case 29:Aim({3640,-6534,7428},{6700,-6649,7427},52);Next();break;
+    case 30:
+        UE_LOG(LogTemp,Display,TEXT("TD workshop clock %02d:%02d"),Life->MinutesOfDay()/60,Life->MinutesOfDay()%60);
+        Shot(TEXT("Clock.png"));Next();break;
+    case 31:
+    {
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(TDShelter),false,H);
+        for(FVector P:{FVector(2650,4750,112),FVector(-11200,-3360,112),FVector(-14900,3520,112),FVector(-25000,-4100,112)})
+        {
+            if(!UPopSet::ShelterAt(P)||UPopSet::ShelterAt(P+FVector(0,350,0))||
+               !GetWorld()->LineTraceTestByChannel(P,P+FVector(0,0,315),ECC_Pawn,Query)||
+               GetWorld()->SweepTestByChannel(P-FVector(0,416,0),P+FVector(0,416,0),FQuat::Identity,
+                   ECC_Pawn,H->GetCapsuleComponent()->GetCollisionShape(),Query))
+            {Fail(TEXT("shelter geometry"));return;}
+        }
+        Aim({-10920,-2430,210},{-11200,-3360,135},67);Next();break;
+    }
+    case 32:Shot(TEXT("Refuge.png"));Next();break;
+    case 33:
+        UE_LOG(LogTemp,Display,TEXT("TD workshop PASS lab=1 cleanup=1 windows=2 walls=1 tv=1 shelters=4"));
         TestStep=-1;FPlatformMisc::RequestExit(false);break;
     }
 #endif

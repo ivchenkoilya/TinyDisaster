@@ -6,6 +6,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SCompoundWidget.h"
@@ -238,6 +240,53 @@ namespace TDMenu
             return true;
         }
 
+        virtual bool SupportsKeyboardFocus() const override { return true; }
+
+        virtual FReply OnPreviewKeyDown(const FGeometry& Geo,const FKeyEvent& Event) override
+        {
+            if(!Waiting.IsValid())return SCompoundWidget::OnPreviewKeyDown(Geo,Event);
+            if(!Event.IsRepeat())Capture(Event.GetKey());
+            return FReply::Handled();
+        }
+        virtual FReply OnPreviewMouseButtonDown(const FGeometry& Geo,const FPointerEvent& Event) override
+        {
+            if(!Waiting.IsValid())return SCompoundWidget::OnPreviewMouseButtonDown(Geo,Event);
+            const FKey K=Event.GetEffectingButton();
+            Capture(K==EKeys::LeftMouseButton?EKeys::Escape:K);
+            return FReply::Handled();
+        }
+
+        // The preview sits directly over the live background in the same scale as the HUD.
+        virtual int32 OnPaint(const FPaintArgs& Args,const FGeometry& Geo,const FSlateRect& Clip,
+            FSlateWindowElementList& Out,int32 Layer,const FWidgetStyle& Style,bool Enabled) const override
+        {
+            const int32 Top=SCompoundWidget::OnPaint(Args,Geo,Clip,Out,Layer,Style,Enabled);
+            if(Current!=EPage::Options)return Top;
+            const FVector2f Size=Geo.GetLocalSize();
+            const FVector2f At(Size.X*.711f,Size.Y*.5f);
+            const float Unit=FMath::Min(Size.X/1080.f,Size.Y/1000.f);
+            const auto Rectangle=[&](int Delta,FVector2f P,FVector2f D,const FSlateBrush* Brush,FLinearColor Color)
+            {
+                FSlateDrawElement::MakeBox(Out,Top+Delta,Geo.ToPaintGeometry(D,FSlateLayoutTransform(P)),Brush,ESlateDrawEffect::None,Color);
+            };
+            static const FSlateRoundedBoxBrush Round(FLinearColor::White,90.f);
+            static const FSlateColorBrush Bar(FLinearColor::White);
+            for(int X:{-1,1})for(int Y:{-1,1})
+            {
+                const auto Corner=At+FVector2f(X*58.f,Y*40.f)*Unit;
+                Rectangle(1,Corner+FVector2f(X>0?-12.f:0.f,0)*Unit,FVector2f(13.f,1.5f)*Unit,&Bar,Paper);
+                Rectangle(1,Corner+FVector2f(0,Y>0?-12.f:0.f)*Unit,FVector2f(1.5f,13.f)*Unit,&Bar,Paper);
+            }
+            if(Dot>0)
+            {
+                const FVector2f R(Dot*Unit,Dot*Unit);
+                const auto Outer=R+FVector2f(Unit,Unit);
+                Rectangle(2,At-Outer,Outer*2.f,&Round,Ink);
+                Rectangle(3,At-R,R*2.f,&Round,Tint==2?FLinearColor(.4f,.63f,1.f):Tint==1?FLinearColor(1.f,.365f,.136f):FLinearColor(1.f,.95f,.85f));
+            }
+            return Top+3;
+        }
+
         virtual void Tick(const FGeometry& Geo,double Now,float Dt) override
         {
             SCompoundWidget::Tick(Geo,Now,Dt);
@@ -342,7 +391,7 @@ namespace TDMenu
                 + SHorizontalBox::Slot().FillWidth(1)
                 [ Label(L(TEXT("ЗАВЕРШЕНО ЭКСПЕДИЦИЙ  "),TEXT("EXPEDITIONS COMPLETED  "))+FString::Printf(TEXT("%02d"),Count),
                         10,Muted,TEXT("Bold"),80) ]
-                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.5.0"),10,Muted,TEXT("Bold"),90) ]
+                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.6.0"),10,Muted,TEXT("Bold"),90) ]
             ];
         }
 
@@ -350,7 +399,7 @@ namespace TDMenu
         {
             Row(SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                [ Label(Full?TEXT("AFTERGLOW"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
+                [ Label(Full?TEXT("INSTINCT"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Scale) ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
                 [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Ember,TEXT("Bold"),60) ],Full?9:0);
@@ -460,44 +509,78 @@ namespace TDMenu
             Back();
         }
 
+        FKey Waiting;
+        FString BindNote;
+        void Capture(FKey K)
+        {
+            if(!PC.IsValid())return;
+            if(K!=EKeys::Escape && !PC->Reassign(Waiting,K))
+            {
+                BindNote=L(TEXT("Клавиша занята системой. Выберите другую."),TEXT("Reserved key. Try another."));
+                return;
+            }
+            BindNote=K==EKeys::Escape?FString():L(TEXT("Назначение сохранено"),TEXT("Binding saved"));
+            Waiting=FKey();
+            FSlateApplication::Get().SetUserFocusToGameViewport(0);
+        }
         void Keys()
         {
             Heading(L(TEXT("Управление"),TEXT("Controls")));
-            const FString Rows[][2]={
-                {TEXT("W A S D"),L(TEXT("Движение"),TEXT("Move"))},
-                {TEXT("Shift"),L(TEXT("Бег"),TEXT("Sprint"))},
-                {TEXT("Space"),L(TEXT("Прыжок или отрыв от лестницы"),TEXT("Jump or leave a ladder"))},
-                {TEXT("Ctrl"),L(TEXT("Присесть или отпустить край"),TEXT("Crouch or let go of a ledge"))},
-                {TEXT("Alt"),L(TEXT("Удерживать для обзора"),TEXT("Hold to look around"))},
-                {TEXT("V"),L(TEXT("Сменить камеру"),TEXT("Switch camera"))},
-                {TEXT("W / S"),L(TEXT("Лестница и трос • вверх / вниз"),TEXT("Ladder and rope • up / down"))},
-                {TEXT("E"),L(TEXT("Действие или помощь"),TEXT("Interact or help"))},
-                {TEXT("G"),L(TEXT("Положить. Удерживать для броска"),TEXT("Set down. Hold to throw"))},
-                {TEXT("H"),L(TEXT("Нести товарища"),TEXT("Carry teammate"))},
-                {TEXT("F"),L(TEXT("Фонарик"),TEXT("Flashlight"))},
-                {TEXT("Tab"),L(TEXT("Открыть рюкзак"),TEXT("Open backpack"))},
-                {TEXT("1 – 6"),L(TEXT("Быстрый доступ"),TEXT("Quick slots"))},
-                {TEXT("Q   /   X"),L(TEXT("В рюкзаке передать или выбросить"),TEXT("Give or drop a backpack item"))},
-                {TEXT("Caps Lock"),L(TEXT("Задание и ориентиры"),TEXT("Objective and landmarks"))},
-                {TEXT("T   /   F6"),L(TEXT("Говорить или настроить голос"),TEXT("Talk or change voice settings"))},
-                {TEXT("R"),L(TEXT("Сдаться или повторить экспедицию"),TEXT("Give up or replay expedition"))},
-                {TEXT("Esc"),L(TEXT("Меню игры"),TEXT("Game menu"))}
+            struct FAction{FKey Key;const TCHAR* Ru;const TCHAR* En;};
+            const FAction Rows[]={
+                {EKeys::W,TEXT("Вперёд / вверх"),TEXT("Forward / up")},
+                {EKeys::S,TEXT("Назад / вниз"),TEXT("Back / down")},
+                {EKeys::A,TEXT("Влево"),TEXT("Left")},
+                {EKeys::D,TEXT("Вправо"),TEXT("Right")},
+                {EKeys::LeftShift,TEXT("Бег"),TEXT("Sprint")},
+                {EKeys::LeftControl,TEXT("Присесть"),TEXT("Crouch")},
+                {EKeys::SpaceBar,TEXT("Прыжок / хват"),TEXT("Jump / grip")},
+                {EKeys::LeftAlt,TEXT("Осмотр"),TEXT("Look around")},
+                {EKeys::V,TEXT("Вид / лестница"),TEXT("View / climb")},
+                {EKeys::E,TEXT("Действие"),TEXT("Interact")},
+                {EKeys::G,TEXT("Бросок"),TEXT("Throw")},
+                {EKeys::F,TEXT("Фонарик"),TEXT("Flashlight")},
+                {EKeys::H,TEXT("Нести друга"),TEXT("Carry ally")},
+                {EKeys::R,TEXT("Повтор / сдаться"),TEXT("Retry / give up")},
+                {EKeys::CapsLock,TEXT("Задание"),TEXT("Objective")},
+                {EKeys::Tab,TEXT("Рюкзак"),TEXT("Backpack")},
+                {EKeys::Q,TEXT("Передать"),TEXT("Give")},
+                {EKeys::X,TEXT("Выбросить"),TEXT("Discard")}
             };
-            int32 N=0;
-            for(const auto& Entry:Rows)
+            Row(Label(L(TEXT("Нажмите действие, затем клавишу. Занятые поменяются местами."),TEXT("Select an action, then a key. Assigned keys swap places.")),11,Muted),12);
+            for(int32 I=0;I<9;++I)
             {
-                const bool Divider=N==6||N==10||N==14;
-                ++N;
-                Row(SNew(SBox).HeightOverride(26).VAlign(VAlign_Center)
+                auto Line=SNew(SHorizontalBox);
+                for(int32 J=0;J<2;++J)
+                {
+                    const auto Action=Rows[I+J*9];
+                    const FKey K=Action.Key;
+                    Line->AddSlot().FillWidth(1.f).Padding(J?5:0,0,J?0:5,0)
                     [
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().FillWidth(.30f).VAlign(VAlign_Center)
-                            [Label(Entry[0],12,Iris,TEXT("Bold"),24)]
-                        + SHorizontalBox::Slot().FillWidth(.70f).VAlign(VAlign_Center)
-                            [Label(Entry[1],12,Paper)]
-                    ],Divider?12.f:1.f);
+                        SNew(SButton).ButtonStyle(ButtonStyle(false)).ContentPadding(FMargin(9,0)).HAlign(HAlign_Fill)
+                        .OnClicked_Lambda([this,K](){
+                            Waiting=K;
+                            BindNote=L(TEXT("Нажмите клавишу. Esc отменяет выбор."),TEXT("Press a key. Esc cancels."));
+                            return FReply::Handled().SetUserFocus(SharedThis(this),EFocusCause::SetDirectly);
+                        })
+                        [
+                            SNew(SHorizontalBox)
+                            +SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+                            [Label(L(Action.Ru,Action.En),12,Paper)]
+                            +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+                            [SNew(STextBlock).Font(Font(12,TEXT("Bold"))).ColorAndOpacity(Ember)
+                                .Text_Lambda([this,K](){return FText::FromString(Waiting==K?TEXT("…"):PC.IsValid()?PC->KeyText(K):FString());})]
+                        ]
+                    ];
+                }
+                Row(SNew(SBox).HeightOverride(37)[Line],I?4:12);
             }
-            Row(SNew(SBox).HeightOverride(15));
+            Row(SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Iris).Text_Lambda([this](){
+                return FText::FromString(BindNote.IsEmpty()?L(TEXT("1–6   Снаряжение      T   Голос      F6   Звук      Esc   Меню"),TEXT("1–6   Gear       T   Talk       F6   Voice settings       Esc   Menu")):BindNote);
+            }),13);
+            Button(EMark::Keys,L(TEXT("Сбросить клавиши"),TEXT("Reset bindings")),[this](ATinyController& C){
+                C.ResetControls();BindNote=L(TEXT("Клавиши восстановлены"),TEXT("Default bindings restored"));
+            },false,14);
             Back();
         }
 
@@ -630,6 +713,8 @@ namespace TDMenu
                 MousePercent=FMath::RoundToFloat(C->Sensitivity*100.f/.052f);
                 Level=FMath::Clamp(C->QualityLevel,0,3);
             }
+            Waiting=FKey();
+            BindNote.Reset();
             Current=Page;
             Frame(*C);
             List->ClearChildren();

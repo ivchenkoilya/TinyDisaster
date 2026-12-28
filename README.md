@@ -1,6 +1,6 @@
-# TINY DISASTER · AFTERGLOW
+# TINY DISASTER · INSTINCT
 
-**0.5.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
+**0.6.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
 
 В лаборатории 04 вы впервые испытываете перенос на себе. Перегрузка меняет масштаб, и через мгновение вы уже в чужой гостиной. Ваш рост теперь пять сантиметров. Часть установки уцелела под диваном. Успеете вернуть остальные детали, пока кот занят катящейся монеткой?
 
@@ -8,14 +8,16 @@ In Lab 04 you test the transporter on yourself. An overload changes your scale a
 
 [Начать игру](#ru) · [Quick start](#en) · [Маршруты / Routes](#routes) · [Управление / Controls](#controls) · [Сборка и тесты / Build and test](#build)
 
-![Мастерская под диваном / Under-sofa workshop](Docs/Afterglow/Workshop.png)
+![Мастерская под диваном / Under-sofa workshop](Docs/Instinct/Workshop.png)
 
 <a id="ru"></a>
 ## Начать игру
 
-Распакуйте **TinyDisaster-0.5.0-Afterglow-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
+[Замах кота](Docs/Instinct/PawStrike.png) · [В руке жильца](Docs/Instinct/InHand.png) · [Телепрограмма](Docs/Instinct/Broadcast.png) · [Стенд](Docs/Instinct/Board.png) · [Пылесборник](Docs/Instinct/DustRun.png) · [Настройка управления](Docs/Instinct/Controls_RU.png)
 
-В главном меню камера облетает гостиную под новую тему Afterglow. Выберите **RU**, затем кнопкой **Маршрут** выберите один из 11 контрактов. Сюжетный «Обратный импульс» выбран по умолчанию. Для короткой вылазки подойдёт «Первый контакт». Нажмите **Одиночная игра** или соберите команду.
+Распакуйте **TinyDisaster-0.6.0-Instinct-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
+
+Выберите **RU**, затем кнопкой **Маршрут** выберите один из 11 контрактов. Сюжетный «Обратный импульс» выбран по умолчанию. Для короткой вылазки подойдёт «Первый контакт». Нажмите **Одиночная игра** или соберите команду.
 
 ### Комната на 1–4 участника
 
@@ -35,9 +37,9 @@ In Lab 04 you test the transporter on yourself. An overload changes your scale a
 <a id="en"></a>
 ## Quick start
 
-Extract **TinyDisaster-0.5.0-Afterglow-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
+Extract **TinyDisaster-0.6.0-Instinct-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
 
-The title camera tours the apartment to the new Afterglow theme. Select **EN** and click **Route** to cycle through 11 contracts. **Return Pulse** is the default story route. Try **First Contact** for a shorter trip. Choose **Play solo** or invite a crew.
+Select **EN** and click **Route** to cycle through 11 contracts. **Return Pulse** is the default story route. Try **First Contact** for a shorter trip. Choose **Play solo** or invite a crew.
 
 ### LAN lobby for 1–4
 
@@ -78,6 +80,10 @@ If an event ends, keep your cargo for the next opportunity. Each winning player 
 <a id="controls"></a>
 ## Управление / Controls
 
+Ниже приведена исходная раскладка. В меню **Управление** выберите одно из 18 действий и нажмите клавишу или кнопку мыши (ПКМ, среднюю, боковую). Если кнопка занята, действия поменяются местами. **Esc** отменяет выбор. Изменения сохраняются сразу. Кнопка **Сбросить клавиши** возвращает исходные назначения.
+
+The table shows the defaults. Open **Controls**, select one of 18 actions and press a key or the right, middle or side mouse button. Assigned keys swap places. **Esc** cancels selection. Changes save immediately. Use **Reset bindings** to restore the defaults.
+
 | Клавиша / Key | Действие | Action |
 | --- | --- | --- |
 | WASD · мышь / mouse | Идти и смотреть | Move and look |
@@ -86,7 +92,7 @@ If an event ends, keep your cargo for the next opportunity. Each winning player 
 | Пробел / Space | Прыжок, в том числе из приседа. В падении нажмите ещё раз, чтобы ухватиться за край | Jump, even from crouch. Press again while falling to catch a ledge |
 | V или / or W · S | У лестницы удерживайте V или W для подъёма, S для спуска. После прыжка на лестницу отпустите W и нажмите снова | Hold V or W to ascend a ladder, S to descend. If you jump onto a ladder, release W and press it again |
 | W · S · Пробел / Space | На тросе крюка W тянет к зацепу, S возвращает. Отпустите клавиши, чтобы зависнуть. Пробел отсоединяет от троса или лестницы | On the grapple line, W pulls you towards the anchor and S moves you back. Release to hold. Space detaches from a line or ladder |
-| E · Пробел / Space · Ctrl | На уступе подтянитесь клавишей E или пробелом, отпустите край клавишей Ctrl | When hanging, pull up with E or Space, release with Ctrl |
+| Пробел / Space · Ctrl | В висе подтянитесь пробелом или отпустите край клавишей Ctrl | While hanging, press Space to pull up or Ctrl to let go |
 | E · G | E подбирает предмет, сдаёт груз или помогает товарищу. G кладёт предмет, удержание и отпускание G бросает его | E picks up, delivers or assists. Tap G to release cargo, hold and release G to throw |
 | H · R | H поднимает или опускает товарища без сознания. R позволяет сдаться через 3 с без сознания. После победы ведущий или одиночный игрок начинает заново на R | H carries or sets down a downed teammate. R gives up after 3 seconds downed. After victory press R to restart as host or solo player |
 | Caps Lock · Esc | Задание и ориентиры · меню | Objective and markers · menu |
@@ -99,7 +105,7 @@ In **Settings**, choose a reticle colour and dot radius, or set the radius to 0 
 
 ### Рюкзак / Backpack
 
-![Снаряжение и прочность / Gear and durability](Docs/Afterglow/PopPack.png)
+![Снаряжение и прочность / Gear and durability](Docs/Instinct/PopPack.png)
 
 **1 130 / 1 500 г** в начальном комплекте. Выберите вещь мышью или стрелками. Перетащите её или нажмите номер ячейки для перемещения или обмена. **Enter** применяет вещь, **Q** передаёт её ближайшему товарищу, **X** выбрасывает.
 
@@ -120,19 +126,27 @@ The starting kit weighs **1,130 / 1,500 g**. Select an item with the mouse or ar
 
 ## Жизнь в гостиной / Life in the living room
 
-![Жилец в гостиной / The resident in the living room](Docs/Afterglow/TheGiant.png)
+![Жилец в гостиной / The resident in the living room](Docs/Instinct/TheGiant.png)
 
 **Время и маршруты.** Экспедиция начинается в 06:00. День до 20:00 занимает десять реальных минут, ночь до 06:00 ещё пять. Боковой выход из убежища ведёт под подлокотник. Смотрите под мебель, проходите между шторами, ищите пути на стол по книгам и картонным мосткам. На столе работают клавиши компьютера. Попробуйте также пульт и выключатель света.
 
-**Обнаружение.** У жильца и кота отдельные шкалы справа вверху. Чем дольше и чаще вы на виду, тем сильнее их интерес. Бег и фонарик выдают вас. Присядьте, погасите свет и скройтесь за мебелью, пока шкала не спадёт. Жилец меняет порядок дел и может прерваться, заметив вас. Уходите с его пути. При порывах ветра присядьте за укрытием и помните, что ветер сносит парашют.
+**Погоня.** Индикаторы справа вверху показывают, кто вас заметил. Жилец может встать с дивана и пойти за вами. Когда увидите «Уходи!», резко сместитесь с места, куда тянется рука или лапа. Бросьте монетку, чтобы отвлечь кота. Погасите фонарик и скройтесь из виду, пока вас ищут на последнем месте. На полу есть четыре сквозных укрытия из папок и коробок. Дождитесь отметки «В укрытии» и смените маршрут через второй выход.
 
-**Спасение.** Бросьте монетку в сторону, чтобы отвлечь кота. Под лапой выполните три движения **A** или **D** по подсказке, затем нажмите **E**. Если попали в пылесборник, двигайтесь вдоль стенки, где тяга слабее. У светящихся стрелок сверните к центру и дойдите до подсвеченного люка. Товарищ снаружи может освободить вас клавишей **E** со свободными руками. Этой же клавишей можно привести в чувство раненого. После гибели герой вернётся на базу через три секунды.
+**Захват.** Под лапой или в руке жильца выполните три движения **A** или **D** по подсказкам и нажмите **E**. Товарищ со свободными руками может нажать **E** на месте захвата. Этой же клавишей можно привести в чувство раненого. После гибели герой вернётся на базу через три секунды.
 
-**Time and routes.** Expeditions start at 06:00. Daylight lasts ten real minutes until 20:00, then night lasts five minutes until 06:00. Find the side exit under the armrest. Scout under furniture, slip through the curtains and use books and cardboard bridges to reach higher surfaces. Try the desk keyboard, remote and light switch.
+**Пылесос.** В пылесборнике обойдите перегородки и остановитесь на каждой из площадок **A** и **B** до срабатывания. Порядок свободный, команда может разделиться. При сильной тяге присядьте на **Ctrl**. После второго контакта откроется шлюз. Пройдите к метке «Люк». Снаружи товарищ со свободными руками может нажать **E** у робота.
 
-**Detection.** The resident and cat each have an awareness meter at the top right. Frequent or prolonged exposure draws attention. Running and your flashlight make you more noticeable. Crouch, switch off the light and break line of sight behind furniture until the meters fade. The resident varies his routine and may stop to investigate. Stay out of his path. When the fan starts, crouch behind cover and remember that gusts can push an open parachute.
+**В гостиной.** Настенные часы и будильники показывают время экспедиции. Когда пульт свободен, наступите на кнопку питания, чтобы посмотреть на телевизоре «Альпийский экспресс». Короткая анимация создана для игры в Blender.
 
-**Rescue.** Throw a coin to distract the cat. If pinned under a paw, follow three **A** or **D** prompts and press **E**. Inside the dust bin, walk along the side wall to avoid the strongest suction. At the glowing arrows turn towards the middle and walk to the lit hatch. A teammate outside can free you with empty hands and **E**. Use **E** to revive a downed teammate. After death you respawn at base in three seconds.
+**Time and routes.** Expeditions start at 06:00. Daylight lasts ten real minutes until 20:00, then night lasts five minutes until 06:00. Find the side exit under the armrest. Scout under furniture, slip through the curtains and use books and cardboard bridges to reach higher surfaces. Try the desk keyboard and light switch.
+
+**Pursuit.** The indicators at the top right show who has spotted you. The resident can get up from the sofa to chase you. Sidestep at “Dodge!” to avoid the reaching hand or paw. Throw a coin to distract the cat. Switch off your light and break line of sight while your pursuer searches your last known position. Look for four open-ended shelters made of folders and boxes on the floor. Wait for “In cover”, then slip out the other side.
+
+**Capture.** If the cat pins you or the resident picks you up, follow three **A** or **D** prompts and press **E**. A teammate with free hands can help by pressing **E** at the point of capture. Use **E** to revive a downed teammate. After death you respawn at base in three seconds.
+
+**Vacuum.** Go around the dividers inside the dust bin. Stop on each of the plates **A** and **B** until it registers. Either order works and teammates can split up. Hold **Ctrl** to brace against surges. The second plate unlocks the hatch. Walk to the Exit marker. A teammate outside can press **E** next to the robot with free hands to rescue you.
+
+**Around the room.** The wall and alarm clocks show expedition time. When the remote is free, step on its power button to watch *Alpine Express*, a short film created for the game in Blender.
 
 <a id="build"></a>
 ## Сборка и тесты / Build and test
@@ -169,6 +183,7 @@ git lfs fsck
 ./Tools/Play.ps1 -Scenarios TDAfterglow,TDBotCheck,TDWorkshop -Render
 ./Tools/Play.ps1 -Scenarios TDHouse,TDRoutine,TDGear,TDSurvivorCheck,TDChaos,TDVacuum
 ./Tools/TestLan.ps1 -House -Clients 3
+./Tools/TestLan.ps1 -Guest
 ./Tools/TestLan.ps1 -Expedition -Voice
 ./Tools/Play.ps1 -Scenarios TDPerf -Render -Width 1920 -Height 1080 -Uncapped
 ~~~
@@ -184,9 +199,9 @@ The scripts use the editor by default or a **Development** executable supplied v
 python Tools/Release.py ./Saved/Distribution
 ~~~
 
-Сборка Shipping попадает в `Saved/Afterglow/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.5.0-Afterglow-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
+Сборка Shipping попадает в `Saved/Instinct/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.6.0-Instinct-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
 
-Shipping is staged in `Saved/Afterglow/Windows`. The release script creates `TinyDisaster-0.5.0-Afterglow-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
+Shipping is staged in `Saved/Instinct/Windows`. The release script creates `TinyDisaster-0.6.0-Instinct-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
 
 ## Документация / Documentation
 

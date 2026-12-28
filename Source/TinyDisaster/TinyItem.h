@@ -10,7 +10,7 @@ struct FLooseItem;
 namespace TinyAudio
 {
     USoundBase* Find(const TCHAR* Clip);
-    void At(AActor* Source,const TCHAR* Clip,float Volume);
+    void At(AActor* Source,const TCHAR* Clip,float Volume,float Pitch=1.f,float StartTime=0.f);
 }
 
 UCLASS()

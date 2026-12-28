@@ -8,10 +8,6 @@
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
-FVector UHouseLife::Paw(const FHomeTrip& Track)
-{
-    return Track.To+FRotator(0,Track.Yaw,0).Vector()*900.+FVector(0,0,106);
-}
 bool UHouseLife::CatPath(const FVector& A,const FVector& B) const
 {
     if(ATinyState::AtBase(B)||B.Z>210||B.X<-32400||B.X>5350||FMath::Abs(B.Y)>6860)return false;
@@ -20,21 +16,6 @@ bool UHouseLife::CatPath(const FVector& A,const FVector& B) const
         FCollisionShape::MakeBox(FVector(328,328,455))))return false;
     if(Props.Num()&&FMath::PointDistToSegment(Props[0]->GetComponentLocation(),A,B)<960.)return false;
     return FMath::PointDistToSegment(Fan(),A,B)>990.;
-}
-bool UHouseLife::Suspect(const ATinyCharacter* Hero,bool bWatch) const
-{
-    if(!IsValid(Hero)||!Hero->CanAct()||!Hero->GetController()||Hero->Casualty||
-       Protection.FindRef(Hero)>Now()||StepGrace.FindRef(Hero)>Now())return false;
-    const FVector P=Hero->GetActorLocation();
-    if(P.Z>330.||Sheltered(P))return false;
-    const FVector Face=Cat.Point(Now())+FVector(0,0,760);
-    const FVector R=P-Face;
-    const double Radius=Active(EHouseEvent::Alert)?6900.:4200.;
-    if(R.Size2D()>Radius)return false;
-    // Losing sight immediately cancels a swipe even while the meter decays.
-    if(!bWatch&&Awareness(Hero,true)<.85f)return false;
-    if(Hero->bIsCrouched&&R.Size2D()>1450.)return false;
-    return !GetWorld()->LineTraceTestByObjectType(Face,P,FCollisionObjectQueryParams(ECC_WorldStatic));
 }
 void UHouseLife::Hear(const FVector& Where,bool bThrown)
 {
@@ -48,7 +29,8 @@ void UHouseLife::Hear(const FVector& Where,bool bThrown)
     bLure=bThrown;
     if(bThrown)
     {
-        Prey.Reset();
+        Prey.Reset();MarkThreat(nullptr,true,0);
+        if(Cat.Pose==6)SetCat(4,Cat.Point(T),.33f,Cat.Yaw);
         SafeUntil=NextCuriosity=T+6.;
         NextSense=0;
     }
@@ -63,12 +45,14 @@ void UHouseLife::SetCat(uint8 Pose,const FVector& Target,float Duration,float Ya
 }
 bool UHouseLife::Help(const ATinyCharacter* Hero) const
 {
-    return IsValid(Pinned)&&Hero&&Hero!=Pinned&&Hero->CanAct()&&!Hero->Carry&&!Hero->Casualty&&
-        FVector::DistSquared(Hero->GetActorLocation(),Pinned->GetActorLocation())<565.*565.&&
-        !GetWorld()->LineTraceTestByObjectType(Hero->GetActorLocation(),Pinned->GetActorLocation(),
+    if(!IsValid(Pinned)||!Hero)return false;
+    const FVector Reach=InHand()?HandPoint:Pinned->GetActorLocation();
+    return !Robot()->IsTrapped(Hero)&&Hero!=Pinned&&Hero->CanAct()&&!Hero->Carry&&!Hero->Casualty&&
+        FVector::DistSquared(Hero->GetActorLocation(),Reach)<565.*565.&&
+        !GetWorld()->LineTraceTestByObjectType(Hero->GetActorLocation(),Reach,
             FCollisionObjectQueryParams(ECC_WorldStatic));
 }
-void UHouseLife::FreeCat(double T)
+void UHouseLife::ReleaseHold(double T)
 {
     if(!GetOwner()->HasAuthority())return;
     if(IsValid(Pinned))
@@ -81,8 +65,10 @@ void UHouseLife::FreeCat(double T)
         Protection.Add(Pinned.Get(),T+16.);
         Pinned->ForceNetUpdate();
     }
-    Pinned=nullptr;Escapes=0;Prey.Reset();
-    SafeUntil=T+FMath::FRandRange(32.f,53.f);
+    Pinned=nullptr;Escapes=0;
+    if(OwnerTrip.Pose==16){FinishChase(T);return;}
+    Prey.Reset();MarkThreat(nullptr,true,0);
+    SafeUntil=T+7.5;
     SetCat(9,Cat.Point(T),3.4f,Cat.Yaw+34);
 }
 bool UHouseLife::Rescue(ATinyCharacter* Hero)
@@ -91,7 +77,7 @@ bool UHouseLife::Rescue(ATinyCharacter* Hero)
     if(Help(Hero))
     {
         Protection.Add(Hero,Now()+10.);
-        FreeCat(Now());
+        if(InHand())LowerHand(Now());else ReleaseHold(Now());
         return true;
     }
     if(Pinned!=Hero)return false;
@@ -100,17 +86,19 @@ bool UHouseLife::Rescue(ATinyCharacter* Hero)
 }
 int UHouseLife::NextGrip() const
 {
-    if(Escapes==3)return 0;
+    if(Escapes>=3)return 0;
     return ((Escapes+PawSeed)&1)?1:-1;
 }
 void UHouseLife::BreakHold(ATinyCharacter* Hero,int Key)
 {
-    if(!GetOwner()->HasAuthority()||!Hero||Pinned!=Hero||Now()-LastEscape<.13)return;
+    if(!GetOwner()->HasAuthority()||!Hero||Pinned!=Hero||Escapes>=4||Now()-LastEscape<.13)return;
     LastEscape=Now();
     if(Key==NextGrip())
     {
         Hero->Tremor(4);
-        if(++Escapes>=4)FreeCat(Now());
+        if(Escapes<3)++Escapes;
+        else if(InHand())LowerHand(Now());
+        else ReleaseHold(Now());
     }
     else if(Escapes>0)--Escapes;
     Sync();
@@ -125,7 +113,7 @@ void UHouseLife::YieldToVacuum(FVector Center)
     {
         const FVector Dest=P+R.RotateAngleAxis(A,FVector::UpVector)*1970.;
         if(!CatPath(P,Dest))continue;
-        Prey.Reset();SafeUntil=T+8.;
+        Prey.Reset();MarkThreat(nullptr,true,0);SafeUntil=T+3.;
         SetCat(1,Dest,1.04f,(Dest-P).Rotation().Yaw);return;
     }
 }
@@ -133,37 +121,35 @@ void UHouseLife::Animal(double T)
 {
     if(Cat.Pose==7)
     {
-        if(!IsValid(Pinned)||!Pinned->GetController()||Pinned->IsDown()||T>=Cat.End())FreeCat(T);
+        if(!IsValid(Pinned)||!Pinned->GetController()||Pinned->IsDown()||T>=Cat.End())
+        {
+            if(IsValid(Pinned)&&T>=Cat.End())Pinned->Harm(9.f);
+            ReleaseHold(T);
+        }
         return;
     }
     if(T<NextSense)return;
-    NextSense=T+.13;
+    NextSense=T+.105;
     const FVector P=Cat.Point(T);
     const bool Alerted=Active(EHouseEvent::Alert);
+    auto Withdraw=[&]()
+    {
+        MarkThreat(nullptr,true,0);
+        Prey.Reset();
+        SafeUntil=T+3.8;
+        SetCat(9,P,1.65f,Cat.Yaw+34);
+    };
     if(Cat.Pose==6)
     {
-        if(Cat.Alpha(T)<.67f)return;
+        if(Cat.Alpha(T)<.76f)return;
         auto* Hero=Prey.Get();
-        if(Suspect(Hero,true)&&FVector::Dist2D(Paw(Cat),Hero->GetActorLocation())<360.)
+        if(!Pinned&&Suspect(Hero,true)&&FVector::Dist(PawPoint,Hero->GetActorLocation())<213.&&
+            ClearReach(P+FVector(0,0,510),Hero->GetActorLocation(),28.))
         {
-            Hero->Drop(false);Hero->Harm(8.f);
-            if(!Hero->IsDown())
-            {
-                auto* Move=Hero->GetCharacterMovement();
-                Move->StopMovementImmediately();Move->DisableMovement();Move->ClearAccumulatedForces();
-                Pinned=Hero;Escapes=0;LastEscape=T;PawSeed=FMath::RandHelper(2);
-                const FVector Spot=Paw(Cat);
-                if(!GetWorld()->SweepTestByChannel(Hero->GetActorLocation(),Spot,FQuat::Identity,ECC_Pawn,
-                    FCollisionShape::MakeCapsule(33,87),FCollisionQueryParams(SCENE_QUERY_STAT(PawHold),false,Hero)))
-                    Hero->SetActorLocation(Spot,false,nullptr,ETeleportType::TeleportPhysics);
-                if(!Hero->IsLocallyControlled())Hero->ClientVacuumSeat(-2,Hero->GetActorLocation());
-                Hero->ForceNetUpdate();
-                SetCat(7,P,9.f,Cat.Yaw);
-                Cue(5,P);
-                return;
-            }
+            StartHold(Hero,false,T);
+            if(Pinned)return;
         }
-        FreeCat(T);return;
+        Withdraw();return;
     }
     if(NoiseUntil>T&&(bLure||(!Prey.IsValid()&&Cat.Pose!=5)))
     {
@@ -173,61 +159,82 @@ void UHouseLife::Animal(double T)
         const bool Travel=D.Size2D()>1120.&&CatPath(P,Goal);
         NoiseUntil=0;
         Prey.Reset();
+        MarkThreat(nullptr,true,0);
         SetCat(8,Travel?Goal:P,Travel?float(FVector::Dist2D(P,Goal)/1550.):2.2f,Yaw);
         bLure=false;
         return;
     }
-    if(Prey.IsValid())
+    if(AnimalThreat)
     {
         auto* Hero=Prey.Get();
-        if(!Suspect(Hero,true)||T>PressTime||Robot()->Phase==EDisasterPhase::Cleaning)
+        if(!IsValid(Hero)||!Hero->GetController()||Hero->IsDown()||Pinned||T>PressTime)
+        {Withdraw();return;}
+        const bool Visible=Suspect(Hero,true);
+        if(Visible)
         {
-            FreeCat(T);return;
+            NextAnimalScan=T+3.1;
+            LastAnimalSight=Hero->GetActorLocation();
         }
-        const FVector D=Hero->GetActorLocation()-P;
-        const float Yaw=D.Rotation().Yaw;
+        else if(T>=NextAnimalScan){Withdraw();return;}
+        MarkThreat(Hero,true,Visible?1:3);
         if(T<Cat.End())return;
-        if(D.Size2D()>1450.&&D.Size2D()<2600.&&Cat.Pose==4)
+        const FVector D=LastAnimalSight-P;
+        const FVector Dir=D.GetSafeNormal2D(UE_SMALL_NUMBER,FRotator(0,Cat.Yaw,0).Vector());
+        const float Yaw=float(Dir.Rotation().Yaw);
+        const bool Reachable=Visible&&LastAnimalSight.Z<=365.&&Hero->CanAct()&&!Hero->Casualty;
+        if(Reachable&&D.Size2D()>=375.&&D.Size2D()<=1050.&&
+            ClearReach(P+FVector(0,0,510),LastAnimalSight,28.))
         {
-            FVector Land=Hero->GetActorLocation()-D.GetSafeNormal2D()*970.;
-            Land.Z=0;
-            if(CatPath(P,Land))
-            {
-                SetCat(5,Land,.58f,Yaw);
-                Cue(3,P);return;
-            }
+            PawPoint=LastAnimalSight;
+            SetCat(6,P,Alerted?.91f:1.06f,Yaw);
+            MarkThreat(Hero,true,2);
+            Cue(5,P);return;
         }
-        if(D.Size2D()<1240.&&D.Size2D()>610.)
+        FVector Goal=LastAnimalSight-Dir*(Visible&&!Reachable?1190.:855.);
+        Goal.Z=P.Z;
+        if(Reachable&&D.Size2D()>1590.&&D.Size2D()<2520.&&Cat.Pose==4&&CatPath(P,Goal))
         {
-            SetCat(6,P,1.04f,Yaw);
-            Cue(3,P);
-            return;
+            // Pose 10 is a committed pounce. Running steps never bounce
+            // just because their path happened to be short.
+            SetCat(10,Goal,.54f,Yaw);
+            Cue(3,P);return;
         }
-        FVector B=Hero->GetActorLocation()-D.GetSafeNormal2D()*970.;
-        B.Z=0;
-        B=P+(B-P).GetClampedToMaxSize(1520.);
-        if(!CatPath(P,B)){FreeCat(T);return;}
-        SetCat(5,B,FMath::Max(.28f,float(FVector::Dist2D(P,B)/2300.)),Yaw);
+        FVector Dest;
+        if((Visible||D.Size2D()>1120.)&&MakeStep(P,Goal,true,Dest))
+        {
+            SetCat(Visible?5:8,Dest,FMath::Max(.18f,float(FVector::Dist2D(P,Dest)/(Visible?2370.:1150.))),Yaw);
+        }
+        else if(Visible)
+        {
+            // Wait below the ledge, watching the landing zone.
+            PawPoint=LastAnimalSight;
+            SetCat(4,P,.36f,Yaw);
+        }
+        else SetCat(8,P,.69f,Yaw+FMath::FRandRange(-24.f,24.f));
         return;
     }
-    // Looking and waking are allowed even during the grace window; only
-    // physical pursuit spends a hazard slot. A lure always takes precedence.
-    const bool QuietRoom=Alert.Kind==EHouseEvent::Quiet||Alerted;
-    if(T>=SafeUntil&&QuietRoom&&Robot()->Phase==EDisasterPhase::Docked&&
-       (bForced||Alerted||!Present()||FVector::Dist2D(OwnerTrip.Point(T),P)>4700.))
+    // The cat's reaction depends on the immediate danger to this player.
+    // A distant vacuum, a seated owner or a running fan cannot freeze it.
+    if(T>=SafeUntil&&!Pinned&&!bStageRoutine)
     {
         double Best=DBL_MAX;
         for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
         {
-            if(!Suspect(*It,false)||It->Seat>=4||T-Attention[It->Seat].LastCat>.18)continue;
+            if(Quarry.Get()==*It||Awareness(*It,true)<1.f||!Suspect(*It,true))continue;
+            if(Robot()->Phase==EDisasterPhase::Cleaning&&FVector::Dist2D(It->GetActorLocation(),Robot()->GetActorLocation())<1530.)continue;
             const double D=FVector::DistSquared2D(It->GetActorLocation(),P);
             if(D<Best){Best=D;Prey=*It;}
         }
         if(auto* Target=Prey.Get())
         {
-            PressTime=T+(Alerted?6.:4.8);
-            SetCat(4,P,Alerted?1.25f:1.7f,(Target->GetActorLocation()-P).Rotation().Yaw);
+            LastAnimalSight=Target->GetActorLocation();
+            NextAnimalScan=T+3.1;
+            PressTime=T+(Alerted?10.:8.);
+            PawPoint=LastAnimalSight;
+            SetCat(4,P,Alerted?.45f:.67f,(LastAnimalSight-P).Rotation().Yaw);
+            MarkThreat(Target,true,1);
             Cue(5,P);
+            UE_LOG(LogTemp,Display,TEXT("TD cat pursues seat=%d awake=1"),Target->Seat);
             return;
         }
     }
@@ -238,6 +245,7 @@ void UHouseLife::Animal(double T)
         if(Cat.Pose!=4||T>=Cat.End()||FMath::Abs(FMath::FindDeltaAngleDegrees(Cat.Yaw,Turn))>16.f)
         {
             if(Cat.Pose==2)Cue(5,P);
+            PawPoint=Subject->GetActorLocation();
             SetCat(4,P,1.8f,Turn);
         }
         NextCuriosity=T+.42;

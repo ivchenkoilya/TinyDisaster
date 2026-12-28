@@ -17,13 +17,19 @@ namespace TinyTraversal
         FVector Base;
         FVector Edge;
         FVector Landing;
+        FVector RailTop;
+        int32 Count;
+        double Phase;
+        double Offset;
     };
     // Endpoints are measured from the exported climbing props in metres.
     static FVector Room(double X,double Y,double Z) { return FVector(Y,X,Z)*3600.; }
     static const FLadder Ladders[]={
-        {Room(-.475,-.267,.009),Room(-.475,-.2011,.375),Room(-.475,-.156,.375)},
-        {Room(1.765,-.307,0),Room(1.850,-.307,.549),Room(1.898,-.307,.549)},
-        {Room(1.05,-4.39,0),Room(1.34,-4.39,.7875),Room(1.39,-4.39,.7875)}
+        // Rail end, lashing count and offset from Art/Kit/kit.py and
+        // Art/Wide/room.py. The visible ends differ from the landing pads.
+        {Room(-.475,-.267,.009),Room(-.475,-.2011,.375),Room(-.475,-.156,.375),Room(-.475,-.2041,.375),22,.62,14.22},
+        {Room(1.765,-.307,0),Room(1.850,-.307,.549),Room(1.898,-.307,.549),Room(1.847,-.307,.549),33,.62,14.22},
+        {Room(1.05,-4.39,0),Room(1.34,-4.39,.7875),Room(1.39,-4.39,.7875),Room(1.34,-4.39,.7875),24,.60,17.28}
     };
     static FVector Position(const FTinyTraversal& Path,float T)
     {
@@ -67,9 +73,53 @@ float UTinyClimb::GetPhase() const
         return (Route.Mode==5?1.f-A:A)*float((Route.Crest-Route.Align).Size()/207.);
     }
     if(IsMantling())return A;
-    const float Rungs=float(FMath::Abs(Route.Align.Z-Route.Crest.Z)/122.);
-    const float T=FMath::Clamp((A-.12f)/.76f,0.f,1.f);
-    return (Route.Mode==2||Route.Mode==5?1.f-T:T)*Rungs;
+    const auto& L=TinyTraversal::Ladders[Route.Ladder];
+    const double Height=(L.RailTop.Z-L.Base.Z)/L.Count;
+    return float((GetOwner()->GetActorLocation().Z-L.Base.Z)/(Height*2.));
+}
+
+// Rung centres are fixed in world space. On each transfer the trailing
+// hand stays planted while the leading hand peels away and locks higher.
+// Deriving this from position also plays the same motion backwards on S.
+FVector UTinyClimb::LadderContact(int32 Arm,float& Open) const
+{
+    const auto& L=TinyTraversal::Ladders[Route.Ladder];
+    const FVector At=GetOwner()->GetActorLocation();
+    const FVector Rail=L.RailTop-L.Base;
+    const FVector Along=Rail.GetSafeNormal2D();
+    const bool Desk=Route.Ladder==2;
+    const FVector Offset=Desk?-Along*L.Offset:
+        FVector::CrossProduct(Rail,FVector::CrossProduct(FVector::UpVector,Along)).GetSafeNormal()*L.Offset;
+    const double Pitch=Rail.Z/L.Count;
+    const double Level=FMath::Clamp((At.Z+(Desk?37.:47.)-L.Base.Z-Offset.Z)/Pitch-L.Phase,0.,double(L.Count-1));
+    const int32 Low=FMath::FloorToInt(Level);
+    const bool Leading=Arm==(Low&1);
+    const double Start=Leading?.06:(Desk?.44:.50);
+    const double End=Leading?(Desk?.56:.50):.94;
+    const double Step=FMath::SmoothStep(Start,End,Level-Low);
+    const double Swing=FMath::Sin(UE_DOUBLE_PI*Step);
+    Open=float(Swing);
+    const FVector Target=L.Base+Offset+Rail*((Low+Step+L.Phase)/L.Count);
+    FVector Local=FRotator(0.,Route.Yaw,0.).UnrotateVector(Target-At);
+    // The rungs are 12–16 cm thick at avatar scale. Only the bent
+    // fingers wrap over them, so the palm rests above the near quadrant.
+    Local.X-=3.7+13.*Swing;
+    Local.Z+=3.8+5.*Swing;
+    Local.Y+=(Arm?1.:-1.)*(23.+5.*Swing);
+    return Local;
+}
+
+float UTinyClimb::GripStrength() const
+{
+    if(IsOnLadder())
+    {
+        const auto& L=TinyTraversal::Ladders[Route.Ladder];
+        const float Above=float(GetOwner()->GetActorLocation().Z-L.RailTop.Z);
+        const float U=Route.Mode==1?Progress():1.f-Progress();
+        return FMath::SmoothStep(.02f,.12f,U)*(1.f-FMath::SmoothStep(-16.f,45.f,Above));
+    }
+    if(AtLip()&&IsMantling())return 1.f-FMath::SmoothStep(.18f,.32f,Progress());
+    return 1.f;
 }
 
 bool UTinyClimb::Prepare(bool bMantle,FTinyTraversal& Out) const
@@ -107,6 +157,7 @@ bool UTinyClimb::Prepare(bool bMantle,FTinyTraversal& Out) const
             Out.Exit=(Down?Lower:L.Landing)+FVector(0,0,H+5.);
             Out.Duration=.86f+float(L.Edge.Z-L.Base.Z)/410.f;
             Out.Mode=Down?2:1;
+            Out.Ladder=uint8(&L-TinyTraversal::Ladders);
             Out.Yaw=Aim.Rotation().Yaw;
             if(!Clear(Start,Out.Align))continue;
             if(!Clear(Out.Align,Out.Crest)||!Clear(Out.Crest,Out.Exit))continue;
@@ -181,6 +232,7 @@ bool UTinyClimb::Commit(FTinyTraversal& Next)
 {
     Next.Start=Clock();
     Route=Next;
+    NextSightCheck=Next.Start+ThrowTime;
     Drive.Position=Route.Initial;
     Drive.ChangedAt=Next.Start;
     Drive.Axis=0;
@@ -236,7 +288,27 @@ void UTinyClimb::TickComponent(float DeltaTime,ELevelTick TickType,FActorCompone
     AActor* Hero=GetOwner();
     const bool Authority=Hero->HasAuthority();
     FHitResult Hit;
-    Hero->SetActorLocationAndRotation(PathTarget(T),FRotator(0,Route.Yaw,0),Authority,&Hit,ETeleportType::TeleportPhysics);
+    // Sweep even on a predicting client. Otherwise a late server stop lets
+    // the local camera pass through a wall at high reel speed.
+    Hero->SetActorLocationAndRotation(PathTarget(T),FRotator(0,Route.Yaw,0),Authority||IsOnLine(),&Hit,ETeleportType::TeleportPhysics);
+    if(Authority&&Route.Mode==4&&Clock()>=NextSightCheck)
+    {
+        // A book may move, or a door may cross a taut line mid-pull.
+        // Recheck the actual anchor, without sampling every render frame.
+        NextSightCheck=Clock()+.08;
+        const FVector N=Route.SurfaceNormal;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(LiveHook),true,Hero);
+        if(auto* Held=CastChecked<ATinyCharacter>(Hero)->Carry.Get())Q.AddIgnoredActor(Held);
+        const FVector Near=Route.Anchor+N*6.,Beyond=Route.Anchor-N*8.;
+        const FVector Eye=CastChecked<ATinyCharacter>(Hero)->GetPawnViewLocation();
+        const bool Blocked=FVector::DistSquared(Eye,Route.Anchor)>FMath::Square(295.)&&
+            GetWorld()->LineTraceTestByChannel(Eye,Near,ECC_Visibility,Q);
+        if(Blocked||(!GetWorld()->LineTraceTestByChannel(Near,Beyond,ECC_Visibility,Q)&&
+            !GetWorld()->LineTraceTestByChannel(Near,Beyond,ECC_Pawn,Q)))
+        {
+            Cancel();return;
+        }
+    }
     if(IsOnLine()&&Hero->GetNetMode()!=NM_DedicatedServer)UpdateRope(T);
     if(!Authority)return;
     const int32 Beat=(IsHanging()||IsMantling())?0:FMath::FloorToInt(GetPhase());
@@ -272,7 +344,7 @@ float UTinyClimb::Progress() const
 {
     if(IsManual())
     {
-        const double Start=FMath::Max(Drive.ChangedAt,Route.Start+(Route.Mode==4?.22:0.));
+        const double Start=FMath::Max(Drive.ChangedAt,Route.Start+(Route.Mode==4?double(ThrowTime):0.));
         const double Elapsed=FMath::Max(0.,Clock()-Start);
         const float Speed=float(Drive.Axis*UpSign())/FMath::Max(.01f,Route.Duration);
         return FMath::Clamp(Drive.Position+float(Elapsed)*Speed,0.f,1.f);
@@ -331,6 +403,7 @@ bool UTinyClimb::TryAirLadder()
         {
             FTinyTraversal Next;
             Next.Mode=1;
+            Next.Ladder=uint8(&L-TinyTraversal::Ladders);
             Next.Yaw=In.Rotation().Yaw;
             Next.Align=L.Base-In*Offset+FVector(0,0,Height+12.);
             Next.Origin=Next.Align;
@@ -378,6 +451,7 @@ bool UTinyClimb::TryEdge()
     const double Height=H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     FTinyTraversal Next;
     Next.Mode=7;
+    Next.bLip=true;
     Next.Origin=Start;
     Next.Align=Lip-In*43.-Up*73.;
     Next.Crest=Lip-In*43.+Up*(Height+23.);
@@ -396,6 +470,6 @@ bool UTinyClimb::PullUp()
     Next.Origin=GetOwner()->GetActorLocation();
     Next.Align=Route.Crest;
     Next.Crest=Route.Exit+FVector(0,0,18.);
-    Next.Duration=.71f;
+    Next.Duration=.86f;
     return ClearLedge(Next)&&Commit(Next);
 }

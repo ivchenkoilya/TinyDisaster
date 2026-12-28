@@ -24,7 +24,7 @@ USoundBase* TinyAudio::Find(const TCHAR* Clip)
     if(Sound)Clips.Add(Name,Sound);
     return Sound;
 }
-void TinyAudio::At(AActor* Source,const TCHAR* Clip,float Volume)
+void TinyAudio::At(AActor* Source,const TCHAR* Clip,float Volume,float Pitch,float StartTime)
 {
     if(Source->GetNetMode()==NM_DedicatedServer)return;
     if(USoundBase* Wave=Find(Clip))
@@ -43,7 +43,7 @@ void TinyAudio::At(AActor* Source,const TCHAR* Clip,float Volume)
             Cached=Falloff;
         }
         UGameplayStatics::PlaySoundAtLocation(Source,Wave,Source->GetActorLocation(),FRotator::ZeroRotator,Volume,
-            FMath::FRandRange(.93f,1.06f),0.f,Falloff);
+            Pitch*FMath::FRandRange(.93f,1.06f),StartTime,Falloff);
     }
 }
 

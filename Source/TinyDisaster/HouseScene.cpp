@@ -4,9 +4,11 @@
 #include "CatVisual.h"
 #include "TinyMode.h"
 #include "TinyCharacter.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "TinyItem.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -28,6 +30,50 @@ namespace HouseArt
     const FVector Away[]={{-6660,-2880,0},{1410,-510,1354},{-1030,-5360,1640}};
     const FVector TV(299,7365,3654);
     const FVector Laptop(-18355,5960,3500);
+
+    // Rest pose from both instances of window() in Art/Wide/room.py.
+    // Interpolate the same 138 segments along the gathered cloth. A shader
+    // falloff alone was triggering several body lengths out into the room.
+    static bool ClothContact(const FVector& P,double Radius,double Half)
+    {
+        const bool East=P.X>0.;
+        const double Along=East?P.Y:P.X+18360.;
+        const double Inward=East?P.X:-P.Y-1440.;
+        if(Inward<5450.||Inward>6430.||FMath::Abs(Along)>5780.||P.Z-Half>8878.)return false;
+        const double Side=Along<0.?-1.:1.,X=FMath::Abs(Along);
+        const double Spine=FMath::Max(0.,Half-Radius);
+        for(bool Sheer:{false,true})
+        {
+            const double Start=Sheer?.55:.982,Width=Sheer?.593:.556;
+            for(double Height:{P.Z-Spine,P.Z,P.Z+Spine})
+            {
+                const double V=FMath::Clamp((Height/3600.-.014)/2.45,0.,1.);
+                const double Drop=(1.-V)*(1.-V);
+                const double U=(X/3600.-Start+.061*Drop)/(Width+.086*Drop);
+                if(U<-.03||U>1.03)continue;
+                const int32 At=FMath::FloorToInt(U*138.);
+                auto Hem=[&](int32 I)
+                {
+                    const double S=I/138.;
+                    const double A=14.*UE_DOUBLE_PI*S+(.41+1.01*(1.-V))*FMath::Sin(13.*S+.62*Side)+.22*FMath::Sin(4.*V+19.*S);
+                    const double Fold=FMath::Sin(A+.35*FMath::Sin(A));
+                    const double Y=(Sheer?1.699:1.595)+(.023+.019*(1.-V))*Fold+.006*FMath::Sin(2.*A+.65)
+                                   +.004*FMath::Sin(5.*V+9.*S)+.008*FMath::Sin(3.*V+S*6.);
+                    const double Z=.014+2.45*V+(.005*FMath::Sin(14.*S+Side*2.)+.004*Fold)*(1.-V);
+                    return FVector(Start+Width*S+(.086*S-.061)*Drop,Y,Z)*3600.;
+                };
+                const int32 Begin=FMath::Max(0,At-4);
+                FVector Previous=Hem(Begin);
+                for(int32 I=Begin+1;I<=FMath::Min(138,At+5);++I)
+                {
+                    const FVector Next=Hem(I);
+                    if(FMath::PointDistToSegment(FVector(X,Inward,Height),Previous,Next)<=Radius)return true;
+                    Previous=Next;
+                }
+            }
+        }
+        return false;
+    }
 }
 void UHouseLife::SetupRoom()
 {
@@ -86,8 +132,8 @@ void UHouseLife::SetupRoom()
             auto* Mat=LoadObject<UMaterialInterface>(nullptr,Path);
             return Mat?UMaterialInstanceDynamic::Create(Mat,this):nullptr;
         };
-        Drape=Instance(TEXT("/Game/House/M_Drape.M_Drape"));
-        Veil=Instance(TEXT("/Game/House/M_Breeze.M_Breeze"));
+        Drape=Instance(TEXT("/Game/Pop/M_DrapeTouch.M_DrapeTouch"));
+        Veil=Instance(TEXT("/Game/Pop/M_BreezeTouch.M_BreezeTouch"));
         Outside=Instance(TEXT("/Game/House/M_WindowHour.M_WindowHour"));
         Lamp=Instance(TEXT("/Game/House/M_SwitchedLamp.M_SwitchedLamp"));
         Contacts.Init(FVector(0,0,-40000),4);
@@ -123,7 +169,11 @@ void UHouseLife::SetupRoom()
     Bengal->SetHiddenInGame(true,true);
     Screen=NewObject<UStaticMeshComponent>(GetOwner());
     Screen->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane")));
-    Screen->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/House/M_Television.M_Television")));
+    if(auto* Film=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Pop/M_Alpine.M_Alpine")))
+    {
+        Broadcast=UMaterialInstanceDynamic::Create(Film,this);
+        Screen->SetMaterial(0,Broadcast);
+    }
     Screen->SetCastShadow(false);
     Screen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Screen->SetVisibility(false);
@@ -191,10 +241,8 @@ void UHouseLife::TouchCurtain(float Dt)
     {
         if(It->Seat>=4||It->IsDead())continue;
         const FVector P=It->GetActorLocation();
-        const double End=FMath::Abs(P.Y);
-        const double Side=FMath::Abs(P.X+18360.);
-        if((P.X>4510.&&P.X<7300.&&End<7080.) ||
-           (P.Y< -6040.&&P.Y> -8840.&&Side<7080.))
+        const auto* Capsule=It->GetCapsuleComponent();
+        if(HouseArt::ClothContact(P,Capsule->GetScaledCapsuleRadius(),Capsule->GetScaledCapsuleHalfHeight()))
             Positions[It->Seat]=P;
     }
     static const FName Keys[]={TEXT("Contact0"),TEXT("Contact1"),TEXT("Contact2"),TEXT("Contact3")};
@@ -308,7 +356,7 @@ void UHouseLife::Visuals(float Dt,double T)
     auto Place=[this,Dt,T](USceneComponent* Root,const FHomeTrip& V)
     {
         FVector P=V.Point(T);
-        if(Root==Bengal&&V.Pose==5&&V.Seconds<.7f)
+        if(Root==Bengal&&V.Pose==10)
         {
             const float Leap=V.Alpha(T);
             P.Z+=4.*268.*Leap*(1.-Leap);
@@ -348,10 +396,40 @@ void UHouseLife::Visuals(float Dt,double T)
         Left=Leaf->GetComponentTransform().TransformPosition(FVector(-258,-2530,3636));
         Weight=FMath::SmoothStep(.03f,.26f,A)*(1.f-FMath::SmoothStep(.36f,.52f,A));
     }
+    const float Raise=Lift(T);
+    if(OwnerTrip.Pose==15||OwnerTrip.Pose==16)
+    {
+        FVector Grasp=HandPoint;
+        if(InHand()&&IsValid(Pinned))
+        {
+            // Autonomous client movement is disabled during a hold. Sample
+            // the vertical animation on the same clock as the server.
+            if(!GetOwner()->HasAuthority()&&Pinned->IsLocallyControlled()&&
+                Pinned->GetCharacterMovement()->MovementMode==MOVE_None)
+            {
+                const FVector Goal=HandPoint+FVector(0,0,1390.*Raise);
+                Pinned->SetActorLocation(Goal,true,nullptr,ETeleportType::TeleportPhysics);
+            }
+            Grasp=Pinned->GetActorLocation();
+        }
+        // Rest-frame measurements from SK_ResidentHands, corrected for
+        // floor clearance under the fingertips. The lifted feet stay free.
+        const FQuat Frame=Person->GetComponentQuat()*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(-45.));
+        Axis=Frame*FRotator(0,90,0).Quaternion();
+        Right=Grasp+Frame.RotateVector(FVector(1.30,-5.11,14.73)*(6480./178.));
+        Left=FVector::ZeroVector;
+        Weight=InHand()?1.f:FMath::SmoothStep(.14f,.88f,A);
+    }
+    ResidentArt->LiftPlayer(Raise);
     ResidentArt->SetHands(Left,Right,Weight,Axis,Stool);
     ResidentArt->LookAt(IsValid(Watched)?Watched->GetActorLocation():FVector::ZeroVector);
     ResidentArt->Animate(Dt,float(T),Walking?OwnerTrip.Speed():0.f,OwnerTrip.Pose,Walking?Gait:A);
-    if(Cat.Pose!=255)CatArt->Animate(Dt,float(T),Cat.Speed(),Cat.Pose,Cat.Alpha(T));
+    if(Cat.Pose!=255)
+    {
+        if(Cat.Pose==4||Cat.Pose==6||Cat.Pose==7)
+            CatArt->Contact(Bengal->GetComponentTransform().InverseTransformPosition(PawPoint));
+        CatArt->Animate(Dt,float(T),Cat.Speed(),Cat.Pose,Cat.Alpha(T));
+    }
     const bool Rumble=(Cat.Pose==2||Cat.Pose==3)&&!bInMenu;
     if(Rumble!=bPurring)
     {
@@ -362,6 +440,20 @@ void UHouseLife::Visuals(float Dt,double T)
     const bool TV=Devices.IsValid()&&Devices->TVOn&&!Dark;
     const bool PC=Devices.IsValid()&&Devices->Monitor(T)&&!Dark;
     if(Screen->IsVisible()!=TV)Screen->SetVisibility(TV);
+    if(TV&&Broadcast)
+    {
+        // Two 8 x 14 reels, driven by apartment time. Stay a texel
+        // inside each cell to avoid bleeding into neighbouring shots.
+        const int32 Frame=FMath::FloorToInt(T*12.)%224;
+        if(Frame!=BroadcastFrame)
+        {
+            BroadcastFrame=Frame;
+            const int32 Tile=Frame%112;
+            Broadcast->SetVectorParameterValue(TEXT("FrameUV"),
+                FLinearColor(((Tile%8)*512+1.f)/4096.f,((Tile/8)*288+287.f)/4096.f,0,1));
+            Broadcast->SetScalarParameterValue(TEXT("SecondReel"),Frame>=112?1.f:0.f);
+        }
+    }
     if(PC||TV)
     {
         DeviceLight->SetWorldLocation(PC?HouseArt::Laptop:HouseArt::TV-FVector(0,485,0));

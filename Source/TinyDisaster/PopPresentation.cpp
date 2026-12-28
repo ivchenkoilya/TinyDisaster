@@ -92,9 +92,11 @@ void ATinyController::UpdatePresentation(float Dt)
         if(Pinned)
         {
             const FVector Paw=H->GetActorLocation();
-            const auto Out=(Paw-Lf->Cat.Point(Lf->Now())).GetSafeNormal2D();
+            const bool Held=Lf->InHand();
+            auto Out=(Paw-(Held?Lf->OwnerTrip:Lf->Cat).Point(Lf->Now())).GetSafeNormal2D();
+            if(Out.IsNearlyZero())Out=FVector::ForwardVector;
             Focus=Paw+FVector(0,0,105);
-            Eye=Paw+Out*760+FVector(-Out.Y,Out.X,0)*640+FVector(0,0,275);
+            Eye=Paw+Out*(Held?1090.:760.)+FVector(-Out.Y,Out.X,0)*(Held?875.:640.)+FVector(0,0,Held?495.:275.);
         }
         else if(Title)
         {
@@ -106,13 +108,14 @@ void ATinyController::UpdatePresentation(float Dt)
                 {{-12240,2970,3590},{-16750,3280,3100},{-16080,6100,3310},{-17250,6090,3390},58},
                 {{-8550,-1200,430},{-4270,-3440,1190},{-400,-1280,1450},{950,-1750,1540},71},
                 {{-3240,-4980,154},{-2620,-4955,242},{-2670,-5730,209},{-2110,-5720,195},65}};
-            const double Clip=FMath::Fmod(T/9.,double(UE_ARRAY_COUNT(Takes)));
+            const double Clip=FMath::Fmod(T/21.,double(UE_ARRAY_COUNT(Takes)));
             const FTake& Take=Takes[int(Clip)];
             const double U=FMath::Frac(Clip);
-            Eye=FMath::Lerp(Take.A,Take.B,U)+FVector(0,0,96*FMath::Sin(U*UE_PI)*(Clip<3?1:.12));
-            Focus=FMath::Lerp(Take.From,Take.To,FMath::SmoothStep(0.,1.,U));
+            const double Ease=U*U*U*(U*(6*U-15)+10);
+            Eye=FMath::Lerp(Take.A,Take.B,.14+.72*Ease)+FVector(0,0,66*FMath::Sin(Ease*UE_PI)*(Clip<3?1:.12));
+            Focus=FMath::Lerp(Take.From,Take.To,(.14+.72*Ease));
             Lens=Take.Fov;
-            if(PlayerCameraManager)PlayerCameraManager->SetManualCameraFade(FMath::Clamp(float((FMath::Abs(U-.5)-.46)*25.),0.f,1.f),FLinearColor::Black,false);
+            if(PlayerCameraManager)PlayerCameraManager->SetManualCameraFade(FMath::Clamp(float((FMath::Abs(U-.5)-.47)*33.333),0.f,1.f),FLinearColor::Black,false);
         }
         else
         {
@@ -161,6 +164,41 @@ void ATinyController::UpdatePresentation(float Dt)
         bFilm=false;
     }
 
+    if(InIntro()&&PreviousIntro<0.f)
+    {
+        if(auto* Sound=TinyAudio::Find(TEXT("Transfer")))
+            TransferAudio=UGameplayStatics::SpawnSound2D(this,Sound,.91f,1.f,32.f-IntroLeft);
+    }
+    if(IsValid(TransferAudio))
+    {
+        if(!InIntro()){TransferAudio->FadeOut(.1f,0);TransferAudio=nullptr;}
+        else TransferAudio->SetPaused(Screen!=0);
+    }
+    if(InIntro()&&IntroLeft<=13.f&&PreviousIntro>13.f)
+        UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("Land")),.71f,.79f);
+    if(InIntro()&&IntroLeft<=8.f&&PreviousIntro>8.f)
+        UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("Coil")),.38f,1.1f);
+    PreviousIntro=InIntro()?IntroLeft:-1.f;
+    if(Inside!=bInChamber)
+    {
+        bInChamber=Inside;
+        if(Inside)
+        {
+            UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("VacuumCatch")),.84f,.88f);
+            ChamberAudio=UGameplayStatics::SpawnSound2D(this,TinyAudio::Find(TEXT("Vacuum")),.01f,.8f);
+        }
+        else if(IsValid(ChamberAudio))
+        {
+            ChamberAudio->FadeOut(.65f,0);ChamberAudio=nullptr;
+        }
+    }
+    if(Inside&&IsValid(ChamberAudio))
+    {
+        const float Surge=D->DraftPulse();
+        ChamberAudio->SetPitchMultiplier(.73f+.32f*Surge);
+        ChamberAudio->SetVolumeMultiplier(.44f+.26f*Surge);
+    }
+
     const int Track=Title?1:0;
     if(MusicState!=Track)
     {
@@ -177,6 +215,11 @@ void ATinyController::UpdatePresentation(float Dt)
         Threat|=Lf->Breeze()>.55f||(Lf->Present()&&FVector::Dist2D(Pos,Lf->OwnerTrip.Point(Lf->Now()))<2450)
             ||(Lf->Cat.Pose>=2&&Lf->Cat.Pose<7&&FVector::Dist(Pos,Lf->Cat.Point(Lf->Now()))<2800)
             ||(D->Phase!=EDisasterPhase::Docked&&FVector::Dist(Pos,D->GetActorLocation())<2600);
+    if(Lf)for(bool Cat:{false,true})
+    {
+        const int Stage=Lf->Threat(H,Cat);
+        Threat|=Stage==1||Stage==2;
+    }
     if(Threat)MusicUntil=T+3.;
     if(!Title&&!InIntro()&&H->Health<32&&!H->IsDead()&&T>=NextBeat)
     {
@@ -184,6 +227,6 @@ void ATinyController::UpdatePresentation(float Dt)
         UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("HouseRumble")),.16f,.70f);
     }
     Risk=FMath::FInterpTo(Risk,T<MusicUntil?1.f:0.f,Dt,Threat?2.4f:.55f);
-    if(IsValid(Theme))Theme->SetVolumeMultiplier(Title?.39f:.27f*(1.f-Risk)+.001f);
-    if(IsValid(Pulse))Pulse->SetVolumeMultiplier(.36f*Risk+.001f);
+    if(IsValid(Theme))Theme->SetVolumeMultiplier(Title?.39f:InIntro()?.08f:.27f*(1.f-Risk)+.001f);
+    if(IsValid(Pulse))Pulse->SetVolumeMultiplier(InIntro()?.001f:.36f*Risk+.001f);
 }

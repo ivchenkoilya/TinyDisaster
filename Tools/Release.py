@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 def package(out):
     root = Path(__file__).resolve().parents[1]
-    build = root / 'Saved/Afterglow/Windows'
+    build = root / 'Saved/Instinct/Windows'
     files = {}
     for file in build.rglob('*'):
         if not file.is_file():
@@ -30,7 +30,7 @@ def package(out):
     for file in (root / 'Art').glob('*/SOURCES.md'):
         files[file.relative_to(root).as_posix()] = file
     out.mkdir(parents=True, exist_ok=True)
-    archive = out / 'TinyDisaster-0.5.0-Afterglow-Win64.zip'
+    archive = out / 'TinyDisaster-0.6.0-Instinct-Win64.zip'
     with ZipFile(archive, 'x', ZIP_DEFLATED, compresslevel=4) as z:
         for name, src in sorted(files.items()):
             z.write(src, name, ZIP_STORED if src.suffix in ('.ucas', '.pak') else ZIP_DEFLATED)

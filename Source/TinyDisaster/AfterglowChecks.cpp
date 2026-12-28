@@ -6,6 +6,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "EngineUtils.h"
 #include "UnrealClient.h"
+#include "InputKeyEventArgs.h"
+#include "Camera/CameraComponent.h"
 
 void ATinyController::CheckAfterglow(float Dt)
 {
@@ -79,6 +81,55 @@ void ATinyController::CheckAfterglow(float Dt)
         if(State->DeliveredMask!=2){Fail(TEXT("wrong credit"));return;}
         Shot(TEXT("Delivery.png"));Next();break;
     case 6:
+        // Exercise the actual MouseY binding, including mapping modifiers.
+        // SceneViewport reports positive values for upward mouse movement.
+        if(Hero->bFirstPerson)Hero->ToggleView();
+        SetControlRotation(FRotator::ZeroRotator);
+        Next();break;
+    case 7: case 8: case 9: case 10:
+    case 11: case 12: case 13: case 14:
+    case 15:
+    {
+        constexpr float Delta=80.f;
+        const int32 Sample=TestStep-7;
+        if(Sample>0)
+        {
+            const bool Orbit=((Sample-1)&2)!=0;
+            const float Expected=(Sample&1)?Delta*Sensitivity:0.f;
+            const double Pitch=Hero->Camera->GetComponentRotation().Pitch;
+            const double Aim=FRotator::NormalizeAxis(GetControlRotation().Pitch);
+            UE_LOG(LogTemp,Display,TEXT("TD mouse first=%d alt=%d expected=%.3f camera=%.3f aim=%.3f"),
+                Hero->bFirstPerson,Hero->bOrbit,Expected,Pitch,Aim);
+            if(Hero->bOrbit!=Orbit||Hero->bFirstPerson!=(Sample>4)||
+                FMath::Abs(Pitch-Expected)>.04||FMath::Abs(Aim-(Orbit?0.f:Expected))>.04)
+            {Fail(TEXT("vertical mouse direction or sensitivity"));return;}
+        }
+        if(Sample==8)
+        {
+            Hero->EndOrbit();
+            UE_LOG(LogTemp,Display,TEXT("TD mouse PASS up/down in both views and Alt"));
+            Next();break;
+        }
+        if(Sample==4){Hero->EndOrbit();Hero->ToggleView();}
+        if((Sample%4)==2)Hero->StartOrbit();
+        InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,(Sample&1)?-Delta:Delta,1));
+        Next();break;
+    }
+    case 16:
+        ResetControls(false);
+        if(!Reassign(EKeys::W,EKeys::I,false)||!Reassign(EKeys::E,EKeys::G,false)||
+           Binding(EKeys::G)!=EKeys::E||Binding(EKeys::E)!=EKeys::G||Reassign(EKeys::E,EKeys::Escape,false))
+        {Fail(TEXT("controls swap or reserved key"));return;}
+        InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::I,IE_Pressed,1.f));
+        Next();break;
+    case 17:
+        if(!IsInputKeyDown(EKeys::W)||IsInputKeyDown(EKeys::I)){Fail(TEXT("remapped forward"));return;}
+        InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::I,IE_Released,0.f));
+        Next();break;
+    case 18:
+        if(IsInputKeyDown(EKeys::W)){Fail(TEXT("stuck remapped key"));return;}
+        LoadControls();
+        UE_LOG(LogTemp,Display,TEXT("TD bindings PASS held, release, swap, reserved key"));
         UE_LOG(LogTemp,Display,TEXT("TD afterglow PASS invite gate, broken gear, repair, inventory order, physics delivery"));
         TestStep=-1;FPlatformMisc::RequestExit(false);break;
     }

@@ -313,9 +313,8 @@ for i,mat in enumerate(('Tape','Vermilion')):
                (146,810+i*18,142),(115,816+i*18,150),(102,850+i*12,151),(80,857+i*12,151)],3.1)
     disc('Honey',(454,808+i*18,87),8,14,ry)
 pad('Wire',(585,671,107),(231,10,81),7)
-pad('Night',(585,664,107),(219,7,71),5)
-label('ПРИЁМ ДЕТАЛЕЙ',(585,658,121),22,'Ivory')
-label('БРОСЬТЕ В ЛОТОК',(585,658,93),13,'Fold')
+pad('Night',(585,664,107),(221,6,73),3)
+
 for i in [-1,0,1]:
     pad('Tape',(585+71*i,668,45),(49,13,22),3)
     pad('Honey',(585+71*i,660,45),(39,5,14),1)
@@ -323,20 +322,25 @@ for i in [-1,0,1]:
 for i in [-1,1]:
     for z in [80,133]:rivet(585+i*103,660,z)
     pad('Wire',(585+i*100,843,17),(34,281,15),3)
-# Real gameplay parts are mounted on these recessed plaques by PopSet.
-# Rear board, card backs, face and lettering occupy distinct depths.
+# Raised rolled brass edge surrounds a replaceable enamel assembly guide.
+# The signs share a print sheet with receiver markings. Text is never
+# triangulated, simplified or clipped by the static mesh build.
 RR=R(-pi/2)@rx
-pad('Wood',(742,418,243),(22,456,278),5)
-pad('Night',(727,418,243),(6,438,256),2)
-label('СОБЕРИТЕ ДЕТАЛИ',(721,418,339),27,'Ivory',RR)
-for i,s in enumerate(['БАТАРЕЙКА','МИКРОЧИП','ШЕСТЕРНЯ']):
-    y=418+(1-i)*137
-    pad('Honey',(720,y,228),(5,130,166),2)
-    pad('Fold',(715,y,228),(4,126,162),1.7)
-    label(s,(711,y,167),14,'Tape',RR)
-    for kk in (-1,1):disc('Honey',(711,y+kk*52,296),3,5,ry)
-    pad('Night',(711,y,241),(3,105,100),1.3)
-    pad('Honey',(710,y,183),(4,93,1.6),.5)
+pad('Wood',(742,418,232),(22,461,286),6)
+pad('Honey',(729,418,232),(9,455,278),3)
+pad('Tape',(723,418,232),(7,446,268),2.7)
+for i in range(3):
+    y=418+(1-i)*138
+    for side in (-1,1):
+        pad('Wire',(717,y+61*side,249),(5,1.9,112),.9)
+        pad('Wire',(717,y,249+55.5*side),(5,122,1.8),.84)
+    # Each lens is controlled by the same authoritative delivery bit as the tray.
+    pad('Honey',(717,y,164),(4,34,9),1.93)
+    pad('Tape',(714,y,164),(4,30,6),1.65)
+for z in [121,344]:
+    for y in [211,625]:
+        disc('Honey',(717,y,z),4,4,ry,16)
+        pad('Night',(714.8,y,z),(.6,5.5,.91),0,Matrix.Rotation(.35,3,'X'))
 # Garland. Cable with smooth sag and fluted amber shades.
 for i in range(9):
     x=-693+173*i
@@ -347,8 +351,10 @@ for i in range(9):
     ring('Honey',(x,853,395),11,1.3,n=20)
     sweep('Tape',[(x,853,411),(x,853,415),(x,1024,415)],1.8,6)
 # Hidden service path and explorer's workshop number.
-label('47',(729,130,136),48,'Gold',RR)
+label('47',(735,130,136),38,'Gold',RR)
 g.save('Den')
+den_only='--den-only' in sys.argv
+if den_only:parts.args.append('preview')
 
 # A rotating aperture, each segment is a brass bracket holding a glass tube.
 for j in range(6):
@@ -422,7 +428,7 @@ for i,anchor in enumerate([-.741,-.077,.584]):
     bpy.ops.object.select_all(action='DESELECT')
     ob.select_set(True)
     bpy.context.view_layer.objects.active=ob
-    if not nap_only:
+    if not nap_only and not den_only:
         bpy.ops.export_scene.fbx(filepath=str(here/('SM_'+key+'.fbx')),use_selection=True,
             object_types={'MESH'},axis_forward='-Y',axis_up='Z',bake_anim=False,
             mesh_smooth_type='FACE',apply_unit_scale=True,use_triangles=True,add_leaf_bones=False)

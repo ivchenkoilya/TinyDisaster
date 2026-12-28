@@ -1,6 +1,7 @@
 #include "HouseLife.h"
 #include "DisasterManager.h"
 #include "TinyMode.h"
+#include "PopSet.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
 #include "TinyClimb.h"
@@ -25,6 +26,7 @@ void UHouseLife::BeginPlay()
         if(FParse::Param(Cmd,Flag))bEnabled=false;
     if(FParse::Param(Cmd,TEXT("TDShowcase"))&&!GetWorld()->URL.HasOption(TEXT("Solo")))bInMenu=true;
     bForced=FParse::Param(Cmd,TEXT("TDHouse"));
+    bStageRoutine=FParse::Param(Cmd,TEXT("TDRoutine"))||FParse::Param(Cmd,TEXT("TDPop"));
 #endif
     SetupRoom();
 }
@@ -41,6 +43,10 @@ void UHouseLife::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     DOREPLIFETIME(UHouseLife,DoorUntil);
     DOREPLIFETIME(UHouseLife,Suspicion);
     DOREPLIFETIME(UHouseLife,Watched);
+    DOREPLIFETIME(UHouseLife,HandPoint);
+    DOREPLIFETIME(UHouseLife,PawPoint);
+    DOREPLIFETIME(UHouseLife,HumanThreat);
+    DOREPLIFETIME(UHouseLife,AnimalThreat);
 }
 ADisasterManager* UHouseLife::Robot() const {return CastChecked<ADisasterManager>(GetOwner());}
 double UHouseLife::Now() const
@@ -76,7 +82,7 @@ FVector UHouseLife::Fan(){return {-9530,3150,0};}
 FVector UHouseLife::Gust(){return FVector(.79,-.613,0).GetSafeNormal();}
 void UHouseLife::ResetRound(ATinyState* State,double T)
 {
-    if(Pinned)FreeCat(T);
+    if(Pinned)ReleaseHold(T);
     CurrentRound=State->Round;
     OwnerTrip=FHomeTrip();
     Alert=FHomeAlert();
@@ -84,6 +90,11 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     Visits.Reset();
     Protection.Reset();
     LastObservation=-1.;
+    HumanThreat=AnimalThreat=0;
+    HumanDeadline=HumanRetry=HumanScan=NextAnimalScan=0.;
+    bChasing=false;
+    Quarry.Reset();
+    ReturnPath.Reset();
     NextLook=AttentionUntil=NextCuriosity=0.;
     Watched=nullptr;
     CatFocus.Reset();
@@ -99,8 +110,8 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     // Draw independent intervals, then arbitrate overlapping threats.
     const uint8 M=State->Mission;
     QuietUntil=T+FMath::FRandRange(47.f,72.f);
-    SafeUntil=T+10.;
-    NextVisit=T+FMath::FRandRange(66.f,143.f);
+    SafeUntil=T+3.;
+    NextVisit=T+FMath::FRandRange(43.f,84.f);
     NextEvent=T+FMath::FRandRange(83.f,168.f);
     FVector Nest(-13690,1940,0);
     if(State->Mission==5)
@@ -110,10 +121,10 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     }
     Cat=FHomeTrip();
     Cat.From=Cat.To=Nest;
-    SetCat(2,Nest,FMath::FRandRange(37.f,64.f),-16.f);
+    SetCat(2,Nest,FMath::FRandRange(18.f,37.f),-16.f);
     if(M==6){NextVisit=T+FMath::FRandRange(18.f,32.f);QuietUntil=NextVisit;}
     if(M>=7&&M<=9)NextEvent=T+FMath::FRandRange(23.f,37.f);
-    if(M==5)NextEvent=SafeUntil=T+FMath::FRandRange(18.f,28.f);
+    if(M==5)NextEvent=T+FMath::FRandRange(18.f,28.f);
 #if !UE_BUILD_SHIPPING
     if(FParse::Param(FCommandLine::Get(),TEXT("TDRoutine")))
     {
@@ -190,7 +201,7 @@ void UHouseLife::Schedule(ATinyState* State,double T)
         {
             Alert=FHomeAlert();
             QuietUntil=T+FMath::FRandRange(46.f,86.f);
-            SafeUntil=FMath::Max(SafeUntil,T+12.);
+            SafeUntil=FMath::Max(SafeUntil,T+2.5);
             const bool WindowEvent=State->Mission>=7&&State->Mission<=9;
             NextEvent=T+(WindowEvent?FMath::FRandRange(21.f,36.f):FMath::FRandRange(94.f,193.f));
             Sync();
@@ -231,7 +242,7 @@ void UHouseLife::Fall()
 }
 bool UHouseLife::Sheltered(const FVector& P) const
 {
-    if(ATinyState::AtBase(P))return true;
+    if(ATinyState::AtBase(P)||UPopSet::ShelterAt(P))return true;
     const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
     if(GetWorld()->LineTraceTestByObjectType(P,P+FVector(0,0,2100),Solid))return true;
     if(Props.Num()&&Props[0]&&P.Z<1220&&FVector::DistSquared2D(P,Props[0]->GetComponentLocation())<530.*530.)return true;
@@ -293,7 +304,7 @@ void UHouseLife::Advance(float Dt)
         }
         else if(State->DeliveredMask==7)
         {
-            if(Pinned)FreeCat(T);
+            if(Pinned)ReleaseHold(T);
             if(Suspicion.Num()||Watched){Suspicion.Reset();Watched=nullptr;CatFocus.Reset();Sync();}
             if(Alert.Kind!=EHouseEvent::Quiet||Present()){Alert=FHomeAlert();OwnerTrip=FHomeTrip();Sync();}
         }
@@ -301,9 +312,9 @@ void UHouseLife::Advance(float Dt)
         {
             if(CurrentRound!=State->Round)ResetRound(State,T);
             Observe(T);
-            if(!bForced)Resident(T);
+            if(!bForced&&(bStageRoutine||!HuntResident(T)))Resident(T);
             if(!bForced||Alert.Kind!=EHouseEvent::Quiet)Schedule(State,T);
-            if(!bForced||Pinned)Animal(T);
+            if(!bForced||(Pinned&&!InHand()))Animal(T);
             Physics(Dt,T);
         }
     }
@@ -312,7 +323,7 @@ void UHouseLife::Advance(float Dt)
 
 bool UHouseLife::Disturbance() const
 {
-    return Pinned||Cat.Pose==5||Cat.Pose==6||Active(EHouseEvent::Wind)||Active(EHouseEvent::Falling);
+    return Pinned||HumanThreat||AnimalThreat||Cat.Pose==5||Cat.Pose==6||Active(EHouseEvent::Wind)||Active(EHouseEvent::Falling);
 }
 
 float UHouseLife::CycleSeconds() const
@@ -339,11 +350,12 @@ FString UHouseLife::Warning(const FVector& P,bool English,bool& Urgent) const
 {
     Urgent=false;
     auto L=[&](const TCHAR* RU,const TCHAR* EN){return FString(English?EN:RU);};
+    if(InHand())return L(TEXT("Товарищ в руке жильца"),TEXT("Resident caught a teammate"));
     if(Pinned)return L(TEXT("Товарищ под лапой"),TEXT("Teammate pinned"));
     if(Alert.Kind==EHouseEvent::Falling&&FVector::Dist2D(P,Alert.Focus)<2950.)
     {Urgent=true;return L(TEXT("Берегись сверху"),TEXT("Look up"));}
-    if(Active(EHouseEvent::Wind)&&FVector::Dist2D(P,Fan())<11000&&!Sheltered(P))return L(TEXT("Шквал   ·   Присядьте  Ctrl"),TEXT("Wind   ·   Crouch  Ctrl"));
-    if(Active(EHouseEvent::Blackout))return L(TEXT("F    Фонарик"),TEXT("F    Flashlight"));
+    if(Active(EHouseEvent::Wind)&&FVector::Dist2D(P,Fan())<11000&&!Sheltered(P))return L(TEXT("Шквал   ·   Присядьте  {0}"),TEXT("Wind   ·   Crouch  {0}"));
+    if(Active(EHouseEvent::Blackout))return L(TEXT("{1}    Фонарик"),TEXT("{1}    Flashlight"));
 
 
     return FString();

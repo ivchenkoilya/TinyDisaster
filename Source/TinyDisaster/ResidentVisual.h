@@ -18,10 +18,11 @@ public:
         Targets[0]=Left;Targets[1]=Right;Grip=Weight;GripAxis=Axis;MovingStool=bStool;
     }
     void LookAt(FVector Point){Focus=Point;}
+    void LiftPlayer(float Height){Lift=Height;}
 private:
     FVector Targets[2]={FVector::ZeroVector,FVector::ZeroVector},Anchors[24];
     int32 Parents[24];
-    float Grip=0.f;
+    float Grip=0.f,Lift=0.f;
     FQuat GripAxis=FQuat::Identity;
     int32 RemoteMorph=INDEX_NONE,BookMorph=INDEX_NONE;
     bool MovingStool=false;

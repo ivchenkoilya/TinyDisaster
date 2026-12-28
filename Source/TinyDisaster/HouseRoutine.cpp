@@ -36,8 +36,9 @@ void UHouseLife::Plan(uint8 Routine)
         if(D.Size2D()>1.)Visits.Add({P,float(D.Rotation().Yaw),Pose,float(D.Size2D()/Speed)});
         At=P;
     };
-    // Each stop has approach and return lanes. Compose work, reading, chores
-    // and rest independently, using different stops on the return leg.
+    // Choose stops as part of an errand, with a return route from every
+    // position. A night visit is quieter and shorter than a working day.
+    const bool Late=Night()>.46f;
     const bool Lamps=Routine==1||Routine==2||Night()>.55f;
     auto Lighting=[&](){if(Lamps){Go(WallSwitch);Pause(10,180,1.65f);Go(Lobby);}};
     Go(Handle,1,2750.f);Pause(14,0,1.65f);
@@ -70,31 +71,31 @@ void UHouseLife::Plan(uint8 Routine)
         At=SeatEdge;Pause(0,90,.67f);
         Go({-4140,-2810,0});Go(Centre);
     };
-    const bool Desk=Routine==1||(!FullTour&&FMath::FRand()<.18f);
-    const bool WorkFirst=Desk&&FMath::RandBool();
+    const bool Desk=Routine==1||(!FullTour&&!Late&&(Routine==4||Routine==2)&&FMath::FRand()<.28f);
+    const bool WorkFirst=Desk&&(Routine==1?FMath::FRand()<.78f:Routine==2);
     if(WorkFirst)Work();
-    if(Routine==4||(!FullTour&&FMath::FRand()<.21f))
+    if(Routine==4||(Clean&&FMath::FRand()<.48f))
     {
         Go({-15880,-520,0});Pause(8,FMath::FRandRange(-124.f,-66.f),FMath::FRandRange(2.4f,4.1f));
     }
-    if(Routine!=1||FMath::FRand()<.44f)
+    if(Routine!=1||FMath::FRand()<(Late?.18f:.45f))
     {
         Go({-9830,0,0});
-        if(Clean||FullTour||FMath::FRand()<.24f)
+        if(Clean||FullTour||(!Late&&Routine!=4&&FMath::FRand()<.23f))
         {
             Go(Switch);Pause(Clean?7:5,65,2.1f);Go({-9830,0,0});
         }
-        const bool Books=!FullTour&&(Routine==4||FMath::FRand()<.40f);
+        const bool Books=!FullTour&&(Routine==4||(!Clean&&FMath::FRand()<(Routine==0?.75f:.26f)));
         const bool Before=Books&&FMath::RandBool();
         if(Before)Read();
         Go(Centre);
-        if(!FullTour&&FMath::FRand()<.32f)
+        if(!FullTour&&(Routine==4||FMath::FRand()<.20f))
         {
             Go({-3820,1460,0});Pause(8,FMath::FRandRange(-30.f,35.f),FMath::FRandRange(3.1f,6.5f));
             Go(Centre);
         }
         if(Rest)Sofa();
-        if(!Rest||FMath::FRand()<.28f)
+        if(Clean||FullTour||Routine==4||(!Late&&FMath::FRand()<.21f))
         {
             Go(Reach);Pause(Routine==4?8:0,0,1.2f);Pause(6,-7,2.95f);
             if(Clean||FullTour||FMath::FRand()<.37f)
@@ -168,11 +169,19 @@ void UHouseLife::Resident(double T)
     if(!Present()&&Visits.IsEmpty())
     {
         if(T<NextVisit)return;
-        uint8 Type=FMath::RandRange(0,5);
+        // The owner works by day, looks for a misplaced object after loud
+        // activity or a disturbance, and favours reading or TV after dusk.
+        const bool Late=Night()>.48f;
+        const int32 DayJobs[]={1,1,1,0,0,2,3,3,4,5};
+        const int32 NightJobs[]={2,2,2,0,0,0,1,4,4,0};
+        const int32* Jobs=Late?NightJobs:DayJobs;
+        int32 Slot=FMath::RandHelper(UE_ARRAY_COUNT(DayJobs));
+        for(int I=0;I<10&&Jobs[Slot]==LastRoutine;++I)Slot=(Slot+1)%10;
+        uint8 Type=uint8(Jobs[Slot]);
+        if(NoiseUntil>T&&LastRoutine!=4)Type=4;
         const uint8 Mission=GetWorld()->GetGameState<ATinyState>()->Mission;
         if(!Scripted&&Mission!=6&&T<QuietUntil)return;
         AttentionUntil=0.;
-        if(Type==LastRoutine)Type=(Type+1)%6;
         if(Mission==7)Type=3;
         if(Mission==8)Type=5;
         Plan(Type);
@@ -221,11 +230,11 @@ void UHouseLife::Resident(double T)
     {
         OwnerTrip=FHomeTrip();
         const bool Contact=GetWorld()->GetGameState<ATinyState>()->Mission==6;
-        NextVisit=T+(Contact?FMath::FRandRange(20.f,38.f):FMath::FRandRange(90.f,180.f));
+        NextVisit=T+(Contact?FMath::FRandRange(20.f,38.f):FMath::FRandRange(46.f,99.f));
         DoorUntil=0.;
         Sync();return;
     }
-    // Notice the disturbance at a natural stop. Never pursue the miniature.
+    // A noise alone earns a glance. A confirmed sighting interrupts the errand.
     if(!Scripted&&T<AttentionUntil&&T>=NextLook&&OwnerTrip.Pose==1&&Visits[0].Pose==1&&
         OwnerTrip.To.X>-30000&&FVector::DistSquared2D(LastSignal,OwnerTrip.To)<6100.*6100.)
     {

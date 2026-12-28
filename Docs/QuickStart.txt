@@ -1,4 +1,4 @@
-TINY DISASTER   /   AFTERGLOW   /   0.5.0
+TINY DISASTER   /   INSTINCT   /   0.6.0
 Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
 
 
@@ -50,6 +50,11 @@ Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 
 ДВИЖЕНИЕ И ПОМОЩЬ
 
+Здесь приведены исходные клавиши. В меню «Управление» выберите действие
+и нажмите новую клавишу или кнопку мыши (ПКМ, среднюю или боковую).
+Занятые назначения меняются местами. Esc отменяет выбор. Изменения
+сохраняются сразу. Вернуть исходную раскладку можно кнопкой «Сбросить клавиши».
+
 WASD и мышь    Ходьба и обзор. Левый Shift для бега, левый Ctrl для приседа.
 Alt            Удерживать для свободного обзора с обычной чувствительностью.
 V              Вдали от лестницы сменить вид от первого или третьего лица.
@@ -58,7 +63,7 @@ V              Вдали от лестницы сменить вид от пе�
 Лестница       Держите V или W для подъёма, S для спуска. Отпустите клавиши,
                чтобы остановиться. После прыжка на лестницу отпустите W
                и нажмите снова, чтобы начать подъём.
-На уступе      E или пробел подтягивает, Ctrl отпускает край.
+На уступе      Пробел подтягивает, Ctrl отпускает край.
 E              Подобрать, сдать груз, помочь или привести товарища в чувство.
 G              Положить предмет. Зажмите и отпустите для броска.
 H              Поднять или опустить товарища без сознания.
@@ -80,8 +85,10 @@ Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Вы
 клавишей Tab или Esc. В игре 1–6 включают быстрые ячейки.
 
 1   Крюк-кошка. Наведите точку на видимую твёрдую поверхность в пределах
-    двух метров. Нажмите 1 для зацепа. Держите W, чтобы двигаться к крюку,
-    S для возврата. Отпустите клавиши, чтобы зависнуть.
+    двух метров от героя. Нужны 24 ед. выносливости и свободный путь.
+    Нажмите 1 стоя или в падении. Зацеп попадёт в ближайшую поверхность
+    под прицелом. Держите W, чтобы двигаться к крюку, S для возврата.
+    Отпустите клавиши, чтобы зависнуть. Пробел отцепляет трос.
 2   Фонарик в руке. F включает или выключает его в любой ячейке.
 3   Парашют. Раскройте в падении с запасом высоты и свободным местом
     над головой. Нажмите снова, чтобы сложить купол.
@@ -101,14 +108,32 @@ Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Вы
 десять реальных минут. Ночь до 06:00 длится пять минут. Вентилятор сносит
 парашют. На земле присядьте за укрытием, чтобы переждать порыв.
 
-Шкалы жильца и кота справа вверху растут, пока вы на виду. Бег и фонарик
-выдают вас. Присядьте, выключите свет и спрячьтесь за мебелью, пока интерес
-не спадёт. Чтобы отвлечь кота, бросьте в сторону монетку. Если попали под
-лапу, трижды нажмите A или D по подсказке, затем E.
+У часов на стене и в интерфейсе одно время. Наступите на кнопку
+питания свободного пульта, чтобы посмотреть «Альпийский экспресс».
 
-Если робот засосал вас, идите вдоль стенки пылесборника, где тяга слабее.
-У светящихся стрелок поверните к центру и дойдите до подсвеченного люка.
-Снаружи товарищ со свободными руками может освободить вас клавишей E.
+ПОГОНЯ И УКРЫТИЯ
+
+У жильца и кота отдельные индикаторы справа вверху. Бег и фонарик
+выдают вас. Присядьте, погасите свет, уйдите из поля зрения. На полу
+есть четыре укрытия из папок и коробок с двумя выходами. Когда появится
+«В укрытии», переждите поиск или выйдите с другой стороны.
+
+«Погоня» означает, что вас преследуют. При сигнале «Уходи!» резко
+сместитесь в сторону. Пока противник ищет вас на последнем месте,
+смените маршрут. Кота можно отвлечь броском монетки.
+
+В руке жильца или под лапой кота выполните три движения A или D
+по подсказке, затем нажмите E. Товарищ со свободными руками может
+помочь клавишей E рядом с местом захвата.
+
+ВНУТРИ ПЫЛЕСОСА
+
+1. Обойдите перегородку и остановитесь на площадке A или B, пока
+   счётчик не покажет 1/2. При сильной тяге присядьте на Ctrl.
+2. Найдите вторую площадку и задержитесь на ней. В команде можно
+   разделиться. Нажатая площадка остаётся активной.
+3. После открытия шлюза пройдите к метке «Люк». Снаружи товарищ
+   со свободными руками может освободить вас клавишей E у робота.
 
 
 ENGLISH
@@ -157,6 +182,11 @@ five centimetres tall. Part of the machine survived under the sofa.
 
 MOVEMENT AND RESCUE
 
+These are the default bindings. In Controls, select an action and press
+another key or the right, middle or side mouse button. Assigned keys swap
+places. Esc cancels selection. Changes save immediately. Choose Reset bindings
+to restore the defaults.
+
 WASD and mouse   Move and look. Left Shift to sprint, left Ctrl to crouch.
 Alt              Hold for free look at your regular sensitivity.
 V                Switch first/third person away from ladders.
@@ -164,7 +194,7 @@ Space            Jump, even from crouch. Press again while falling to catch
                  a ledge. Press on a ladder or line to detach.
 Ladder           Hold V or W to climb up and S to climb down. Release to stop.
                  If you jump onto a ladder, release W and press it again.
-While hanging    E or Space pulls you up. Ctrl lets go.
+While hanging    Space pulls you up. Ctrl lets go.
 E                Pick up, deliver, help or revive a teammate.
 G                Set an item down. Hold and release to throw.
 H                Carry or put down an unconscious teammate.
@@ -185,8 +215,10 @@ Drag an item or press 1–6 to move it. Enter uses an item, Q gives it to a
 nearby teammate and X drops it. Tab or Esc closes the pack. During play,
 press 1–6 to use your quick slots.
 
-1   Grappling hook. Aim at a visible solid surface within two metres. Press 1
-    to fire. Hold W towards the anchor or S to move back. Release to hang.
+1   Grappling hook. Aim at a visible solid surface within two metres of you.
+    Leave a clear path and keep 24 stamina available. Press 1 while standing
+    or falling to hit the nearest surface under the dot. Hold W to pull in
+    or S to move back. Release to hang. Space detaches the line.
 2   Handheld flashlight. F toggles the light in any slot.
 3   Parachute. Deploy in free fall with room above and below you.
     Press again to fold it.
@@ -206,13 +238,31 @@ The clock at the top left shows local time. Daylight from 06:00 to 20:00 takes
 ten real minutes. Night until 06:00 lasts five. Gusts can catch your parachute.
 On the ground, crouch behind cover to wait out the wind.
 
-The resident and cat each have a meter at the top right. Repeated exposure,
-running and flashlight use attract attention. Crouch, switch off the light
-and get behind furniture until the meters fade. Throw a coin to distract the
-cat. If pinned, follow three A or D prompts, then press E.
+The wall clock and HUD show the same time. When the remote is free, step on
+its power button to watch a short film, Alpine Express.
 
-Inside the dust bin, walk along the side wall where suction is weaker.
-At the glowing arrows turn towards the middle and reach the lit hatch.
-A teammate outside can free you with empty hands and E.
+PURSUIT AND COVER
+
+Separate meters at the top right track the resident and the cat. Running
+and your light draw attention. Crouch, switch off the light and break
+line of sight. Look for four open-ended shelters made of folders and boxes
+on the floor. Once you see “In cover”, wait or take the other exit.
+
+“Pursuit” means you are being chased. Sidestep when you see “Dodge!”
+and change routes while the pursuer searches your last known position.
+A thrown coin can distract the cat.
+
+If the resident picks you up or the cat pins you, follow three A or D
+prompts, then press E. A teammate with free hands can press E at the
+point of capture to help.
+
+INSIDE THE VACUUM
+
+1. Go around the divider and stop on plate A or B until the counter
+   reads 1/2. Hold Ctrl to brace against surges.
+2. Find the other plate and stop on it. Teammates can split up.
+   Each plate stays active once triggered.
+3. When the seal opens, reach the Exit marker. A teammate outside
+   can free you by pressing E beside the robot with empty hands.
 
 https://github.com/ivchenkoilya/TinyDisaster

@@ -3,11 +3,34 @@
 #include "TinyItem.h"
 #include "FieldPack.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+
+namespace TDHook
+{
+    // The centre dot is in screen space. Use the last rendered POV, including
+    // the shoulder offset, spring arm obstruction and local look-around.
+    static void ViewRay(const ATinyCharacter* Hero,FVector& Origin,FVector& Forward)
+    {
+        Origin=Hero->GetPawnViewLocation();
+        Forward=Hero->GetBaseAimRotation().Vector();
+        if(!Hero->IsLocallyControlled()||!Hero->Camera)return;
+        Origin=Hero->Camera->GetComponentLocation();
+        Forward=Hero->Camera->GetForwardVector();
+        const auto* PC=Cast<APlayerController>(Hero->GetController());
+        if(PC&&PC->PlayerCameraManager&&PC->GetViewTarget()==Hero)
+        {
+            FRotator View;
+            PC->GetPlayerViewPoint(Origin,View);
+            Forward=View.Vector();
+        }
+    }
+}
 
 // Only a camera ray is sent. The server resolves its first blocking hit,
 // checks range from the player, then independently tests the line of sight
@@ -16,16 +39,18 @@ void UTinyClimb::FireHook(uint8 Cell)
 {
     auto* Hero=CastChecked<ATinyCharacter>(GetOwner());
     if(!Hero->IsLocallyControlled()||!Hero->Camera)return;
-    ServerFire(Cell,Hero->Camera->GetComponentLocation(),Hero->Camera->GetForwardVector());
+    FVector Ray,Aim;
+    TDHook::ViewRay(Hero,Ray,Aim);
+    ServerFire(Cell,Ray,Aim);
 }
 
-void UTinyClimb::ServerFire_Implementation(uint8 Cell,FVector_NetQuantize Camera,FVector_NetQuantizeNormal Sight)
+void UTinyClimb::ServerFire_Implementation(uint8 Cell,FVector_NetQuantize100 Camera,FVector_NetQuantizeNormal Sight)
 {
     auto* Hero=CastChecked<ATinyCharacter>(GetOwner());
     const FVector Eye=Hero->GetPawnViewLocation();
     const FVector Aim=Sight.GetSafeNormal();
     if(Camera.ContainsNaN()||Sight.ContainsNaN()||FVector::DistSquared(Eye,Camera)>FMath::Square(650.)||
-       FVector::DotProduct(Aim,Hero->GetBaseAimRotation().Vector())<.8||
+       Aim.IsNearlyZero()||FVector::DotProduct(Camera-Eye,Aim)>95.||
        FVector::VectorPlaneProject(Camera-Eye,Aim).SizeSquared()>FMath::Square(170.))return;
     ShotEye=Camera;
     ShotAim=Aim;
@@ -37,21 +62,30 @@ bool UTinyClimb::AimAtSurface(FTinyTraversal& Out) const
 {
     const auto* Hero=CastChecked<ATinyCharacter>(GetOwner());
     const FVector Eye=Hero->GetPawnViewLocation();
-    const bool Local=Hero->IsLocallyControlled()&&Hero->Camera;
-    const FVector Ray=bUseShot?ShotEye:(Local?Hero->Camera->GetComponentLocation():Eye);
-    const FVector Aim=bUseShot?ShotAim:(Local?Hero->Camera->GetForwardVector():Hero->GetBaseAimRotation().Vector());
+    FVector Ray=ShotEye,Aim=ShotAim;
+    if(!bUseShot)TDHook::ViewRay(Hero,Ray,Aim);
     constexpr double Reach=7200.; // apartment scale 36:1, two metres
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(GrappleSight),false,Hero);
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(GrappleSight),true,Hero);
     if(Hero->Carry)Q.AddIgnoredActor(Hero->Carry.Get());
     FHitResult Hit;
-    if(!GetWorld()->LineTraceSingleByChannel(Hit,Ray,Ray+Aim*(Reach+650.),ECC_Visibility,Q)
-        ||Hit.bStartPenetrating||!Hit.GetComponent()||Cast<APawn>(Hit.GetActor()))return false;
+    const FVector End=Ray+Aim*(Reach+650.);
+    // Some solid components ignore Visibility but block the character.
+    // Resolve the nearest surface in either channel, never a farther prop
+    // behind it. Complex traces keep the tip on the mesh rather than its hull.
+    const bool Seen=GetWorld()->LineTraceSingleByChannel(Hit,Ray,End,ECC_Visibility,Q);
+    FHitResult Solid;
+    if(GetWorld()->LineTraceSingleByChannel(Solid,Ray,Seen?Hit.ImpactPoint:End,ECC_Pawn,Q)&&
+        (!Seen||Solid.Distance<Hit.Distance-.25f))
+        Hit=Solid;
+    if(!Hit.bBlockingHit||Hit.bStartPenetrating||!Hit.GetComponent()||Cast<APawn>(Hit.GetActor()))return false;
     const FVector Start=Hero->GetActorLocation();
     const FVector Anchor=Hit.ImpactPoint;
     const FVector Normal=Hit.ImpactNormal;
     const double Distance=FVector::Distance(Start,Anchor);
-    if(Distance>Reach||Distance<43.||FVector::DotProduct(Anchor-Eye,Aim)<0.)return false;
-    if(GetWorld()->LineTraceTestByChannel(Eye,Anchor+(Eye-Anchor).GetSafeNormal()*2.,ECC_Visibility,Q))return false;
+    if(Distance>Reach||Distance<35.||FVector::DotProduct(Anchor-Eye,Aim)<0.)return false;
+    const FVector Stop=Anchor+(Eye-Anchor).GetSafeNormal()*1.5;
+    if(GetWorld()->LineTraceTestByChannel(Eye,Stop,ECC_Visibility,Q)||
+       GetWorld()->LineTraceTestByChannel(Eye,Stop,ECC_Pawn,Q))return false;
 
     const auto* Capsule=Hero->GetCapsuleComponent();
     const double R=Capsule->GetScaledCapsuleRadius();
@@ -62,6 +96,7 @@ bool UTinyClimb::AimAtSurface(FTinyTraversal& Out) const
     Out.Yaw=In.Rotation().Yaw;
     Out.Mode=4;
     Out.Anchor=Anchor;
+    Out.SurfaceNormal=Normal;
     // On a solid wall or ceiling, stop a body length short of the target.
     // Hold the last position until reverse input or an explicit detach.
     const bool Walkable=Hero->GetCharacterMovement()->IsWalkable(Hit);
@@ -82,6 +117,7 @@ bool UTinyClimb::AimAtSurface(FTinyTraversal& Out) const
         if(GetWorld()->LineTraceSingleByChannel(Top,Probe+Up*228.,Probe-Up*6.,ECC_Visibility,Q)
             &&!Top.bStartPenetrating&&Hero->GetCharacterMovement()->IsWalkable(Top))
         {
+            Q.bTraceComplex=false;
             const auto Body=FCollisionShape::MakeCapsule(R-.55,H-.55);
             const FVector Stand=Top.ImpactPoint+Up*(H+6.);
             FVector Edge=Anchor+Normal.GetSafeNormal2D()*76.;
@@ -95,7 +131,9 @@ bool UTinyClimb::AimAtSurface(FTinyTraversal& Out) const
             }
         }
     }
-    Out.Duration=float(FMath::Max(.48,((Out.Crest-Start).Size()+(Out.Exit-Out.Crest).Size())/420.));
+    // Keep even a maximum-range hook under eight seconds. The last few
+    // centimetres of an over-edge move still use the eased crest segment.
+    Out.Duration=float(FMath::Max(.28,((Out.Crest-Start).Size()+(Out.Exit-Out.Crest).Size())/1040.));
     return true;
 }
 
@@ -167,7 +205,7 @@ bool UTinyClimb::CanUseLine(bool bDown) const
     // Limit HUD sampling. TryLine always validates the current aim again.
     const int32 Index=bDown?1:0;
     const double Now=Clock();
-    if(Now-CheckedAt[Index]>.15||CheckedAt[Index]>Now)
+    if(!bDown||Now-CheckedAt[Index]>.15||CheckedAt[Index]>Now)
     {
         CheckedAt[Index]=Now;
         FTinyTraversal Candidate;
@@ -219,9 +257,26 @@ bool UTinyClimb::TryPull(const ATinyCharacter* Helper)
     return false;
 }
 
+FTransform UTinyClimb::HookPose() const
+{
+    if(Route.Mode==5)return FTransform(FRotator(0.,Route.Yaw,0.),Route.Anchor);
+    // The outer bend in Art/Gear/gear.py is 22 cm above the pivot.
+    // Seat that bend on the hit plane with the shank outside the surface.
+    const FVector N=Route.SurfaceNormal;
+    const FVector Tangent=FMath::Abs(N.Z)>.97?FRotator(0.,Route.Yaw,0.).Vector():FVector::UpVector;
+    const FQuat Q=FRotationMatrix::MakeFromZX(-N,Tangent).ToQuat();
+    return FTransform(Q,Route.Anchor-Q.RotateVector(FVector(6.12,0.,22.85)));
+}
+
 FVector UTinyClimb::HookEye() const
 {
-    return Route.Anchor-FVector(0.,0.,22.);
+    return HookPose().TransformPosition(FVector(0.,0.,-22.));
+}
+
+FVector UTinyClimb::CableDirection() const
+{
+    return FRotator(0.,Route.Yaw,0.).UnrotateVector(HookEye()-Harness())
+        .GetSafeNormal(UE_SMALL_NUMBER,FVector::UpVector);
 }
 
 FVector UTinyClimb::Harness() const
@@ -250,6 +305,13 @@ FVector UTinyClimb::SolveLine(double T) const
 // slides over the other grip, so the release phase has the opposite sign.
 float UTinyClimb::ReleaseWeight(int32 Arm) const
 {
+    if(IsOnLadder())
+    {
+        float Open;
+        LadderContact(Arm,Open);
+        return Open;
+    }
+    if(!IsOnLine())return 0.f;
     const float Stroke=FMath::Sin(GetPhase()*2.f*UE_PI);
     const float Advance=Stroke*(Arm?-1.f:1.f)*(Drive.Axis<0?-1.f:1.f);
     return FMath::SmoothStep(.46f,1.f,Advance);
@@ -266,18 +328,22 @@ FVector UTinyClimb::Handhold(int32 Arm) const
     if(IsOnLine())
     {
         const FVector Cable=Facing.UnrotateVector(HookEye()-Harness());
-        const double Height=44.+Side*21.*FMath::Cos(Cycle);
+        const double Reach=29.+Side*15.*FMath::Cos(Cycle);
         const double Swap=ReleaseWeight(Arm);
-        const FVector Grip=FVector(30.,Side*(.3+7.2*Swap),7.)+Cable*FMath::Clamp(Height/FMath::Max(1.,Cable.Z),0.,.93);
-        const FVector Brace(48.,Side*19.,FMath::Clamp(Cable.Z+28.,-11.,58.));
-        const FVector Loaded=FMath::Lerp(Brace,Grip,FMath::SmoothStep(28.,78.,Cable.Z));
+        const FVector Loaded=FVector(30.,Side*(.3+7.2*Swap),7.)+
+            Cable.GetSafeNormal()*FMath::Min(Reach,Cable.Size()*.90);
         if(Route.Mode!=4)return Loaded;
-        const double T=(Clock()-Route.Start)*.62;
+        const double T=Clock()-Route.Start;
         if(T>.16)return Loaded;
         const FVector Release=Arm?FVector(28.,22.,81.):FVector(24.,-13.,17.);
         return FMath::Lerp(Release,Loaded,FMath::SmoothStep(.06,.16,T));
     }
-    if(IsHanging())return Facing.UnrotateVector(Route.Anchor-At)+FVector(3.,Side*19.,2.);
+    if(AtLip())return Facing.UnrotateVector(Route.Anchor-At)+FVector(6.,Side*22.,3.);
+    if(IsOnLadder())
+    {
+        float Open;
+        return LadderContact(Arm,Open);
+    }
     return FVector(54.+4.*Side*FMath::Cos(Cycle),Side*20.,52.+Side*23.*FMath::Cos(Cycle));
 }
 
@@ -302,11 +368,11 @@ void UTinyClimb::UpdateRope(float T)
     if(!Reel)Reel=Part(TEXT("/Game/Gear/SM_Rope.SM_Rope"));
     const FVector In=FRotator(0,Route.Yaw,0).Vector();
     const FVector Start=Harness();
-    const float Travel=Route.Mode==4?FMath::SmoothStep(0.f,.22f,float(Clock()-Route.Start)):1.f;
-    const FVector Launch=Start+FRotator(0,Route.Yaw,0).RotateVector(FVector(-2.,22.,78.));
-    const FVector Hook=FMath::Lerp(Launch,Route.Anchor,double(Travel))+
-        FVector(0,0,104.*FMath::Sin(Travel*UE_PI));
-    const FRotator Angle(0,Route.Yaw,360.*Travel);
+    const float Travel=Route.Mode==4?FMath::SmoothStep(0.f,ThrowTime,float(Clock()-Route.Start)):1.f;
+    const FTransform Seated=HookPose();
+    const FVector Launch=Start+FRotator(0,Route.Yaw,0).RotateVector(FVector(-2.,22.,60.));
+    const FVector Hook=FMath::Lerp(Launch,Seated.GetLocation(),double(Travel));
+    const FQuat Angle=Seated.GetRotation();
     AnchorMesh->SetWorldLocationAndRotation(Hook,Angle);
     AnchorMesh->SetVisibility(true);
     const FVector Eye=Hook+Angle.RotateVector(FVector(0,0,-22));
@@ -314,8 +380,7 @@ void UTinyClimb::UpdateRope(float T)
     const auto Spindle=FRotator(0,Route.Yaw,90).Quaternion()*FQuat(FVector::UpVector,Span.Size()/12.);
     Reel->SetWorldLocationAndRotation(Start-In*12.,Spindle);
     Reel->SetVisibility(true);
-    const double Slack=FMath::Sin(double(Travel)*UE_DOUBLE_PI)+
-        (Drive.Axis?.02:.045)*FMath::Sin(double(T)*UE_DOUBLE_PI);
+    const double Slack=(Drive.Axis?.006:.012)*FMath::Sin(double(T)*UE_DOUBLE_PI);
     const FVector Sag=FVector(0,0,-64.)*Slack-In*(29.*Slack);
     const FVector A=Start+Span*.28+Sag;
     const FVector B=Start+Span*.68+Sag*.85;

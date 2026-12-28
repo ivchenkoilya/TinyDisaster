@@ -128,6 +128,7 @@ void ADisasterManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME(ADisasterManager,Destination);
     DOREPLIFETIME(ADisasterManager,Heading);
     DOREPLIFETIME(ADisasterManager,Passengers);
+    DOREPLIFETIME(ADisasterManager,Contacts);
 }
 
 double ADisasterManager::Clock() const
@@ -360,8 +361,10 @@ bool ADisasterManager::IsTrapped(const ATinyCharacter* Hero) const
 }
 float ADisasterManager::EscapeProgress(const ATinyCharacter* Hero) const
 {
-    if(IsTrapped(Hero))return FMath::Clamp(float((Hero->GetActorLocation().X-BinOrigin().X+536.)/1406.),0.f,1.f);
-    return 0;
+    if(!IsTrapped(Hero))return 0.f;
+    if(Contacts!=3)return Contacts?.35f:0.f;
+    const float Distance=float(FVector::Dist2D(Hero->GetActorLocation(),VentPoint()));
+    return .70f+.30f*(1.f-FMath::Clamp(Distance/1750.f,0.f,1.f));
 }
 int32 ADisasterManager::RescueIndex(const ATinyCharacter* Hero) const
 {
@@ -415,8 +418,15 @@ void ADisasterManager::Release(int32 Index)
 {
     auto* Hero=Passengers[Index].Hero.Get();
     Passengers.RemoveAt(Index);
+    if(Passengers.IsEmpty())
+    {
+        Contacts=0;
+        Dwell[0]=Dwell[1]=0.f;
+        OnRep_Contacts();
+    }
     ForceNetUpdate();
     if(!IsValid(Hero))return;
+    if(Hero->Climb->IsClimbing())Hero->Climb->Cancel();
     Hero->SetActorEnableCollision(true);
     Hero->SetActorHiddenInGame(false);
     // Prefer a clear spot beside the vacuum, outside its next sweep.
@@ -523,19 +533,7 @@ void ADisasterManager::Suction(float Dt)
         ForceNetUpdate();
         UE_LOG(LogTemp,Display,TEXT("TD disaster catch slot=%d"),int(Hero->Seat));
     }
-    for(int32 I=Passengers.Num()-1;I>=0;--I)
-    {
-        auto& V=Passengers[I];
-        if(!IsValid(V.Hero)){Passengers.RemoveAt(I);ForceNetUpdate();continue;}
-        if(!V.Hero->GetController()){Release(I);continue;}
-        const FVector Local=V.Hero->GetActorLocation()-BinOrigin();
-        if((Local.X>870&&FMath::Abs(Local.Y)<179&&Local.Z<288)||Local.Z<0||Local.SizeSquared()>1900.*1900.)
-        {Release(I);continue;}
-        auto* MotorMove=V.Hero->GetCharacterMovement();
-        const double Gust=FMath::Max(0., FMath::Sin(Clock()*2.3));
-        if(FMath::Abs(Local.Y)<245&&Local.X<520)
-            MotorMove->AddForce(FVector(-1,.26*FMath::Sin(Clock()*4.),0)*(240.+620.*Gust)*MotorMove->Mass);
-    }
+    if(!Passengers.IsEmpty())SimulateChamber(Dt);
 }
 
 void ADisasterManager::Effects(float Dt)
@@ -590,7 +588,7 @@ void ADisasterManager::Tick(float Dt)
         else if(Phase==EDisasterPhase::Warning&&Remaining()<=0.f)
         {
             Plan();
-            Enter(EDisasterPhase::Cleaning,bQuick?14.f:FMath::FRandRange(59.f,99.f));
+            Enter(EDisasterPhase::Cleaning,bQuick?27.f:FMath::FRandRange(59.f,99.f));
         }
         else if(Phase==EDisasterPhase::Cleaning&&Remaining()<=0.f)ReturnToDock();
         // Bound the distance travelled between capsule/catch tests when

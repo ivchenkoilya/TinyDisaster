@@ -16,11 +16,11 @@ const FToolSpec& UFieldPack::Spec(uint8 Id)
 {
     static const FToolSpec Table[]={
         {TEXT(""),TEXT(""),0,TEXT("Свободно"),TEXT("Free slot"),TEXT("Перетащите сюда предмет"),TEXT("Move an item here")},
-        {TEXT("Hook"),TEXT("Grapnel"),245,TEXT("Крюк-кошка"),TEXT("Grappling hook"),TEXT("Наведите прицел на поверхность в пределах 2 м. W — к крюку, S — назад, пробел — отпустить. Затраты 24 ед."),TEXT("Aim at a surface within 2 m. W reels in, S pays out, Space releases. Costs 24 stamina.")},
+        {TEXT("Hook"),TEXT("Grapnel"),245,TEXT("Крюк-кошка"),TEXT("Grappling hook"),TEXT("Наведите прицел на поверхность в пределах 2 м. {0} — к крюку, {1} — назад, {2} — отпустить. Затраты 24 ед."),TEXT("Aim at a surface within 2 m. {0} reels in, {1} pays out, {2} releases. Costs 24 stamina.")},
         {TEXT("Lamp"),TEXT("SwitchOn"),320,TEXT("Фонарик"),TEXT("Flashlight"),TEXT("Подсвечивает путь под мебелью. Луч следует за взглядом."),TEXT("Light the way under furniture. The beam follows your aim.")},
         {TEXT("Chute"),TEXT("Canopy"),115,TEXT("Парашют"),TEXT("Parachute"),TEXT("Раскройте бумажный купол во время падения. Нажмите ещё раз, чтобы сложить."),TEXT("Deploy the paper canopy while falling. Press again to fold it.")},
         {TEXT("Kit"),TEXT("Bandage"),190,TEXT("Аптечка"),TEXT("First aid kit"),TEXT("Восстанавливает до 65 ед. здоровья. Можно использовать один раз."),TEXT("Restore up to 65 health. Single use.")},
-        {TEXT("Rope"),TEXT("Coil"),260,TEXT("Верёвка"),TEXT("Rope"),TEXT("Встаньте у края. Удерживайте S для спуска и W для подъёма. Затраты 12 ед."),TEXT("Face outwards at a ledge. Hold S to descend or W to climb. Costs 12 stamina.")},
+        {TEXT("Rope"),TEXT("Coil"),260,TEXT("Верёвка"),TEXT("Rope"),TEXT("Встаньте у края. Удерживайте {1} для спуска и {0} для подъёма. Затраты 12 ед."),TEXT("Face outwards at a ledge. Hold {1} to descend or {0} to climb. Costs 12 stamina.")},
         {TEXT("Pack"),TEXT("Satchel"),0,TEXT("Рюкзак"),TEXT("Backpack"),TEXT("Шесть ячеек"),TEXT("Six slots")},
         {TEXT("Nut"),TEXT("Pickup"),280,TEXT("Гайка"),TEXT("Hex nut"),TEXT("Доставьте в контейнер под диваном или передайте товарищу."),TEXT("Deliver to the bin under the sofa or give to a teammate.")}
     };

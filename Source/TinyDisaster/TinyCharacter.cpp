@@ -139,7 +139,8 @@ void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
     Axis(EKeys::D,&ATinyCharacter::Strafe);
     Axis(EKeys::A,&ATinyCharacter::Strafe,true);
     Axis(EKeys::MouseX,&ATinyCharacter::Turn);
-    Axis(EKeys::MouseY,&ATinyCharacter::Look,true);
+    // SceneViewport already converts upward cursor motion to positive MouseY.
+    Axis(EKeys::MouseY,&ATinyCharacter::Look);
     using FKeyFn=void (ATinyCharacter::*)();
     auto Key=[&](FKey K,FKeyFn Down,FKeyFn Up=nullptr){
         auto* Action=NewObject<UInputAction>(this);
@@ -496,9 +497,16 @@ void ATinyCharacter::LandFoot(bool bLeft,float Weight)
     const auto* Base=Move->CurrentFloor.HitResult.GetComponent();
     const bool Loose=Base&&Base->IsSimulatingPhysics();
     const bool Soft=Rug||(P.Y<-5000&&P.X>-4300&&P.X<3600&&P.Z>1300);
-    if(!Loose&&!Soft)return;
-    const TCHAR* Clip=Loose?TEXT("Impact"):(bLeft?TEXT("StepRug1"):TEXT("StepRug2"));
     const float Intensity=FMath::FRandRange(.72f,.99f)*Weight;
+    if(!Loose&&!Soft)
+    {
+        // sgrowe's floor contacts have a distinct heel strike. Start just
+        // before that transient and shorten the decay for a tiny boot.
+        TinyAudio::At(this,bLeft?TEXT("HouseStep1"):TEXT("HouseStep2"),
+            Intensity*(bIsCrouched?.045f:.14f),bLeft?1.81f:1.87f,.034f);
+        return;
+    }
+    const TCHAR* Clip=Loose?TEXT("Impact"):(bLeft?TEXT("StepRug1"):TEXT("StepRug2"));
     TinyAudio::At(this,Clip,Intensity*(bIsCrouched?.10f:(Loose?.21f:.25f)));
     if(!bIsCrouched&&Weight>.9f&&FMath::FRand()<.17f)
         TinyAudio::At(this,TEXT("HouseCloth"),.065f*Intensity);
@@ -569,7 +577,6 @@ void ATinyCharacter::ServerAction_Implementation()
 {
     auto* State=GetWorld()->GetGameState<ATinyState>();
     if(!State||State->bLobby||State->DeliveredMask==7||IsDown()||IsStunned())return;
-    if(Climb->IsHanging()){Climb->PullUp();return;}
     if(Climb->IsClimbing())return;
     if(Casualty){SetDown();return;}
     if(auto* Danger=ADisasterManager::Find(GetWorld()))
@@ -580,7 +587,6 @@ void ATinyCharacter::ServerAction_Implementation()
     if(!Carry&&HelpTeammate())return;
     if(!Carry&&Pack->Interact())return;
     if(Carry&&Carry->IsHeavy()){Drop(false,false);return;}
-    if(!Carry&&!Target()&&Climb->TryMantle())return;
     if(Carry)Drop(false,false);
     else if(auto* Item=Target())ServerUse(Item);
 }

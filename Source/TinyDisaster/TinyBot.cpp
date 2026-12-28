@@ -90,8 +90,9 @@ void ATinyBot::Think(ATinyCharacter* H,double Now)
     const FVector P=H->GetActorLocation();
     if(Robot&&Robot->IsTrapped(H))
     {
-        const FVector Base=Robot->BinOrigin();
-        Approach(H,Base+FVector(P.X<Base.X-360.?-290.:970.,0.,95.),42.,true);
+        H->Sprint(false);
+        Direction=Robot->ChamberDirection(H);
+        if(!Direction.IsNearlyZero())SetControlRotation(Direction.Rotation());
         return;
     }
     if(H->Carry&&IsValid(H->Carry->Holder)&&H->Carry->Assistant==H)

@@ -52,3 +52,56 @@ for i in range(1,4):
     assert len(art.data.polygons)==2 and art.data.uv_layers.active
     assert all(abs(t.uv.length)<=1.415 for t in art.data.uv_layers.active.data)
     print('TD_PRINT_PASS',i)
+
+# New physical casework is open from both ends. The two wall-mounted
+# signs form a single draw call with independent UV islands.
+def ray(o,p,d):return trace(o,Vector(p)/3600,d)
+for name in ['Parcel','Folio']:
+    ob,=load(here/('SM_'+name+'.fbx'))
+    for x in [-298,0,298]:
+        for z in [8,95,180,248]:
+            assert ray(ob,(x,-340,z),(0,1,0)) is None
+        for y in [-242,-120,0,120,242]:
+            p=ray(ob,(x,y,2),(0,0,1))
+            assert p and 284<p.z*3600<292,(name,x,y,p)
+    for side in [-1,1]:
+        p=ray(ob,(0,0,114),(side,0,0))
+        assert p and 318<abs(p.x*3600)<331,(name,p)
+    print('TD_HIDE_PASS',name,'12 through, 15 roof and 2 side rays')
+sign,=load(here/'SM_Signs.fbx')
+assert len(sign.data.polygons)==4
+for loop in sign.data.loops:
+    point=(sign.matrix_world@sign.data.vertices[loop.vertex_index].co)*3600.
+    uv=sign.data.uv_layers.active.data[loop.index].uv
+    x=224-(point.y-418) if point.x>710 else 224+(point.x-585)
+    y=84+point.z if point.x>710 else 84+point.z-107
+    assert abs(uv.x*448-x)<.01 and abs(uv.y*448-y)<.01
+den,=load(here/'SM_Den.fbx')
+for y in [280,418,556]:
+    for dz in [-36,0,36]:
+        for dy in [-36,0,36]:
+            eye=(682,y+dy,249+dz)
+            a=ray(sign,eye,(1,0,0))
+            b=ray(den,eye,(1,0,0))
+            assert a and b and b.x>a.x+.3/3600 and abs(a.x*3600-719)<.1,(eye,a,b)
+print('TD_ENAMEL_PASS both UV islands intact, 27 unobstructed display samples')
+for name,length in [('Hour',342),('Minute',506)]:
+    ob,=load(here/('SM_'+name+'.fbx'))
+    vertices=[ob.matrix_world@v.co*3600 for v in ob.data.vertices]
+    assert abs(max(p.z for p in vertices)-length)<1
+    assert abs(max(p.x for p in vertices)+min(p.x for p in vertices))<.1
+    assert max(p.y for p in vertices)<-18.
+print('TD_DIAL_PASS twelve reference and hand depth')
+for i in (0,1):
+    reel=bpy.data.images.load(str(here/('Alpine%d.png'%i)))
+    assert tuple(reel.size)==(4096,4096)
+    import numpy as np
+    rgba=np.empty((4096,4096,4),np.float32)
+    reel.pixels.foreach_get(rgba.reshape(-1))
+    # Blender pixels bottom-to-top. The unused 64 rows are below reel 14.
+    tiles=rgba[64:,:,:3].reshape(14,288,8,512,3).transpose(0,2,1,3,4)
+    assert np.all(np.std(tiles[:, :, ::12, ::12,:],axis=(2,3,4))>.02)
+    assert np.all(np.sum(abs(tiles[:,:-1,::12,::12]-tiles[:,1:,::12,::12]),axis=(2,3,4))>.05)
+    del rgba,tiles
+    bpy.data.images.remove(reel)
+    print('TD_BROADCAST_PASS reel',i,'112 frames')

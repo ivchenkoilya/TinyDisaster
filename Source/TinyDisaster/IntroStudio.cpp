@@ -117,7 +117,9 @@ void AIntroStudio::Present(float Elapsed)
         if(Seconds<At&&Elapsed>=At&&Elapsed-At<.4f)
             if(auto* Waveform=TinyAudio::Find(Clip))UGameplayStatics::PlaySound2D(this,Waveform,Volume,Pitch);
     };
-    Cue(8.99f,TEXT("SwitchOn"),.51f,.89f);
+    Cue(5.93f,TEXT("HouseCloth"),.34f,1.02f);
+    Cue(8.99f,TEXT("SwitchOn"),.55f,.89f);
+    Cue(11.45f,TEXT("VacuumAlert"),.18f,1.35f);
     Cue(10.17f,TEXT("HouseRumble"),.43f,1.28f);
     Cue(14.86f,TEXT("HouseRumble"),.54f,.74f);
     Seconds=Elapsed;
@@ -217,8 +219,9 @@ void AIntroStudio::View(FVector& Eye,FVector& Focus,float& Lens) const
     if(T<6)
     {
         const double U=Ramp(T,0,6);
-        Eye=FMath::Lerp(FVector(-250,245,76),FVector(-127,174,156),U);
-        Focus=FMath::Lerp(FVector(43,-9,113),FVector(34,-11,131),U);
+        Eye=FMath::Lerp(FVector(90,306,216),FVector(39,263,180),U);
+        Lens=64;
+        Focus=FMath::Lerp(FVector(122,-22,89),FVector(86,-14,114),U);
     }
     else if(T<10)
     {

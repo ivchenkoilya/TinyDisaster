@@ -51,6 +51,8 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> BookBodies;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Keys;
     UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> KeyBodies;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ClockHands;
+    int32 LastMinute=INDEX_NONE;
     TWeakObjectPtr<UStaticMeshComponent> Wall;
     TWeakObjectPtr<UHouseLife> Room;
     FString LastDocument,LastCode;

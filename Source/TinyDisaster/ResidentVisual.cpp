@@ -153,7 +153,8 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         Previous=Current;
         PreviousPelvis=Pelvis;
         Transition=LastPose==INDEX_NONE?1.f:0.f;
-        Duration=Seated(Pose)?.64f:Seated(LastPose)?.42f:.20f;
+        Duration=Seated(Pose)?.64f:Seated(LastPose)?.42f:LastPose==16||LastPose==15?.59f:.20f;
+        if(Pose==16&&LastPose==15)Transition=1.f;
         LastPose=Pose;
     }
     Phase=FMath::Clamp(Phase,0.f,1.f);
@@ -184,6 +185,8 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     default:break;
     }
     const float Alpha=Frame-Tick;
+    const bool Catch=Pose==15||Pose==16;
+    const float Bend=Pose==15?FMath::SmoothStep(0.f,.9f,Phase):1.f;
     const float Gait=Phase*2.f*UE_PI;
     const float Breath=FMath::Sin(Time*1.78f);
     const float Survey=Pose==8?33.f*Reach*FMath::Sin(Phase*2.f*UE_PI):0.f;
@@ -202,7 +205,7 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     }
     Attention=FMath::RInterpTo(Attention,Target,Delta,6.f);
     const FVector Anchor=FMath::Lerp(Center(Idle),Center(*Action),double(Amount));
-    const FVector Destination=FMath::Lerp(Anchor,FMath::Lerp(Center(A),Center(B),double(Alpha)),double(Motion));
+    FVector Destination=FMath::Lerp(Anchor,FMath::Lerp(Center(A),Center(B),double(Alpha)),double(Motion));
     for(int32 I=0;I<Count;++I)
     {
         FQuat Q=FQuat::Slerp(Sample(Idle,I),Sample(*Action,I),Amount);
@@ -244,6 +247,38 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         }
         Current[I]=FRotator(Pitch,Yaw,Roll).Quaternion()*Q;
     }
+    if(Catch)
+    {
+        // The normal Pick pose reaches the furniture, not the floor. Sink
+        // the hips between the heels, then rise with the player's capsule.
+        Destination=FMath::Lerp(Center(Idle),FVector(-8.,0.,40.5+24.*Lift),double(Bend));
+        Current[Hip]=FQuat::Slerp(Sample(Idle,Hip),FRotator(-43.+17.*Lift,0,0).Quaternion(),Bend);
+        for(int32 I:{9,10,11,int(LShoulder),int(RShoulder),int(Neck),int(Skull)})
+        {
+            const double Angle=I==Skull?-57.+20.*Lift:-71.+23.*Lift;
+            Current[I]=FQuat::Slerp(Sample(Idle,I),FRotator(Angle,0,0).Quaternion(),Bend);
+        }
+        for(int32 I:{LArm,LElbow,LWrist,RArm,RElbow,RWrist})
+            Current[I]=FQuat::Slerp(Sample(Idle,I),Sample(Pick,I),Bend);
+        for(int32 Side=0;Side<2;++Side)
+        {
+            const int32 Leg=Side?RThigh:LThigh;
+            const auto& L=Legs[Side];
+            const FVector Foot(Side?8.:-4.,Side?16.:-16.,L.AnkleHeight);
+            const FVector Aim=Foot-Destination-Current[Hip].RotateVector(L.Hip);
+            const FVector Axis=Aim.GetSafeNormal();
+            const FVector Pole(1.,Side?.31:-.31,0.);
+            const FVector Out=(Pole-Axis*FVector::DotProduct(Pole,Axis)).GetSafeNormal();
+            const double U=L.Thigh.Size(),V=L.Calf.Size();
+            const double Dist=FMath::Clamp(Aim.Size(),FMath::Abs(U-V)+.1,U+V-.05);
+            const double Along=(U*U-V*V+Dist*Dist)/(2.*Dist);
+            const FVector Knee=Axis*Along+Out*FMath::Sqrt(FMath::Max(0.,U*U-Along*Along));
+            Current[Leg]=FQuat::FindBetweenVectors(L.Thigh,Knee);
+            Current[Leg+1]=FQuat::FindBetweenVectors(L.Calf,Axis*Dist-Knee);
+            Current[Leg+2]=FQuat::Identity;
+            Current[Leg+3]=FQuat::Identity;
+        }
+    }
     Pelvis=Destination;
     if(Blend<1.f)
     {
@@ -256,11 +291,14 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     }
     // Work in the same centred centimetres as the captured poses. Pose rotations
     // are component-space deltas, so no child inherits the wrist correction twice.
-    const bool ObjectGrip=Pose==3||(Pose>=11&&Pose<=13);
+    const bool ObjectGrip=Catch||Pose==3||(Pose>=11&&Pose<=13);
     Skin->ActiveMorphTargets.Reset();
     for(float& Weight:Skin->MorphTargetWeights)Weight=0.f;
     const int32 Shape=Pose==3?RemoteMorph:BookMorph;
-    if(ObjectGrip&&Grip>0.f&&Skin->MorphTargetWeights.IsValidIndex(Shape))
+    // UV seam duplicates in the source HoldVolume / HoldRemote blend
+    // diverge by up to 2.58 cm at the thumb web. The catch aligns the
+    // intact reference hand's thumb and index around the player's shoulders.
+    if(ObjectGrip&&!Catch&&Grip>0.f&&Skin->MorphTargetWeights.IsValidIndex(Shape))
     {
         Skin->MorphTargetWeights[Shape]=FMath::SmoothStep(.66f,1.f,Grip*Blend);
         Skin->ActiveMorphTargets.Add(Skin->GetSkinnedAsset()->GetMorphTargets()[Shape].Get(),Shape);

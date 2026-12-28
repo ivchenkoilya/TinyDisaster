@@ -20,6 +20,9 @@ struct FTinyTraversal
     UPROPERTY() bool bHoldEnd=false;
     UPROPERTY() float Initial=0.f;
     UPROPERTY() FVector Anchor=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantizeNormal SurfaceNormal=FVector::UpVector;
+    UPROPERTY() uint8 Ladder=0;
+    UPROPERTY() bool bLip=false;
 };
 
 USTRUCT()
@@ -49,6 +52,9 @@ public:
     bool TryMantle();
     bool IsClimbing() const { return Route.Mode!=0; }
     bool IsHanging() const {return Route.Mode==7;}
+    bool AtLip() const {return IsHanging()||(IsMantling()&&Route.bLip);}
+    float GripStrength() const;
+    FVector CableDirection() const;
     bool IsOnLadder() const {return Route.Mode==1||Route.Mode==2;}
     float Progress() const;
     FVector AnchorPoint() const {return Route.Anchor;}
@@ -66,7 +72,7 @@ public:
     void Cancel();
 private:
     UPROPERTY(Replicated) FTinyDrive Drive;
-    UFUNCTION(Server,Reliable) void ServerFire(uint8 Cell,FVector_NetQuantize Camera,FVector_NetQuantizeNormal Sight);
+    UFUNCTION(Server,Reliable) void ServerFire(uint8 Cell,FVector_NetQuantize100 Camera,FVector_NetQuantizeNormal Sight);
     bool bUseShot=false;
     FVector ShotEye=FVector::ZeroVector,ShotAim=FVector::ForwardVector;
     bool AimAtSurface(FTinyTraversal& Out) const;
@@ -80,7 +86,11 @@ private:
     float NextCatchTime=0.f;
     FVector SolveLine(double T) const;
     FVector Harness() const;
+    FTransform HookPose() const;
     FVector HookEye() const;
+    FVector LadderContact(int32 Arm,float& Open) const;
+    double NextSightCheck=0.;
+    static constexpr float ThrowTime=.10f;
     FVector PathTarget(float T);
     bool TryAirLadder();
     bool TryEdge();

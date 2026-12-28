@@ -74,6 +74,63 @@ for j in (-1,1):
         sweep(['Wire','Tape','Honey'][k],[(123,y,16),(174,y,13),(201,y,5),
             (224,y+8*j,4),(236,y+22*j,4),(236,y+85*j,4),(260,y+126*j+k*8,4),
             (307,y+129*j+k*8,4),(325,y+126*j+k*8,19),(325,y+126*j+k*8,110)],2.5+k*.3,10)
+# Receiving station, 2.48 m from the launch circle through the central coil.
+# Flush rails with brass links and matched platform engineering numbers
+# let the viewer follow the intended path before the transfer goes wrong.
+station=Vector((244,44,0))
+disc('Wire',station+Vector((0,0,.1)),45,1.2,identity,92)
+disc('Tape',station+Vector((0,0,.63)),42,1.1,identity,92)
+for r,m in [(41,'Honey'),(38,'Azure'),(31,'Wire')]:
+    ring(m,station+Vector((0,0,1.12)),r,.65,identity,92)
+for offset,number in [(Vector((0,0,0)),'01'),(station,'02')]:
+    for i in range(12):
+        turn=R(i*tau/12)
+        pad('Wire',offset+turn@Vector((49,0,.2)),(7.7,11,1.13),.6,turn,1)
+        pad('Azure' if number=='01' else 'Beacon',offset+turn@Vector((49,0,1)),(2,6,.61),.3,turn,1)
+    for angle in [-1.,1.]:
+        p=offset+Vector((0,angle*71,.06))
+        pad('Tape',p,(36,21,.65),.2)
+        label(number,p+Vector((0,0,.57)),18,'Ivory',R(pi if angle>0 else 0))
+bearing=R(.17841)
+for s in [-1,1]:
+    pad('Tape',bearing@Vector((124,s*16,.13)),(141,6,.71),.21,bearing)
+    for step in range(18):
+        pad('Honey',bearing@Vector((57+8*step,s*16,.58)),(5,3.6,.71),.21,bearing,1)
+for step in range(6):
+    for s in [-1,1]:
+        pad('Azure',bearing@Vector((70+21*step,s*4,.12)),(11,2,.77),.14,bearing@R(-s*.8),1)
+# Safeguards at the destination. A second set of optical gates is lined
+# up with the first. The walkway between the two circles remains clear.
+for side in (-1,1):
+    base=station+Vector((0,side*66,0))
+    pad('Wire',base+Vector((0,0,4)),(26,22,8),3)
+    pad('Teal',base+Vector((0,0,67)),(12,10,125),2.4)
+    pad('Tape',base+Vector((0,0,126)),(16,14,17),2.2)
+    disc('Honey',base+Vector((0,-side*8,126)),5,4,rx)
+    disc('Beacon',base+Vector((0,-side*10,126)),3.8,1.4,rx)
+    for k in range(9):
+        pad('Azure' if k%3==0 else 'Wire',base+Vector((0,-side*5.2,18+11*k)),(8,1,3),.42)
+    sweep('Tape',[base+Vector((7,0,4)),base+Vector((28,0,2)),base+Vector((30,side*57,2)),
+        base+Vector((56,side*74,2)),base+Vector((80,side*74,2)),base+Vector((80,side*74,118))],1.26)
+# Four articulated inspection heads, warning placards, cabling and a raised
+# lighting rail around the coil. Open on the camera-facing side.
+for cx in (-37,283):
+    for cy in (-86,126):
+        pad('Tape',(cx,cy,299),(46,34,43),5)
+        pad('Wire',(cx,cy,279),(29,29,12),2)
+        disc('Teal',(cx,cy,268),16,14,identity,36)
+        disc('Honey',(cx,cy,260),11,6,identity,36)
+        disc('Beacon',(cx,cy,256),9,4,identity,36)
+        sweep('Tape',[(cx,cy+7,266),(cx,cy+19,267),(cx,cy+28,281),(cx,cy+28,318)],1.4)
+for cy in (-141,186):
+    pad('Wire',(123,cy,308),(383,26,25),2)
+    pad('Teal',(123,cy,296),(378,22,5),1)
+    for k in range(11):pad('Beacon',(-44+k*33,cy,293),(30,13,2),.65)
+for side in [-1,1]:
+    label('ПЕРЕНОС', (122,22+163*side,.31),17,'Ivory',R(pi if side>0 else 0))
+    for j in [-1,1]:
+        for k in range(6):
+            pad('Honey',(122+j*(65+8*k),22+163*side,.18),(5,14,.36),.1,R(j*.5),1)
 # Optical ruler and subject calibration stripes.
 pad('Night',(50,100,100),(7,28,202),1.4)
 for j in range(41):
@@ -100,7 +157,7 @@ for k in range(12):
     a=tau*k/12
     pad('Ivory',(41+9.8*cos(a),-26+9.8*sin(a),100.28),(1.42,.51,.21),0,R(a))
 pad('Night',(61,-30,100.2),(14,40,1.1),1)
-label('ПУСК',(42,-44,100.26),4.4,'Ivory',R(1.96))
+label('ПУСК',(42,-44,100.49),5.4,'Ivory',R(1.96))
 label('ФАЗА  01',(64,-30,101),4,'Azure',R(-pi/2))
 for i in range(16):pad('Azure' if i<12 else 'Wire',(58,-14-i*2.1,101.4),(4,1.4,1),.27)
 for j in range(3):
@@ -108,6 +165,7 @@ for j in range(3):
         (77,-28-j*4,14),(83,-28-j*4,4),(91,-28-j*4,2),(110,-33-j*4,2),
         (111,-61-j*4,2),(110,-70-j*4,12)],1.05)
 g.save('Lab')
+if '--lab-only' in sys.argv:parts.args.append('preview')
 lathe('Vermilion',(0,0,0),[(.05,-3.1),(6.6,-3.1),(6.6,1.4),(6.1,2.6),(5.3,3),(.1,3.1)],identity,36)
 ring('Beacon',(0,0,2.96),4.5,.24,n=32)
 g.save('Start')

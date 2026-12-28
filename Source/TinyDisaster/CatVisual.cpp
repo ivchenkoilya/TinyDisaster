@@ -89,9 +89,9 @@ void FCatVisual::Animate(float Delta,float Time,float Speed,int32 Pose,float Pha
     {
         Value=bStarted?FMath::Lerp(Value,Target,1.f-FMath::Exp(-Dt*Rate)):Target;
     };
-    const bool Moving=(Pose==1||Pose==5||Pose==8);
+    const bool Moving=(Pose==1||Pose==5||Pose==8||Pose==10);
     Ease(Stride,Moving?FMath::Clamp(Speed/330.f,0.f,1.f):0.f,10.f);
-    Ease(Gallop,Pose==5?1.f:0.f,8.f);
+    Ease(Gallop,Pose==5||Pose==10?1.f:0.f,8.f);
     Ease(Rest,Pose==2||Pose==3?1.f:0.f,Pose==2||Pose==3?3.1f:7.f);
     Ease(Sleep,Pose==2?1.f:0.f,3.5f);
     Ease(Watch,Pose==4?1.f:0.f,5.f);
@@ -99,12 +99,13 @@ void FCatVisual::Animate(float Delta,float Time,float Speed,int32 Pose,float Pha
     Ease(Hold,Pose==7?1.f:0.f,10.f);
     Ease(Sniff,Pose==8?1.f-.69f*Stride:0.f,5.f);
     Ease(Turn,Pose==9?1.f:0.f,4.5f);
-    // The right paw lifts, sweeps down, then either retracts or rests over a captive.
-    const float Swing=FMath::SmoothStep(.19f,.69f,Phase);
-    const float Strike=Swing*(1.f-FMath::SmoothStep(.76f,1.f,Phase));
-    Ease(Reach,Pose==6?Strike:0.f,32.f);
+    // Rock onto the left paw, cock the right wrist, then reach down.
+    // Contact coincides with the authoritative impact at phase .76.
+    const float Strike=Pose==6?FMath::SmoothStep(.47f,.76f,Phase):Pose==7?1.f:0.f;
+    Ease(Reach,Strike,42.f);
     bStarted=true;
     const float Action=FMath::Min(1.f,Swat+Hold);
+    const float Windup=Swat*(1.f-Reach);
     const float Span=710.f+365.f*Gallop;
     Cycle=FMath::Frac(Cycle+Dt*FMath::Clamp(Speed/Span,0.f,3.9f));
     constexpr float Circle=2.f*PI;
@@ -114,7 +115,7 @@ void FCatVisual::Animate(float Delta,float Time,float Speed,int32 Pose,float Pha
     const float Bob=FMath::Cos(Trot*2.f);
     const float Sweep=FMath::Sin(Time*.93f)+.35f*FMath::Sin(Time*1.73f);
     const float Low=297.f*Rest+73.f*Sleep;
-    const float FrontDrop=Low+106.f*Watch+225.f*Action+261.f*Sniff;
+    const float FrontDrop=Low+106.f*Watch+Action*(129.f+91.f*Reach)+261.f*Sniff;
     const float RearDrop=Low+79.f*Watch+54.f*Action+41.f*Sniff;
     const float Roll=Stride*Side*2.6f;
     auto Set=[&](int32 Joint,const FVector& At,const FQuat& Rotation)
@@ -132,8 +133,8 @@ void FCatVisual::Animate(float Delta,float Time,float Speed,int32 Pose,float Pha
     const FQuat ChestQ=Tilt(-3.f*Watch-8.f*Action-11.f*Sniff,-2.f*Side*Stride,Roll-5.f*Swat);
     const FQuat RearQ=Tilt(3.f*Action,2.7f*Side*Stride,-Roll);
     const double Bounce=Stride*(Bob*(9.f+11.f*Gallop)-21.f);
-    const FVector FrontMotion(14.f*Stride*FMath::Sin(2.f*Trot)+85.f*Reach+54.f*Hold,
-                              16.f*Side*Stride-28.f*Swat,Bounce-FrontDrop+6.*Breath);
+    const FVector FrontMotion(14.f*Stride*FMath::Sin(2.f*Trot)+101.f*Reach-46.f*Windup,
+                              16.f*Side*Stride-48.f*Windup,Bounce-FrontDrop+6.*Breath);
     const FVector RearMotion(-17.f*Stride*Bob, -17.f*Side*Stride,
                              -16.*Stride-Bob*Stride*10.-RearDrop+2.*Breath);
     Set(Chest,Point(Chest)+FrontMotion,ChestQ);
@@ -141,9 +142,10 @@ void FCatVisual::Animate(float Delta,float Time,float Speed,int32 Pose,float Pha
     Set(Spine,Point(Spine)+.5*(FrontMotion+RearMotion),FQuat::Slerp(RearQ,ChestQ,.5));
 
     const float Scan=(8.f*Sweep+6.f*Turn)*(1.f-.68f*Stride)*(1.f-Action)*(1.f-Watch)*(1.f-Sleep);
-    const FQuat NeckQ=Tilt(-10.-28.*Watch-41.*Action-53.*Sniff-43.*Sleep-10.*Gallop+Breath*1.3,
+    const double Upward=Watch*FMath::Clamp((Target.Z-345.)/FMath::Max(860.,Target.Size2D()),0.,.90);
+    const FQuat NeckQ=Tilt(-10.+56.*Upward-28.*Watch-41.*Action-53.*Sniff-43.*Sleep-10.*Gallop+Breath*1.3,
                            Scan*.5+16.*Turn+23.*Sleep,Roll*.45);
-    const FQuat FaceQ=Tilt(-8.-33.*Watch-42.*Action-49.*Sniff-24.*Sleep-11.*Gallop+Breath*2.2+Side*Stride*2.1,
+    const FQuat FaceQ=Tilt(-8.+80.*Upward-33.*Watch-42.*Action-49.*Sniff-24.*Sleep-11.*Gallop+Breath*2.2+Side*Stride*2.1,
                            Scan+46.*Turn+51.*Sleep+Sniff*6.*FMath::Sin(Time*4.8f),Roll*.5+4.*Watch-15.*Sleep);
     Set(Neck,Follow(Chest,Neck,ChestQ),NeckQ);
     Set(Face,Follow(Neck,Face,NeckQ)+FVector(0.,0.,Sniff*12.*FMath::Sin(Time*5.9f)-133.*Sleep),FaceQ);
@@ -196,19 +198,32 @@ void FCatVisual::Animate(float Delta,float Time,float Speed,int32 Pose,float Pha
         Pivot.X+=.29*X;
         if(Front&&Right)
         {
-            const double Lift=FMath::Sin(FMath::Clamp(double(Phase)*1.37,0.,1.)*PI);
-            const FVector Touch(708.+314.*Reach,115.-123.*Reach,110.+197.*Lift);
-            Paw=FMath::Lerp(Paw,Touch,double(Swat));
-            Paw=FMath::Lerp(Paw,FVector(900,0,215),double(Hold));
-            PawQ=FQuat::Slerp(PawQ,Tilt(-12.-27.*Swat),double(Action));
+            const double Cock=Pose==6?FMath::SmoothStep(.04,.39,double(Phase)):1.;
+            const FVector Peak(579.,203.,445.);
+            const FVector Above=FMath::Lerp(Point(L.Foot),Peak,Cock);
+            const FVector Touch=Target+FVector(0.,0.,90.);
+            FVector Swing=FMath::Lerp(Above,Touch,double(Reach));
+            Swing.Z+=FMath::Sin(Reach*PI)*114.;
+            Swing.Y+=FMath::Sin(Reach*PI)*67.;
+            Paw=FMath::Lerp(Paw,Swing,double(Action));
+            PawQ=FQuat::Slerp(PawQ,Tilt(-4.-19.*Cock*(1.-Reach),-13.*Windup,9.*Windup),double(Action));
         }
-        const FVector Wrist=Paw+PawQ.RotateVector(Point(L.Wrist)-Point(L.Foot));
-        const FVector Goal=Front?Wrist:Wrist+Tilt(58.*Rest+10.*Stride*Arc).RotateVector(Point(End)-Point(L.Wrist));
+        FVector Wrist=Paw+PawQ.RotateVector(Point(L.Wrist)-Point(L.Foot));
+        FVector Goal=Front?Wrist:Wrist+Tilt(58.*Rest+10.*Stride*Arc).RotateVector(Point(End)-Point(L.Wrist));
         const double A=FVector::Distance(Point(L.Lower),Point(L.Upper));
         const double B=FVector::Distance(Point(End),Point(L.Lower));
         const FVector Axis=(Goal-Pivot).GetSafeNormal();
         const double Length=FMath::Clamp(FVector::Distance(Pivot,Goal),FMath::Abs(A-B)+1.,A+B-1.);
-        Pivot=Goal-Axis*Length;
+        // Protract the scapula a little for a long reach, but never detach
+        // the shoulder from the ribcage to force a missed swing to connect.
+        const FVector Correction=Goal-Axis*Length-Pivot;
+        if(Front&&Right&&Action>.05f)
+        {
+            Pivot+=Correction.GetClampedToMaxSize(78.);
+            const FVector Residual=Goal-(Pivot+Axis*Length);
+            Paw-=Residual;Wrist-=Residual;Goal-=Residual;
+        }
+        else Pivot+=Correction;
         const FVector Pole(Front?-1.:1.,Sign*(.04+.18*Rest),Front&&Right?.02-.98*Action:.02);
         const FVector Out=(Pole-Axis*FVector::DotProduct(Pole,Axis)).GetSafeNormal();
         const double Along=(Length*Length+A*A-B*B)/(2.*Length);

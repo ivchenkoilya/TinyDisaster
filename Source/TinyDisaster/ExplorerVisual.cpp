@@ -219,6 +219,9 @@ void UExplorerVisual::EvaluatePose(float Dt)
         ClimbMantle=Climber->IsMantling();
     }
     const float Cling=FMath::SmoothStep(0.f,1.f,ClimbWeight);
+    const float Placement=Ascending?Climber->GripStrength():1.f;
+    const bool Ladder=Ascending&&Climber->IsOnLadder();
+    const bool Lip=Ascending&&Climber->AtLip();
     const float Cycle=ClimbPhase*2.f*UE_PI;
     const float Push=ClimbMantle?FMath::Sin(ClimbPhase*UE_PI):0.f;
     const FVector Velocity = Hero->GetVelocity();
@@ -285,6 +288,15 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Center.Z += .4 * (1.f - Motion) * FMath::Sin(Rest) - StandHeight;
     Center.Z-=Cling*(8.f+Push*15.f+2.7f*FMath::Cos(Cycle*2.f));
     Center.X+=Cling*(Climber->IsOnLine()?3.:12.);
+    if(Ladder)
+    {
+        // Shift the load onto the planted arm instead of rocking both
+        // hands along a sinusoid. On pause the torso remains supported.
+        const float Transfer=Climber->ReleaseWeight(0)-Climber->ReleaseWeight(1);
+        Center.Y+=Cling*Placement*Transfer*3.8;
+        Center.X+=Cling*Placement*(3.+FMath::Abs(Transfer)*2.);
+    }
+    if(Lip)Center.X+=Cling*(Push*7.-4.);
     Center.X+=PinWeight*4.*FMath::Sin(Rest*2.8f);
     Center.Y+=PinWeight*5.*FMath::Sin(Rest*4.f);
     Center.Z+=PinWeight*2.*FMath::Cos(Rest*5.f)-PainWeight*Motion*1.8*FMath::Sin(Phase*UE_PI);
@@ -346,11 +358,12 @@ void UExplorerVisual::EvaluatePose(float Dt)
             static const FName LShin(TEXT("LeftLeg")), RShin(TEXT("RightLeg"));
             static const FName LBoot(TEXT("LeftFoot")), RBoot(TEXT("RightFoot"));
             const float Side=(Name==LHip || Name==LShin || Name==LBoot)?-1.f:1.f;
-            const float Flex=.5f+.5f*Side*FMath::Sin(Cycle);
+            const float Lift=Ladder?Climber->ReleaseWeight(Side>0?0:1):0.f;
+            const float Flex=Ladder?.20f+.78f*Lift:.5f+.5f*Side*FMath::Sin(Cycle);
             float Target=0.f;
             bool Modify=true;
-            if(Name==LHip||Name==RHip)Target=19.f+46.f*Flex+Push*14.f;
-            else if(Name==LShin||Name==RShin)Target=-9.f-19.f*Flex;
+            if(Name==LHip||Name==RHip)Target=19.f+46.f*Flex+Push*(Side>0?28.f:9.f);
+            else if(Name==LShin||Name==RShin)Target=-9.f-19.f*Flex-Push*(Side>0?15.f:5.f);
             else if(Name==LBoot||Name==RBoot)Target=-8.f+7.f*Flex;
             else if(TorsoMask[I])Target=-6.f-16.f*Push;
             else if(Name==HeadName)Target=16.f*(1.f-Push);
@@ -401,7 +414,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         }
         // Each arm reaches a rung half a stride before its opposite boot.
         // Keep the right arm under cargo while the other hand climbs.
-        const float Hand=Cling*(Arm==1?1.f-GripWeight:1.f);
+        const float Hand=Cling*(Arm==1?1.f-GripWeight:1.f)*(Ladder?Placement:1.f);
         const float Influence=FMath::Max3(Grip,Hand,Special);
         if(Influence<.0001f)continue;
         // The runtime rig ends at the wrist. Offset the wrist by the measured
@@ -412,8 +425,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         FVector Palm=FVector(1.,-Side*.26,.18-.45*Bend).GetSafeNormal();
         FVector Rung(45.+Push*7.,Side*21.,154.-Push*46.);
         const bool OnLine=Ascending&&Climber->IsOnLine();
-        const bool OnLadder=Ascending&&Climber->IsOnLadder();
-        const float Wrap=RightLight?Raise:FMath::Max(OnLine||OnLadder?Hand:0.f,GlideWeight);
+        const float Wrap=RightLight?Raise:FMath::Max(OnLine||Ladder||Lip?Hand:0.f,GlideWeight);
         FQuat Wrapped=FQuat::Identity;
         FVector ClosedOffset=FVector::ZeroVector;
         const int32 Shape=GripShapes[Arm];
@@ -435,28 +447,33 @@ void UExplorerVisual::EvaluatePose(float Dt)
             }
             else if(OnLine)
             {
-                Axis=Hero->GetActorRotation().UnrotateVector(Climber->AnchorPoint()-Hero->GetActorLocation());
-                Axis.Z=FMath::Max(Axis.Z,75.);
-                Axis.X-=30.;
-                Radial=FVector(.88,-Side*.5,0.);
-                Curl-=.45f*Climber->ReleaseWeight(Arm);
+                Axis=Climber->CableDirection();
+                Radial=FVector(.95,-Side*.52,.18);
+                Curl-=.56f*Climber->ReleaseWeight(Arm);
             }
-            else if(OnLadder)
+            else if(Ladder||Lip)
             {
                 Axis=FVector(0.,-Side,0.);
-                Radial=FVector(.85,0,.53);
-                Curl=.78f;
+                Radial=Lip?FVector(.96,0.,.25-.38*Push):FVector(.80,0,.59);
+                Curl=Lip?.13f+.34f*Placement:.62f-.42f*Climber->ReleaseWeight(Arm);
             }
             Wrapped=FRotationMatrix::MakeFromXZ(Axis,-Radial).ToQuat();
             ClosedOffset=Wrapped.RotateVector(Arm?FVector(3.55,.3,-9.65):FVector(4.3,-1.44,-10.83));
             Body->MorphTargetWeights[Shape]=Wrap*Curl;
             Body->ActiveMorphTargets.Add(Shapes[Shape].Get(),Shape);
         }
-        if(Ascending&&!ClimbMantle)
+        if(Ascending&&(!ClimbMantle||Lip))
         {
-            Rung=Climber->Handhold(Arm)+FootOffset;
             Palm=(OnLine?FVector(.57,-Side*.78,.33):FVector(.81,-Side*.33,.54)).GetSafeNormal();
-            Rung-=Grasp?ClosedOffset:Palm*Fingers.Size();
+            const FVector Fixed=Climber->Handhold(Arm)+FootOffset-(Grasp?ClosedOffset:Palm*Fingers.Size());
+            // The hands stay on the lip until the shoulders pass them.
+            // Push through the wrists, then swing out to counterbalance.
+            if(Lip&&ClimbMantle)
+            {
+                const FVector Recover(19.+17.*Push,Side*(24.+9.*Push),79.+27.*Push);
+                Rung=FMath::Lerp(Recover,Fixed,double(Placement));
+            }
+            else Rung=Fixed;
         }
         FVector Contact=FMath::Lerp(GripTarget,Rung,double(FMath::Clamp(Hand/Influence,0.f,1.f)));
         if(Special>.0001f)
@@ -486,7 +503,8 @@ void UExplorerVisual::EvaluatePose(float Dt)
         if (Direction.IsNearlyZero() || FMath::Min(A,B) < 1.) continue;
         const double Distance = FMath::Clamp(Reach.Size(), FMath::Abs(A-B) + 5., A+B-.35);
         const double Along = (A*A - B*B + Distance*Distance) / (2.*Distance);
-        const FVector Pole = FVector::VectorPlaneProject(FVector(-.72, Side*.65, -1.), Direction).GetSafeNormal();
+        const FVector ElbowAxis=Lip?FVector(-.95,Side*.47,-.65):FVector(-.72,Side*.65,-1.);
+        const FVector Pole=FVector::VectorPlaneProject(ElbowAxis,Direction).GetSafeNormal();
         const FVector Elbow = Along * Direction + Pole * FMath::Sqrt(FMath::Max(0., A*A-Along*Along));
         const FVector Fore = Distance * Direction - Elbow;
         const FQuat UpperQ = FQuat::FindBetweenVectors(Upper, Elbow);
@@ -520,13 +538,12 @@ void UExplorerVisual::EvaluatePose(float Dt)
         }
     }
     SolveFall(Dt,*Hero,Center);
-    // Normal eye view keeps the avatar hidden. For the torch show the
-    // same solved arms locally, suppressing only the camera's own head.
-    const bool EyeLight=bFirstPerson&&Hero->bFirstPerson&&bHoldingLamp;
-    Body->SetOwnerNoSee(bFirstPerson&&!EyeLight);
+    // Keep actual wrist and sleeve contacts visible from both cameras.
+    const bool EyeHands=bFirstPerson&&Hero->bFirstPerson&&(bHoldingLamp||Ascending);
+    Body->SetOwnerNoSee(bFirstPerson&&!EyeHands);
     const int32 NeckBone=Ref.FindBoneIndex(TEXT("neck"));
     if(NeckBone!=INDEX_NONE)Body->BoneSpaceTransforms[NeckBone].SetScale3D(
-        EyeLight?FVector::ZeroVector:Ref.GetRefBonePose()[NeckBone].GetScale3D());
+        EyeHands?FVector::ZeroVector:Ref.GetRefBonePose()[NeckBone].GetScale3D());
     Body->MarkRefreshTransformDirty();
 }
 

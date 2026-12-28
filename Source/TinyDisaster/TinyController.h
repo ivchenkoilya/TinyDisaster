@@ -16,6 +16,13 @@ public:
     virtual void BeginPlay() override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void SetupInputComponent() override;
+    using APlayerController::InputKey;
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+    FKey Binding(FKey Logical) const;
+    FString KeyText(FKey Logical) const;
+    bool Reassign(FKey Logical,FKey Physical,bool Save=true);
+    void ResetControls(bool Save=true);
+    void LoadControls();
     UPROPERTY() TObjectPtr<UTinyMenu> Menu;
     UPROPERTY() TObjectPtr<UExpeditionProfile> Profile;
     UFUNCTION(Client,Reliable) void ClientReward(int32 Seconds);
@@ -37,6 +44,10 @@ public:
     UPROPERTY() TObjectPtr<class ACameraActor> FilmCamera;
     UPROPERTY() TObjectPtr<class UAudioComponent> Theme;
     UPROPERTY() TObjectPtr<class UAudioComponent> Pulse;
+    UPROPERTY(Transient) TObjectPtr<class UAudioComponent> TransferAudio;
+    UPROPERTY(Transient) TObjectPtr<class UAudioComponent> ChamberAudio;
+    bool bInChamber=false;
+    float PreviousIntro=-1;
     int MusicState=-1;
     bool bFilm=false;
     double NextBeat=0,NextInput=0,MusicUntil=0;
@@ -102,6 +113,8 @@ public:
     void Escape();
 private:
     UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> SoundBank;
+    TMap<FKey,FKey> Bindings;
+    void SaveControls();
     void NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Type,const FString& Error);
     void ApplySettings();
     float TimeInGame=0;

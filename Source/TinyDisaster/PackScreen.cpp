@@ -242,7 +242,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     Text(FString::Printf(TEXT("%d  /  6"),Occupied),525,95,10.5f,Pale,true);
     Text(Tr(TEXT("ПРЕДМЕТ"),TEXT("ITEM")),614,34,10.5f,Iris);
     Frame(890,23,68,40,1,Hover==9?Ember:Rail);
-    Text(TEXT("Tab"),924,33,11.5f,Hover==9?Ember:Milk,true);
+    Text(PC->KeyText(EKeys::Tab),924,33,11.5f,Hover==9?Ember:Milk,true);
     if(Id)
     {
         for(int J=0;J<12;++J)
@@ -259,7 +259,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     Text(Tr(Data.Ru,Data.En),614,306,20,Milk);
     Box(614,353,344,1,Rail);
     TArray<FString> Words;
-    Tr(Data.UseRu,Data.UseEn).ParseIntoArrayWS(Words);
+    FString::Format(*Tr(Data.UseRu,Data.UseEn),{PC->KeyText(EKeys::W),PC->KeyText(EKeys::S),PC->KeyText(EKeys::SpaceBar)}).ParseIntoArrayWS(Words);
     FString Row;
     float Base=368;
     const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
@@ -287,7 +287,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     }
     if(Repair)Action=Tr(TEXT("Починить"),TEXT("Repair"));
     else if(!Fold&&!Pack->HealthAt(Focus))Action=Tr(TEXT("Нужен верстак"),TEXT("Repair at base"));
-    const TCHAR* Key[]={TEXT("Enter"),TEXT("Q"),TEXT("X")};
+    const FString Key[]={TEXT("Enter"),PC->KeyText(EKeys::Q),PC->KeyText(EKeys::X)};
     FString Actions[]={Action,Tr(TEXT("Передать"),TEXT("Give")),Tr(TEXT("Выбросить"),TEXT("Drop"))};
     if(Mate&&Mate->GetPlayerState())
     {
@@ -301,7 +301,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         const float X=Grid::ActionX(I),Y=Grid::ActionY,W=Grid::ActionW(I);
         const auto Shade=Active?Ink:(Possible?Milk:Dim);
         Box(X,Y,W,Grid::ActionH,Active?(I==0?Ember:Iris):FLinearColor(.18f,.19f,.32f,Possible?.53f:.15f));
-        const float KeyWidth=I==0?58.f:30.f;
+        const float KeyWidth=FMath::Max(30.f,12.f+9.f*Key[I].Len());
         Frame(X+14,Y+13,KeyWidth,29,1,Active?Ink:Possible?Pale:Rail);
         Text(Key[I],X+14+KeyWidth*.5f,Y+18,11.f,Shade,true);
         Text(Actions[I],X+KeyWidth+29,Y+16,12.5f,Shade);
