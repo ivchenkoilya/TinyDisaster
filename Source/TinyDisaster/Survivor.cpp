@@ -40,7 +40,7 @@ bool ATinyCharacter::UseGear(uint8 Id)
     const double Now=GetWorld()->GetTimeSeconds();
     const auto* State=GetWorld()->GetGameState<ATinyState>();
     if(!HasAuthority()||!State||State->bLobby||State->DeliveredMask==7||Now<NextGear||
-       !CanAct()||Casualty||!Pack->Has(Id))return false;
+       !CanAct()||Casualty||(!Pack->Has(Id)&&!(Id==3&&bGliding)))return false;
     switch(Id)
     {
     case 1:
@@ -48,6 +48,7 @@ bool ATinyCharacter::UseGear(uint8 Id)
     {
         const float Cost=Id==1?24.f:12.f;
         if(Stamina<Cost||bExhausted||!Climb->TryLine(Id==5))return false;
+        Pack->Wear(Id,Id==1?8:4);
         Stamina-=Cost;
         RegenAfter=Now+1.;
         break;
@@ -55,6 +56,7 @@ bool ATinyCharacter::UseGear(uint8 Id)
     case 3:
         if(!CanDeployGlider())return false;
         bGliding=!bGliding;
+        if(bGliding)Pack->Wear(3,6);
         CatchUntil=0.;
         break;
     case 4:
@@ -71,11 +73,11 @@ bool ATinyCharacter::UseGear(uint8 Id)
 
 bool ATinyCharacter::CanDeployGlider() const
 {
-    if(!Pack||!Pack->Has(3)||!CanAct()||Casualty||(Carry&&Carry->IsHeavy()))return false;
+    if(!Pack||!CanAct()||Casualty||(Carry&&Carry->IsHeavy()))return false;
     const auto* Move=GetCharacterMovement();
     if(!Move->IsFalling())return false;
     if(bGliding)return true;
-    if(Move->Velocity.Z>=-45.)return false;
+    if(!Pack->Has(3)||Move->Velocity.Z>=-45.)return false;
     // Clearance for both deployment and the full dome. A short hop, a low
     // shelf or a jump under a chair must not create a canopy through wood.
     const FVector P=GetActorLocation();
@@ -96,7 +98,9 @@ FVector ATinyCharacter::GliderHandle(int32 Arm) const
 void ATinyCharacter::TickGlider(float Dt)
 {
     auto* Move=GetCharacterMovement();
-    if(HasAuthority()&&bGliding&&(!Move->IsFalling()||!CanAct()||!Pack->Has(3)))
+    // Wear applies when the canopy opens. The final deployment remains
+    // load-bearing until touchdown or an explicit fold, even at zero wear.
+    if(HasAuthority()&&bGliding&&(!Move->IsFalling()||!CanAct()||!Pack->Cells.Contains(3)))
     {
         bGliding=false;
         ForceNetUpdate();

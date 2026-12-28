@@ -22,8 +22,8 @@ void ATinyController::CheckVacuum(float Dt)
         return;
     }
     if(!Manager||!Hero)return;
-    if(Manager->IsTrapped(Hero) && (Hero->GetCharacterMovement()->MovementMode!=MOVE_None ||
-        FVector::Dist2D(Manager->GetActorLocation(),Hero->GetActorLocation())>760.))
+    if(Manager->IsTrapped(Hero) && (Hero->GetCharacterMovement()->MovementMode==MOVE_None ||
+        FVector::Dist2D(Manager->BinOrigin(),Hero->GetActorLocation())>1390.))
     {
         UE_LOG(LogTemp,Error,TEXT("TD vacuum invalid passenger mode or offset"));
         FPlatformMisc::RequestExit(false);
@@ -64,8 +64,8 @@ void ATinyController::CheckVacuum(float Dt)
         case 3:
             if(Manager->IsTrapped(Hero))
             {
-                Duration=TimeInGame+.42f;
-                SetControlRotation(FRotator(-9,67,0));
+                Duration=TimeInGame+1.1f;
+                SetControlRotation(FRotator(-4,0,0));
                 ++TestStep;
             }
             break;
@@ -83,20 +83,20 @@ void ATinyController::CheckVacuum(float Dt)
             {
                 if(Samples>=6 && Manager->Phase==EDisasterPhase::Cleaning)
                 {
-                    UE_LOG(LogTemp,Display,TEXT("TD vacuum escaped via latch presses=%d"),Samples);
+                    UE_LOG(LogTemp,Display,TEXT("TD vacuum escaped via vent movement samples=%d"),Samples);
                     ++TestStep;
                 }
                 else
                 {
-                    UE_LOG(LogTemp,Error,TEXT("TD vacuum unexpected release presses=%d"),Samples);
+                    UE_LOG(LogTemp,Error,TEXT("TD vacuum unexpected release samples=%d"),Samples);
                     FPlatformMisc::RequestExit(false);
                 }
             }
             else if(TimeInGame>=Duration)
             {
-                ServerStruggle(Manager->EscapeKey(Hero));
+                if(Samples==55)Capture(TEXT("DustRun.png"));
+                Hero->AddMovementInput((Manager->BinOrigin()+FVector(1020,0,0)-Hero->GetActorLocation()).GetSafeNormal2D());
                 ++Samples;
-                Duration=TimeInGame+.21f;
             }
             break;
         case 6:

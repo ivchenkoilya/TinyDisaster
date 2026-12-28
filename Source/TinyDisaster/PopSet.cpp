@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -43,7 +44,25 @@ void UPopSet::BeginPlay()
     if(bRender)
     {
         Part(TEXT("Selvage"),FVector(486,-162,0),false);
-        Part(TEXT("Estuary"),FVector(0,-8078,5356.8),false);
+        for(const TCHAR* Print:{TEXT("Print1"),TEXT("Print2"),TEXT("Print3")})
+            Part(Print,FVector(0,-8078,5356.8),false);
+        // The two landscape frames share the same UV layout. Fit each print
+        // to the existing mat and compensate its source triptych pivot.
+        auto Frame=[&](const TCHAR* Path,FVector Centre,double W,double H,double Yaw)
+        {
+            auto* Art=Part(TEXT("Print2"),Centre,false);
+            auto* Mat=LoadObject<UMaterialInterface>(nullptr,Path);
+            UStaticMesh* Mesh=Art->GetStaticMesh();
+            if(!Mesh||!Mat){Art->SetVisibility(false);return;}
+            const auto Bounds=Mesh->GetBounds();
+            const FVector Scale(W/(2.*Bounds.BoxExtent.X),1.,H/(2.*Bounds.BoxExtent.Z));
+            const FRotator Facing(0,Yaw,0);
+            Art->SetMaterial(0,Mat);
+            Art->SetWorldScale3D(Scale);
+            Art->SetWorldLocationAndRotation(Centre-Facing.RotateVector(Bounds.Origin*Scale),Facing);
+        };
+        Frame(TEXT("/Game/Pop/M_Print4.M_Print4"),{-33966,-468,6030},4104,2581,-90);
+        Frame(TEXT("/Game/Pop/M_Print5.M_Print5"),{-9435.6,-8036,7772.4},3157,2046,0);
     }
     auto* Den=Part(TEXT("Den"),Origin);
     if(!Den->GetStaticMesh())
@@ -57,6 +76,34 @@ void UPopSet::BeginPlay()
         auto* C=It->GetStaticMeshComponent();
         if(!C->GetStaticMesh())continue;
         const FName Key=C->GetStaticMesh()->GetFName();
+        // Keep the floor on its original level actor, including on a
+        // dedicated server. Render-only folds can never obstruct a pawn or
+        // catch a rope, independently of Nanite fallback section ordering.
+        const bool Shell=Key==TEXT("LivingShell");
+        if(Shell||Key==TEXT("LivedIn"))
+        {
+            const TCHAR* Path=Shell?TEXT("/Game/Pop/SM_Structure.SM_Structure"):
+                                    TEXT("/Game/Pop/SM_DeskProps.SM_DeskProps");
+            if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,Path))
+            {
+                auto* Solid=NewObject<UStaticMeshComponent>(*It,TEXT("StaticContactGeometry"));
+                Solid->SetNetAddressable();
+                Solid->SetMobility(EComponentMobility::Static);
+                Solid->SetupAttachment(C);
+                Solid->SetStaticMesh(Mesh);
+                Solid->SetCollisionProfileName(TEXT("BlockAll"));
+                Solid->SetGenerateOverlapEvents(false);
+                Solid->SetCanEverAffectNavigation(false);
+                Solid->CanCharacterStepUpOn=ECB_Yes;
+                Solid->SetVisibility(false);
+                Solid->SetHiddenInGame(true);
+                Solid->SetCastShadow(false);
+                Solid->RegisterComponent();
+                if(Shell)C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            }
+            continue;
+        }
+        if(Key==TEXT("Voile"))C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         if(Key!=TEXT("MakerDen") && Key!=TEXT("BaseKit"))continue;
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetHiddenInGame(true);
@@ -93,8 +140,18 @@ void UPopSet::BeginPlay()
     Block({-49,901,146},{266,136,45});
     Block({-49,901,258},{227,40,184});
     Block({-269,907,210},{152,145,172});
-    Block({585,835,101},{263,336,186});
+    Block({585,835,86},{263,336,154});
+    for(int32 Side:{461,709})Block({double(Side),835,181},{13,321,36});
+    Block({585,992,181},{261,14,36});
+    Block({731,418,243},{42,456,278});
 
+    // Three traces of earlier trials, placed where the team can inspect
+    // them while following the room routes. Match the physical device case.
+    for(FVector P:{FVector(740,-2170,34),FVector(-15200,5370,1),FVector(4250,-3540,1)})
+    {
+        if(bRender)Part(TEXT("Relay"),P);
+        Block({P.X-Origin.X,Origin.Y-P.Y,P.Z+20.},{155,97,40});
+    }
     if(!bRender)return;
     auto Light=[&](FVector P,FLinearColor Color,float Power,float Radius)
     {
@@ -108,9 +165,10 @@ void UPopSet::BeginPlay()
         Place(C,P);
         return C;
     };
-    Light({-2448,-5774,228},{1.f,.61f,.34f},4.5f,440.f);
-    Light({-2751,-5210,320},{1.f,.79f,.59f},7.2f,935.f);
-    Flux=Light({-2739,-5707,249},{.13f,.88f,1.f},.85f,412.f);
+    Light({-2411,-5684,233},{1.f,.71f,.47f},5.7f,421.f);
+    Light({-2154,-5235,295},{1.f,.82f,.65f},8.3f,545.f);
+    Light({-2751,-5210,320},{1.f,.82f,.68f},12.4f,935.f);
+    Flux=Light({-2739,-5707,249},{.32f,.56f,1.f},.85f,412.f);
     Dial=Part(TEXT("Iris"),{-2739,-5751,249},false);
     for(int32 I=0;I<3;++I)
     {
@@ -118,10 +176,16 @@ void UPopSet::BeginPlay()
         Cell->SetVisibility(false);
         Display.Add(Cell);
     }
+    for(int32 I=0;I<3;++I)
+    {
+        auto* Ready=Part(TEXT("Cell"),FVector(-2176+71*I,-5503,45),false);
+        Ready->SetVisibility(false);
+        Indicators.Add(Ready);
+    }
     // The loose actors are consumed by the server. Their fitted versions no
     // longer move or accept input. The tray, not the contacts, supports players.
     const TCHAR* Models[]={TEXT("Battery"),TEXT("Chip"),TEXT("Gear")};
-    const FVector Sockets[]={{-2180,-5685,163},{-2106,-5685,163},{-2045,-5685,163}};
+    const FVector Sockets[]={{-2186,-5685,163},{-2126,-5685,163},{-2043,-5685,163}};
     for(int32 I=0;I<3;++I)
     {
         auto* Fitted=NewObject<UStaticMeshComponent>(GetOwner());
@@ -135,6 +199,25 @@ void UPopSet::BeginPlay()
         Place(Fitted,Sockets[I]-FVector(0,0,Bottom));
         Fitted->SetWorldRotation(FRotator(0,90,0));
         Display.Add(Fitted);
+
+        if(!Mesh)continue;
+        // Scale an actual loose model into a recessed physical display.
+        // The gear sits face-on. The long axis of a battery or chip is up.
+        auto* Sample=NewObject<UStaticMeshComponent>(GetOwner());
+        Sample->SetStaticMesh(Mesh);
+        Sample->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Sample->SetGenerateOverlapEvents(false);
+        const FRotator Pose(90,0,0);
+        const float Scale=44.f/FMath::Max(1.f,float(Mesh->GetBounds().BoxExtent.GetMax()));
+        const FVector Span=Pose.RotateVector(Mesh->GetBounds().BoxExtent*Scale).GetAbs();
+        const FVector Centre(-1984.-Span.X,-5268.-(1-I)*137.,241.);
+        Place(Sample,Centre-Pose.RotateVector(Mesh->GetBounds().Origin*Scale));
+        Sample->SetWorldRotation(Pose);
+        Sample->SetWorldScale3D(FVector(Scale));
+        auto* Ready=Part(TEXT("Cell"),FVector(-1983,Centre.Y,132),false);
+        Ready->SetWorldRotation(FRotator(0,-90,0));
+        Ready->SetVisibility(false);
+        Indicators.Add(Ready);
     }
 }
 
@@ -150,6 +233,7 @@ void UPopSet::TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFunc
     {
         Mask=Pattern;
         for(int32 I=0;I<Display.Num();++I)Display[I]->SetVisibility((Mask&(1<<I))!=0);
+        for(int32 I=0;I<Indicators.Num();++I)Indicators[I]->SetVisibility((Progress&(1<<(I%3)))!=0);
     }
     const float Charge=FMath::CountBits(uint32(Progress))/3.f;
     const float Calibration=float(State->Tuned)/FMath::Max(1,State->Order.Len());

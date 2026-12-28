@@ -23,7 +23,6 @@ namespace Vacuum
 {
     constexpr double Units = 3600.;
     constexpr double Radius = 576.;
-    constexpr int32 EscapePresses = 6;
     FVector Room(double X,double Y){return FVector(Y*Units,X*Units,0);}
     const FVector Bay=Room(2.072,-1.46);
     FVector Forward(double Yaw){return FRotator(0,Yaw,0).Vector();}
@@ -88,6 +87,7 @@ ADisasterManager::ADisasterManager()
 void ADisasterManager::BeginPlay()
 {
     Super::BeginPlay();
+    BuildChamber();
     if(HasAuthority())Destination=Vacuum::Bay;
     SetActorLocationAndRotation(Destination.IsNearlyZero()?Vacuum::Bay:Destination, FRotator(0,Heading,0));
     const FVector Base=Vacuum::Bay+FVector(0,597.6,0);
@@ -360,7 +360,7 @@ bool ADisasterManager::IsTrapped(const ATinyCharacter* Hero) const
 }
 float ADisasterManager::EscapeProgress(const ATinyCharacter* Hero) const
 {
-    for(const auto& V:Passengers)if(V.Hero==Hero)return V.Struggles/float(Vacuum::EscapePresses);
+    if(IsTrapped(Hero))return FMath::Clamp(float((Hero->GetActorLocation().X-BinOrigin().X+536.)/1406.),0.f,1.f);
     return 0;
 }
 int32 ADisasterManager::RescueIndex(const ATinyCharacter* Hero) const
@@ -372,7 +372,7 @@ int32 ADisasterManager::RescueIndex(const ATinyCharacter* Hero) const
     for(int32 I=0;I<Passengers.Num();++I)
     {
         if(!IsValid(Passengers[I].Hero) || (HasAuthority()&&!Passengers[I].Hero->GetController()))continue;
-        const FVector P=Passengers[I].Hero->GetActorLocation();
+        const FVector P=PassengerPosition(Passengers[I].Position);
         const double D=FVector::DistSquared(Hero->GetActorLocation(),P);
         if(D<=Best&&!GetWorld()->LineTraceTestByObjectType(Hero->GetActorLocation(),P,FCollisionObjectQueryParams(ECC_WorldStatic)))
         {Chosen=I;Best=D;}
@@ -384,7 +384,7 @@ bool ADisasterManager::Intervene(ATinyCharacter* Hero)
 {
     if(!HasAuthority()||!IsValid(Hero))return false;
     if(Life->Rescue(Hero))return true;
-    if(IsTrapped(Hero)){Struggle(Hero,0);return true;}
+    if(IsTrapped(Hero))return true;
     const int32 Found=RescueIndex(Hero);
     if(Found==INDEX_NONE)return false;
     Release(Found);
@@ -396,33 +396,11 @@ bool ADisasterManager::Intervene(ATinyCharacter* Hero)
 int ADisasterManager::EscapeKey(const ATinyCharacter* Hero) const
 {
     if(Life->Pinned==Hero)return Life->NextGrip();
-    for(const auto& V:Passengers)if(V.Hero==Hero)
-    {
-        // Two directional catches and one release, repeated on the opposite side.
-        const int I=V.Struggles;
-        if(I%3==2)return 0;
-        return ((V.Pattern+I)&1)?1:-1;
-    }
     return 0;
 }
 void ADisasterManager::Struggle(ATinyCharacter* Hero,int Key)
 {
-    if(!HasAuthority()||!Hero||FMath::Abs(Key)>1)return;
-    if(Life->Pinned==Hero){Life->BreakHold(Hero,Key);return;}
-    for(int32 I=0;I<Passengers.Num();++I)
-    {
-        auto& V=Passengers[I];
-        if(V.Hero!=Hero)continue;
-        double& Last=LastPress.FindOrAdd(Hero);
-        if(Clock()-Last<.11)return;
-        Last=Clock();
-        if(EscapeKey(Hero)==Key)
-        {
-            if(++V.Struggles>=Vacuum::EscapePresses)Release(I);
-        }
-        else if(V.Struggles%3>0)--V.Struggles;
-        ForceNetUpdate();return;
-    }
+    if(HasAuthority()&&Hero&&FMath::Abs(Key)<=1&&Life->Pinned==Hero)Life->BreakHold(Hero,Key);
 }
 bool ADisasterManager::DrawingIn(const ATinyCharacter* Hero) const
 {
@@ -465,11 +443,10 @@ void ADisasterManager::Release(int32 Index)
     Move->ClearAccumulatedForces();
     Move->StopMovementImmediately();
     Move->SetMovementMode(MOVE_Falling);
-    if(!Freed)Move->AddImpulse((Hero->GetActorLocation()-Destination).GetSafeNormal2D()*665.+FVector(0,0,120),true);
+    if(!Freed)Hero->SetActorLocation(FVector(-2980+Hero->Seat*150,-5162,112),false,nullptr,ETeleportType::TeleportPhysics);
     if(Hero->GetController()&&!Hero->IsLocallyControlled())
         Hero->ClientVacuumSeat(INDEX_NONE,Hero->GetActorLocation());
     Grace.Add(Hero,Clock()+5.);
-    LastPress.Remove(Hero);
     Hero->ForceNetUpdate();
     UE_LOG(LogTemp,Display,TEXT("TD disaster release slot=%d"),int(Hero->Seat));
 }
@@ -533,14 +510,16 @@ void ADisasterManager::Suction(float Dt)
         int32 Slot=0;
         while(Passengers.ContainsByPredicate([Slot](const FVacuumPassenger& V){return V.Position==Slot;}))++Slot;
         auto& V=Passengers.AddDefaulted_GetRef();
-        V.Hero=Hero; V.Position=Slot;V.Pattern=FMath::RandHelper(2);
-        Hero->SetActorEnableCollision(false);
-        Hero->SetActorHiddenInGame(true);
+        V.Hero=Hero; V.Position=Slot;
         Hero->Drop(false);
-        if(!Hero->IsLocallyControlled())Hero->ClientVacuumSeat(Slot,PassengerPosition(Slot));
         Move->ClearAccumulatedForces();
         Move->StopMovementImmediately();
-        Move->DisableMovement();
+        const FVector In=BinSpawn(Slot);
+        Hero->SetActorLocationAndRotation(In,FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+        Move->SetMovementMode(MOVE_Falling);
+        Hero->GetController()->SetControlRotation(FRotator::ZeroRotator);
+        Hero->ClientVacuumSeat(Slot,In);
+        Hero->ForceNetUpdate();
         ForceNetUpdate();
         UE_LOG(LogTemp,Display,TEXT("TD disaster catch slot=%d"),int(Hero->Seat));
     }
@@ -549,8 +528,13 @@ void ADisasterManager::Suction(float Dt)
         auto& V=Passengers[I];
         if(!IsValid(V.Hero)){Passengers.RemoveAt(I);ForceNetUpdate();continue;}
         if(!V.Hero->GetController()){Release(I);continue;}
-        const FVector Mount=PassengerPosition(V.Position);
-        V.Hero->SetActorLocation(Mount,false,nullptr,ETeleportType::TeleportPhysics);
+        const FVector Local=V.Hero->GetActorLocation()-BinOrigin();
+        if((Local.X>870&&FMath::Abs(Local.Y)<179&&Local.Z<288)||Local.Z<0||Local.SizeSquared()>1900.*1900.)
+        {Release(I);continue;}
+        auto* MotorMove=V.Hero->GetCharacterMovement();
+        const double Gust=FMath::Max(0., FMath::Sin(Clock()*2.3));
+        if(FMath::Abs(Local.Y)<245&&Local.X<520)
+            MotorMove->AddForce(FVector(-1,.26*FMath::Sin(Clock()*4.),0)*(240.+620.*Gust)*MotorMove->Mass);
     }
 }
 
@@ -586,7 +570,6 @@ void ADisasterManager::Tick(float Dt)
             const double Now=Clock();
             NextCleanup=Now+2.;
             for(auto It=Grace.CreateIterator();It;++It)if(!It.Key().IsValid()||It.Value()<=Now)It.RemoveCurrent();
-            for(auto It=LastPress.CreateIterator();It;++It)if(!It.Key().IsValid()||Now-It.Value()>8.)It.RemoveCurrent();
         }
         const auto* State=GetWorld()->GetGameState<ATinyState>();
         if(State && State->DeliveredMask==7 && Phase==EDisasterPhase::Docked)
@@ -628,7 +611,7 @@ void ADisasterManager::Tick(float Dt)
         SetActorLocationAndRotation(P,bReceived?FMath::RInterpTo(GetActorRotation(),Yaw,Dt,22.f):Yaw);
         bReceived=true;
     }
-    if(GetNetMode()!=NM_DedicatedServer)Effects(Dt);
+    if(GetNetMode()!=NM_DedicatedServer){Effects(Dt);AnimateChamber();}
 }
 
 void ADisasterManager::EndPlay(const EEndPlayReason::Type Reason)

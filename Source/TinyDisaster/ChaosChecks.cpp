@@ -102,7 +102,7 @@ void ATinyController::CheckChaos(float Dt)
         case 1:
             if(TimeInGame<.44f)return;
             if(Route.Mantle)Hero->Climb->TryMantle();
-            else Hero->Interact();
+            else Hero->Climb->ServerDrive(1);
             UE_LOG(LogTemp,Display,TEXT("TD chaos route=%s start_z=%.2f active=%d"),
                 Route.Label,Hero->GetActorLocation().Z,int(Hero->Climb->IsClimbing()));
             if(Hero->Climb->IsClimbing())Samples|=1<<((TestStep-RouteStep)/4+8);

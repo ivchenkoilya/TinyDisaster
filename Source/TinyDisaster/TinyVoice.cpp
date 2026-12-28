@@ -318,7 +318,7 @@ void UTinyVoice::ServerSpeech_Implementation(uint16 Sequence,const TArray<uint8>
     ServerSequence=Sequence;
     for(TActorIterator<ATinyCharacter> It(W);It;++It)
     {
-        if(*It==Source||!It->GetController()||!It->GetPlayerState()||
+        if(*It==Source||!It->IsPlayerControlled()||!It->GetController()||!It->GetPlayerState()||
             FVector::DistSquared(Source->GetActorLocation(),It->GetActorLocation())>=FMath::Square(TinySpeech::Radius))continue;
         auto* Recipient=It->FindComponentByClass<UTinyVoice>();
         if(!Recipient||Recipient->Excluded.Contains(Source))continue;

@@ -4,6 +4,7 @@
 #include "DisasterManager.h"
 #include "HouseLife.h"
 #include "TinyItem.h"
+#include "FieldPack.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -366,9 +367,20 @@ void UExplorerVisual::EvaluatePose(float Dt)
     for(float& Weight:Body->MorphTargetWeights)Weight=0.f;
     // Two-bone solve with outward elbows. Never scale bones to reach a
     // distant item. Preserve the previous contact briefly on release.
-    const float Special=FMath::Max(FMath::Max3(FMath::Max(GlideWeight,PinWeight),AssistWeight,LiftWeight),BalanceWeight*(1.f-GripWeight));
-    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f || Special>0.f) && Arm < 2; ++Arm)
+    const float OtherTask=FMath::Max(FMath::Max3(FMath::Max(GlideWeight,PinWeight),AssistWeight,LiftWeight),BalanceWeight*(1.f-GripWeight));
+    const bool Lamp=Hero->Pack&&Hero->Pack->bLight&&Hero->CanAct()&&!Hero->bGliding&&!Hero->Casualty&&
+        !Hero->Carry&&AssistWeight<.05f&&Cling<.05f;
+    LampWeight=FMath::FInterpConstantTo(LampWeight,Lamp?1.f:0.f,Dt,5.6f);
+    const float Raise=FMath::SmoothStep(0.f,1.f,LampWeight);
+    const FRotator View=Hero->GetBaseAimRotation();
+    const FRotator LightAngles(FMath::Clamp(FRotator::NormalizeAxis(View.Pitch),-82.,82.),
+        FMath::Clamp(FRotator::NormalizeAxis(View.Yaw-Hero->GetActorRotation().Yaw),-45.,45.),0.);
+    const FVector LampDirection=LightAngles.Vector();
+    bHoldingLamp=false;
+    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f || OtherTask>0.f || Raise>0.f) && Arm < 2; ++Arm)
     {
+        const bool RightLight=Arm==1&&Raise>.001f&&!Ascending&&!bGripping&&GlideWeight<.01f;
+        const float Special=RightLight?Raise:OtherTask;
         const int32 U = UpperArms[Arm], F = Forearms[Arm], W = Wrists[Arm];
         if (F < 0 || W < 0 || Ref.GetParentIndex(F) != U || Ref.GetParentIndex(W) != F) continue;
         const double Side = Arm == 0 ? -1. : 1.;
@@ -401,7 +413,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         FVector Rung(45.+Push*7.,Side*21.,154.-Push*46.);
         const bool OnLine=Ascending&&Climber->IsOnLine();
         const bool OnLadder=Ascending&&Climber->IsOnLadder();
-        const float Wrap=FMath::Max(OnLine||OnLadder?Hand:0.f,GlideWeight);
+        const float Wrap=RightLight?Raise:FMath::Max(OnLine||OnLadder?Hand:0.f,GlideWeight);
         FQuat Wrapped=FQuat::Identity;
         FVector ClosedOffset=FVector::ZeroVector;
         const int32 Shape=GripShapes[Arm];
@@ -415,7 +427,13 @@ void UExplorerVisual::EvaluatePose(float Dt)
             FVector Axis=-FVector::ForwardVector;
             FVector Radial(0.,Side*.35,.94);
             float Curl=1.f;
-            if(OnLine)
+            if(RightLight)
+            {
+                Axis=-LampDirection;
+                Radial=LightAngles.RotateVector(FVector(0.,-.73,.68));
+                Curl=.8f;
+            }
+            else if(OnLine)
             {
                 Axis=Hero->GetActorRotation().UnrotateVector(Climber->AnchorPoint()-Hero->GetActorLocation());
                 Axis.Z=FMath::Max(Axis.Z,75.);
@@ -456,6 +474,11 @@ void UExplorerVisual::EvaluatePose(float Dt)
                 Palm=FVector(.7,-Side*.38,.7).GetSafeNormal();
                 Pose=FVector(39.,Side*29.,102.+8.*Side*FMath::Cos(Rest*4.f));
             }
+            if(RightLight)
+            {
+                Palm=LampDirection;
+                Pose=Shoulder+FVector(17.,4.,-11.)+LampDirection*30.-(Grasp?ClosedOffset:Palm*Fingers.Size());
+            }
             Contact=FMath::Lerp(Contact,Pose,double(Special/Influence));
         }
         const FVector Reach = Contact - Shoulder;
@@ -479,8 +502,31 @@ void UExplorerVisual::EvaluatePose(float Dt)
         SetReach(U,UpperQ);
         SetReach(F,ForeQ);
         SetReach(W,HandQ);
+        if(RightLight&&Lamp)
+        {
+            // Reconstruct the solved grip from the final blended bones.
+            // The graphite sleeve is centred 6 cm behind SM_Lamp's pivot.
+            auto Rotation=[&](int32 Bone)
+            {
+                return MeshBasis.Inverse()*Absolute[Bone]*RestPose[Bone].GetRotation().Inverse()*MeshBasis;
+            };
+            const FVector Wrist=Shoulder+Rotation(U).RotateVector(Upper)+Rotation(F).RotateVector(Lower);
+            const FVector ContactPoint=Wrist+Rotation(W).RotateVector(Grasp?FVector(3.55,.3,-9.65):Fingers);
+            const FVector Barrel=Grasp?-Rotation(W).GetForwardVector():LampDirection;
+            const FVector Pivot=ContactPoint-FootOffset+Barrel*4.8;
+            LampWorld=FTransform((GetComponentQuat().RotateVector(Barrel)).Rotation(),
+                GetComponentTransform().TransformPosition(Pivot),FVector(.8,.63,.63));
+            bHoldingLamp=true;
+        }
     }
     SolveFall(Dt,*Hero,Center);
+    // Normal eye view keeps the avatar hidden. For the torch show the
+    // same solved arms locally, suppressing only the camera's own head.
+    const bool EyeLight=bFirstPerson&&Hero->bFirstPerson&&bHoldingLamp;
+    Body->SetOwnerNoSee(bFirstPerson&&!EyeLight);
+    const int32 NeckBone=Ref.FindBoneIndex(TEXT("neck"));
+    if(NeckBone!=INDEX_NONE)Body->BoneSpaceTransforms[NeckBone].SetScale3D(
+        EyeLight?FVector::ZeroVector:Ref.GetRefBonePose()[NeckBone].GetScale3D());
     Body->MarkRefreshTransformDirty();
 }
 

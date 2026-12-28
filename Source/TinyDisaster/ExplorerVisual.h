@@ -14,6 +14,8 @@ public:
     UExplorerVisual();
     UFUNCTION(BlueprintCallable, Category="Explorer")
     void SetStyle(int32 Slot);
+    bool LightInHand() const {return bHoldingLamp;}
+    FTransform LampPose() const {return LampWorld;}
     UFUNCTION(BlueprintCallable, Category="Explorer")
     void SetFirstPerson(bool bEnabled);
     UFUNCTION(BlueprintCallable, Category="Explorer")
@@ -37,6 +39,9 @@ private:
     FVector GripRadius = FVector::ZeroVector;
     FQuat MeshBasis = FQuat::Identity;
     FVector Origin = FVector::ZeroVector;
+    FTransform LampWorld=FTransform::Identity;
+    bool bHoldingLamp=false;
+    float LampWeight=0.f;
     float ModelScale = 1.f;
     float LowWeight = 0.f;
     void EvaluatePose(float Dt);

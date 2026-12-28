@@ -1,4 +1,5 @@
 #include "TinyController.h"
+#include "IntroStudio.h"
 #include "TinyCharacter.h"
 #include "TinyMode.h"
 #include "TinyItem.h"
@@ -6,6 +7,7 @@
 #include "FieldPack.h"
 #include "DisasterManager.h"
 #include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -45,13 +47,13 @@ void ATinyController::StruggleLeft()
 {
     auto* H=Cast<ATinyCharacter>(GetPawn());
     auto* D=ADisasterManager::Find(GetWorld());
-    if(!Screen&&H&&D&&(D->Life->Pinned==H||D->IsTrapped(H)))ServerStruggle(-1);
+    if(!Screen&&H&&D&&D->Life->Pinned==H)ServerStruggle(-1);
 }
 void ATinyController::StruggleRight()
 {
     auto* H=Cast<ATinyCharacter>(GetPawn());
     auto* D=ADisasterManager::Find(GetWorld());
-    if(!Screen&&H&&D&&(D->Life->Pinned==H||D->IsTrapped(H)))ServerStruggle(1);
+    if(!Screen&&H&&D&&D->Life->Pinned==H)ServerStruggle(1);
 }
 void ATinyController::ServerStruggle_Implementation(int32 Key)
 {
@@ -77,23 +79,17 @@ void ATinyController::UpdatePresentation(float Dt)
 #if !UE_BUILD_SHIPPING
         Story=Story&&!FParse::Param(FCommandLine::Get(),TEXT("TDPlay"))&&!FParse::Param(FCommandLine::Get(),TEXT("TDNetTest"));
 #endif
-        if(Story)IntroLeft=13.5f;
+        if(Story)IntroLeft=32.f;
     }
     if(InIntro()&&!Screen)IntroLeft=FMath::Max(0.f,IntroLeft-Dt);
-    if(Title||InIntro()||Inside||Pinned)
+    if(Studio&&(!InIntro()||IntroLeft<=13.f)){Studio->Destroy();Studio=nullptr;}
+    if(Title||InIntro()||Pinned)
     {
         if(!FilmCamera)FilmCamera=GetWorld()->SpawnActor<ACameraActor>();
         if(!FilmCamera)return;
         FVector Eye,Focus;
         float Lens=67.f;
-        if(Inside)
-        {
-            const FVector Front=D->GetActorForwardVector();
-            Focus=D->GetActorLocation()+FVector(0,0,175);
-            Eye=Focus-Front*1000+FVector(0,0,870);
-            Lens=61;
-        }
-        else if(Pinned)
+        if(Pinned)
         {
             const FVector Paw=H->GetActorLocation();
             const auto Out=(Paw-Lf->Cat.Point(Lf->Now())).GetSafeNormal2D();
@@ -102,32 +98,47 @@ void ATinyController::UpdatePresentation(float Dt)
         }
         else if(Title)
         {
-            const double U=FMath::Sin(T*.091),V=FMath::Cos(T*.091);
-            // Start on the cat by the sofa, then pan towards the desk and back.
-            const double Turn=FMath::SmoothStep(-.84,.70,-V);
-            Eye=FVector(-3770+330*U,-3560+240*V,280+105*U);
-            const double Yaw=FMath::Lerp(8.,141.,Turn);
-            Focus=Eye+FRotator(8.+5.*Turn,Yaw,0).Vector()*4200.;
-            Lens=67.f+8.f*Turn;
+            // Independent dolly moves down the rug, along the desktops, over the
+            // reading corner and through the shelter. Cuts land under a short fade.
+            struct FTake {FVector A,B,From,To; float Fov;};
+            static const FTake Takes[]={
+                {{-5100,1960,740},{-1790,2210,2260},{-2670,-3900,1290},{718,-2180,1460},67},
+                {{-12240,2970,3590},{-16750,3280,3100},{-16080,6100,3310},{-17250,6090,3390},58},
+                {{-8550,-1200,430},{-4270,-3440,1190},{-400,-1280,1450},{950,-1750,1540},71},
+                {{-3240,-4980,154},{-2620,-4955,242},{-2670,-5730,209},{-2110,-5720,195},65}};
+            const double Clip=FMath::Fmod(T/9.,double(UE_ARRAY_COUNT(Takes)));
+            const FTake& Take=Takes[int(Clip)];
+            const double U=FMath::Frac(Clip);
+            Eye=FMath::Lerp(Take.A,Take.B,U)+FVector(0,0,96*FMath::Sin(U*UE_PI)*(Clip<3?1:.12));
+            Focus=FMath::Lerp(Take.From,Take.To,FMath::SmoothStep(0.,1.,U));
+            Lens=Take.Fov;
+            if(PlayerCameraManager)PlayerCameraManager->SetManualCameraFade(FMath::Clamp(float((FMath::Abs(U-.5)-.46)*25.),0.f,1.f),FLinearColor::Black,false);
         }
         else
         {
-            const double U=13.5-IntroLeft;
-            if(U<4.5)
+            const double U=32.-IntroLeft;
+            Eye=FVector(-3910,-3270,510);
+            Focus=FVector(370,-1850,1800);
+            if(U<19)
             {
-                Eye=FVector(-4560+155*U,-3330,560+80*U);
-                Focus=FVector(-1040,-40,1620);
+                if(!Studio)Studio=GetWorld()->SpawnActor<AIntroStudio>();
+                if(Studio){Studio->Present(U);Studio->View(Eye,Focus,Lens);}
             }
-            else if(U<9.)
+            else if(U<24)
             {
-                Eye=FVector(-3130+66*(U-4.5),-5260,212);
-                Focus=FVector(-2739,-5751,249);
-                Lens=52.f;
+                Eye+=FVector(207,164,-72)*(U-19);
+                Lens=85.f;
+            }
+            else if(U<28)
+            {
+                Eye=FVector(-3280+100*(U-24),-5010,224);
+                Focus=FVector(-2630,-5750,232);
+                Lens=57.f;
             }
             else
             {
-                Eye=FVector(-3360+58*(U-9.),-4785,202);
-                Focus=FVector(-2490,-5550,167);
+                Focus=H->GetActorLocation()+FVector(0,0,38);
+                Eye=Focus+FVector(-270,225,110-15*(U-28));
             }
         }
         if(Inside||Pinned)
@@ -156,7 +167,7 @@ void ATinyController::UpdatePresentation(float Dt)
         if(IsValid(Theme))Theme->FadeOut(.6f,0);
         if(IsValid(Pulse))Pulse->FadeOut(.6f,0);
         MusicState=Track;
-        Theme=UGameplayStatics::SpawnSound2D(this,TinyAudio::Find(Title?TEXT("PopMenu"):TEXT("PopWander")),.02f);
+        Theme=UGameplayStatics::SpawnSound2D(this,TinyAudio::Find(Title?TEXT("Afterglow"):TEXT("PopWander")),.02f);
         Pulse=Title?nullptr:UGameplayStatics::SpawnSound2D(this,TinyAudio::Find(TEXT("PopPulse")),.001f);
         if(Theme)Theme->FadeIn(1.7f,1);
     }

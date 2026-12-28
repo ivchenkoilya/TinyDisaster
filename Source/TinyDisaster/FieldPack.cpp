@@ -1,5 +1,6 @@
 #include "FieldPack.h"
 #include "TinyCharacter.h"
+#include "ExplorerVisual.h"
 #include "TinyController.h"
 #include "TinyMode.h"
 #include "TinyItem.h"
@@ -15,11 +16,11 @@ const FToolSpec& UFieldPack::Spec(uint8 Id)
 {
     static const FToolSpec Table[]={
         {TEXT(""),TEXT(""),0,TEXT("Свободно"),TEXT("Free slot"),TEXT("Перетащите сюда предмет"),TEXT("Move an item here")},
-        {TEXT("Hook"),TEXT("Grapnel"),245,TEXT("Крюк-кошка"),TEXT("Grappling hook"),TEXT("Встаньте у края мебели и посмотрите на уступ. Подъём стоит 24 ед. выносливости."),TEXT("Face a high edge from below. A climb costs 24 stamina.")},
+        {TEXT("Hook"),TEXT("Grapnel"),245,TEXT("Крюк-кошка"),TEXT("Grappling hook"),TEXT("Наведите прицел на поверхность в пределах 2 м. W — к крюку, S — назад, пробел — отпустить. Затраты 24 ед."),TEXT("Aim at a surface within 2 m. W reels in, S pays out, Space releases. Costs 24 stamina.")},
         {TEXT("Lamp"),TEXT("SwitchOn"),320,TEXT("Фонарик"),TEXT("Flashlight"),TEXT("Подсвечивает путь под мебелью. Луч следует за взглядом."),TEXT("Light the way under furniture. The beam follows your aim.")},
         {TEXT("Chute"),TEXT("Canopy"),115,TEXT("Парашют"),TEXT("Parachute"),TEXT("Раскройте бумажный купол во время падения. Нажмите ещё раз, чтобы сложить."),TEXT("Deploy the paper canopy while falling. Press again to fold it.")},
         {TEXT("Kit"),TEXT("Bandage"),190,TEXT("Аптечка"),TEXT("First aid kit"),TEXT("Восстанавливает до 65 ед. здоровья. Можно использовать один раз."),TEXT("Restore up to 65 health. Single use.")},
-        {TEXT("Rope"),TEXT("Coil"),260,TEXT("Верёвка"),TEXT("Rope"),TEXT("Встаньте на краю лицом к спуску. Спуск стоит 12 ед. выносливости."),TEXT("Stand at the lip and face outwards. A descent costs 12 stamina.")},
+        {TEXT("Rope"),TEXT("Coil"),260,TEXT("Верёвка"),TEXT("Rope"),TEXT("Встаньте у края. Удерживайте S для спуска и W для подъёма. Затраты 12 ед."),TEXT("Face outwards at a ledge. Hold S to descend or W to climb. Costs 12 stamina.")},
         {TEXT("Pack"),TEXT("Satchel"),0,TEXT("Рюкзак"),TEXT("Backpack"),TEXT("Шесть ячеек"),TEXT("Six slots")},
         {TEXT("Nut"),TEXT("Pickup"),280,TEXT("Гайка"),TEXT("Hex nut"),TEXT("Доставьте в контейнер под диваном или передайте товарищу."),TEXT("Deliver to the bin under the sofa or give to a teammate.")}
     };
@@ -73,12 +74,14 @@ UFieldPack::UFieldPack()
     SetIsReplicatedByDefault(true);
     PrimaryComponentTick.bCanEverTick=true;
     Cells={1,2,3,4,5,0};
+    Condition.Init(100,Slots);
 }
 ATinyCharacter* UFieldPack::OwnerHero() const {return CastChecked<ATinyCharacter>(GetOwner());}
 void UFieldPack::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION(UFieldPack,Cells,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(UFieldPack,Condition,COND_OwnerOnly);
     DOREPLIFETIME(UFieldPack,bLight);
 }
 void UFieldPack::BeginPlay()
@@ -97,6 +100,8 @@ void UFieldPack::BeginPlay()
         Mesh->RegisterComponent();
         return Mesh;
     };
+    PrimaryComponentTick.TickGroup=TG_PostPhysics;
+    AddTickPrerequisiteComponent(Hero->Explorer);
     Torch=Attach(2);
     Pouch=Attach(4);
     Beam=NewObject<USpotLightComponent>(Hero);
@@ -121,17 +126,17 @@ void UFieldPack::TickComponent(float Dt,ELevelTick TickType,FActorComponentTickF
 {
     Super::TickComponent(Dt,TickType,Tick);
     const auto* H=OwnerHero();
-    if(!Beam)return;
-    const bool On=bLight&&!H->IsDown()&&!H->Carrier;
-    const bool Eyes=H->IsLocallyControlled()&&H->bFirstPerson;
-    Torch->SetVisibility(On&&!Eyes);
-    Beam->SetVisibility(On);
-    if(On)
+    if(bLight&&GetOwner()->HasAuthority()&&(LampSeconds+=Dt)>=15.f)
     {
-        auto Aim=H->GetBaseAimRotation();
-        const FVector Side=FRotator(0,Aim.Yaw,0).RotateVector(FVector(19,23,H->bIsCrouched?19:42));
-        Torch->SetWorldLocationAndRotation(H->GetActorLocation()+Side,Aim);
+        LampSeconds-=15.f;
+        Wear(2,4);
     }
+    if(!Beam)return;
+    const bool On=bLight&&H->Explorer&&H->Explorer->LightInHand();
+    const bool Eyes=H->IsLocallyControlled()&&H->bFirstPerson;
+    Torch->SetVisibility(On);
+    Beam->SetVisibility(On);
+    if(On)Torch->SetWorldTransform(H->Explorer->LampPose());
     if(KitTime>0)
     {
         KitTime=FMath::Max(0.f,KitTime-Dt);
@@ -167,9 +172,33 @@ void UFieldPack::Commit()
     if(!H->HasAuthority())return;
     if(!Has(2))bLight=false;
     H->ForceNetUpdate();
-    if(auto* PC=Cast<ATinyController>(H->GetController()))PC->ClientStore(Cells);
+    if(auto* PC=Cast<ATinyController>(H->GetController()))PC->ClientStore(Cells,Condition);
 }
-void UFieldPack::Restore(const TArray<uint8>& Saved)
+bool UFieldPack::Has(uint8 Id) const
+{
+    if(Id==6)return true;
+    for(int I=0;I<Cells.Num();++I)if(At(I)==Id&&HealthAt(I)>0)return true;
+    return false;
+}
+void UFieldPack::Wear(uint8 Id,int Amount)
+{
+    if(!GetOwner()->HasAuthority()||!Durable(Id)||Amount<=0)return;
+    int I=ActiveCell;
+    if(At(I)!=Id)
+        for(I=0;I<Cells.Num();++I)if(At(I)==Id&&HealthAt(I))break;
+    if(!Condition.IsValidIndex(I))return;
+    Condition[I]=FMath::Max(0,HealthAt(I)-Amount);
+    Commit();
+}
+void UFieldPack::ServerRepair_Implementation(uint8 Slot,uint8 Id)
+{
+    if(!Allowed()||At(Slot)!=Id||!Durable(Id)||HealthAt(Slot)>=100||
+        !ATinyState::AtBase(GetOwner()->GetActorLocation()))return;
+    Condition[Slot]=100;
+    Cue(6);
+    Commit();
+}
+void UFieldPack::Restore(const TArray<uint8>& Saved,const TArray<uint8>& Health)
 {
     if(!OwnerHero()->HasAuthority()||Saved.Num()!=Slots)return;
     int32 Sum=0;
@@ -178,7 +207,10 @@ void UFieldPack::Restore(const TArray<uint8>& Saved)
         if(Id>7||Id==6)return;
         Sum+=Spec(Id).Grams;
     }
-    if(Sum<=Capacity)Cells=Saved;
+    if(Sum>Capacity)return;
+    Cells=Saved;
+    for(int I=0;I<Slots;++I)
+        Condition[I]=Durable(At(I))&&Health.IsValidIndex(I)?FMath::Min<int>(100,Health[I]):100;
 }
 void UFieldPack::ServerOrder_Implementation(const TArray<uint8>& Order)
 {
@@ -191,6 +223,16 @@ void UFieldPack::ServerOrder_Implementation(const TArray<uint8>& Order)
     for(int32 I=0;I<Slots;++I)
         if(Order[I]&&Left.RemoveSingle(Order[I]))Sorted[I]=Order[I];
     for(uint8 Id:Left)if(Id)Sorted[Sorted.Find(0)]=Id;
+    // Match instances, including duplicates, rather than accepting client durability.
+    auto Old=Cells, Values=Condition;
+    for(int I=0;I<Slots;++I)
+    {
+        int Match=Old.Find(Sorted[I]);
+        if(Match==INDEX_NONE)return;
+        Values[I]=Condition[Match];
+        Old[Match]=255;
+    }
+    Condition=MoveTemp(Values);
     Cells=Sorted;
     Commit();
 }
@@ -198,11 +240,14 @@ void UFieldPack::ServerMove_Implementation(uint8 From,uint8 To,uint8 Expected)
 {
     if(!Allowed()||!Expected||At(From)!=Expected||!Cells.IsValidIndex(To)||From==To)return;
     Cells.Swap(From,To);
+    Condition.Swap(From,To);
     Commit();
 }
 void UFieldPack::ServerUse_Implementation(uint8 Cell,uint8 Expected)
 {
     if(!Allowed()||!Expected||At(Cell)!=Expected||GetWorld()->GetTimeSeconds()<NextAction)return;
+    if(!HealthAt(Cell)&&!(Expected==3&&OwnerHero()->bGliding))return;
+    TGuardValue<int> Selected(ActiveCell,Cell);
     if(Expected==2)bLight=!bLight;
     else if(!OwnerHero()->UseGear(Expected))return;
     NextAction=GetWorld()->GetTimeSeconds()+.16;
@@ -261,7 +306,9 @@ bool UFieldPack::Interact()
     if(!Drop)return false;
     if(Fits(Drop->Kind))
     {
-        Cells[Cells.Find(0)]=Drop->Kind;
+        const int Free=Cells.Find(0);
+        Condition[Free]=Drop->Remaining;
+        Cells[Free]=Drop->Kind;
         Drop->Kind=0;
         Drop->Destroy();
         Cue(6);
@@ -277,7 +324,9 @@ void UFieldPack::ServerDrop_Implementation(uint8 Cell,uint8 Expected,bool bPass)
     {
         auto* Mate=Neighbor();
         if(!Mate||!Mate->Pack->Fits(Expected))return;
-        Mate->Pack->Cells[Mate->Pack->Cells.Find(0)]=Expected;
+        const int Free=Mate->Pack->Cells.Find(0);
+        Mate->Pack->Condition[Free]=Condition[Cell];
+        Mate->Pack->Cells[Free]=Expected;
         Mate->Pack->Commit();
         Mate->Pack->Cue(6);
     }
@@ -287,9 +336,12 @@ void UFieldPack::ServerDrop_Implementation(uint8 Cell,uint8 Expected,bool bPass)
         const FVector To=From+FRotator(0,H->GetBaseAimRotation().Yaw,0).Vector()*105.;
         FCollisionQueryParams Ignore(SCENE_QUERY_STAT(TinyGearDrop),false,H);
         auto* State=GetWorld()->GetGameState<ATinyState>();
-        if(GetWorld()->SweepTestByChannel(From,To,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(24),Ignore)||
-           !AFieldDrop::Place(GetWorld(),Expected,To,Expected==7?State->Round:0))return;
+        if(GetWorld()->SweepTestByChannel(From,To,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(24),Ignore))return;
+        auto* Drop=AFieldDrop::Place(GetWorld(),Expected,To,Expected==7?State->Round:0);
+        if(!Drop)return;
+        Drop->Remaining=Condition[Cell];
     }
+    Condition[Cell]=100;
     Cells[Cell]=0;
     Cue(6);
     Commit();

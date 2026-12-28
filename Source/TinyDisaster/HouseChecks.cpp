@@ -123,7 +123,7 @@ void ATinyController::CheckHouse(float Dt)
             Warp(H,{-21130,-345,110},{19,166,0});
             Next();return;
         }
-        if(Life->DoorUntil>T&&!Life->Present())Samples|=256;
+        if(Life->DoorUntil>T&&Life->OwnerTrip.Pose==14&&Life->OwnerTrip.Point(T).X<-34130.)Samples|=256;
         if(Life->Cat.Pose==1)Samples|=512;
         if(TestStep==1&&Life->Present()&&Life->OwnerTrip.Point(T).X>-29700.)
         {
@@ -183,8 +183,17 @@ void ATinyController::CheckHouse(float Dt)
         if(Duration<1.4f)return;
         Life->Cat.From=Life->Cat.To=FVector(-4590,1160,0);
         Life->SafeUntil=Life->NextSense=Life->NoiseUntil=0;
-        Life->SetCat(0,Life->Cat.To,2.f,180);
+        Life->SetCat(2,Life->Cat.To,8.f,180);
+        for(auto& Entry:Life->Attention)Entry.Animal=0.f;
+        for(auto& Pair:Life->Suspicion)Pair&=0xff00;
+        Life->CatFocus.Reset();
+        Life->NextCuriosity=T;
+        TestStep=41;Duration=0;break;
+    case 41:
         Life->Animal(T);
+        if(Duration>3.f){Fail(TEXT("cat awareness timeout"));return;}
+        if(Life->Awareness(H,true)<.85f||!Life->Prey.IsValid())return;
+        TestStep=3;
         if(Life->Cat.Pose!=4||Life->Prey.Get()!=H){Fail(TEXT("motion detection"));return;}
         Life->Cat.Seconds=.45f;
         Next();break;
@@ -227,6 +236,7 @@ void ATinyController::CheckHouse(float Dt)
         Next();break;
     case 10:
         if(Duration<2.55f)return;
+        if(Life->Awareness(H,false)<=0.f){Fail(TEXT("resident failed to notice visible explorer"));return;}
         Shot(TEXT("TheGiant.png"));
         Next();break;
     case 11:

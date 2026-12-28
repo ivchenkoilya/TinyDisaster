@@ -61,6 +61,11 @@ public:
     void BreakHold(ATinyCharacter* Hero,int Key);
     UPROPERTY(Replicated) uint8 PawSeed=0;
     float Night() const;
+    int MinutesOfDay() const;
+    float Awareness(const ATinyCharacter* Hero,bool bCat) const;
+    // One byte per observer for each seat. The server retains the unquantised values.
+    UPROPERTY(Replicated) TArray<uint16> Suspicion;
+    UPROPERTY(Replicated) TObjectPtr<ATinyCharacter> Watched;
     bool bPreviewNight=false;
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -107,6 +112,17 @@ private:
     void Plan(uint8 Routine);
     void Resident(double T);
     void Animal(double T);
+    void Observe(double T);
+    struct FAttention
+    {
+        TWeakObjectPtr<ATinyCharacter> Player;
+        float Resident=0.f,Animal=0.f;
+        double LastResident=-10.,LastCat=-10.;
+    };
+    FAttention Attention[4];
+    double LastObservation=-1.,NextCuriosity=0.;
+    TWeakObjectPtr<ATinyCharacter> CatFocus;
+    float CycleSeconds() const;
     void SetCat(uint8 Pose,const FVector& Target,float Duration,float Yaw);
     void FreeCat(double T);
     bool CatPath(const FVector& A,const FVector& B) const;
@@ -117,7 +133,7 @@ private:
     TArray<FVisit> Visits;
     TWeakObjectPtr<class APopDevices> Devices;
     FVector LastSignal=FVector::ZeroVector;
-    double AttentionUntil=0.,NextLook=0.,NextScan=0.;
+    double AttentionUntil=0.,NextLook=0.;
     TWeakObjectPtr<ATinyCharacter> Prey;
     TMap<TWeakObjectPtr<ATinyCharacter>,double> Protection;
     TMap<TWeakObjectPtr<ATinyCharacter>,double> StepGrace;

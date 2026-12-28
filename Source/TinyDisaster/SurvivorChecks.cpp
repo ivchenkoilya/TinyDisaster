@@ -4,6 +4,8 @@
 #include "TinyMode.h"
 #include "TinyItem.h"
 #include "FieldPack.h"
+#include "Camera/CameraComponent.h"
+#include "ExplorerVisual.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -46,7 +48,46 @@ void ATinyController::CheckSurvival(float Dt)
         SetControlRotation(FRotator(Pitch,Yaw,0));
         Move->SetMovementMode(MOVE_Falling);
     };
-    static FVector FirstAnchor;
+    static FVector FirstAnchor,ExpectedHit;
+    static float PauseHeight=0.f;
+    auto AimForEdge=[&](double Height,double Yaw)
+    {
+        if(!Hero->bFirstPerson)Hero->ToggleView();
+        // Locate an actual point on the exposed fascia from the eye,
+        // then let a rendered frame update the camera before firing.
+        const FVector Aim=FRotator(0,Yaw,0).Vector();
+        const FVector Eye=Hero->GetPawnViewLocation();
+        const FCollisionQueryParams Q(SCENE_QUERY_STAT(VerifyHook),false,Hero);
+        for(double Offset:{70.,46.,25.,105.,130.,159.,196.})
+        {
+            FVector P=Eye;
+            P.Z=Height-Offset;
+            FHitResult Face;
+            if(!GetWorld()->LineTraceSingleByChannel(Face,P,P+Aim*760.,ECC_Visibility,Q)||
+                Face.bStartPenetrating||FMath::Abs(Face.ImpactNormal.Z)>.4)continue;
+            ExpectedHit=Face.ImpactPoint;
+            SetControlRotation((ExpectedHit-Eye).Rotation());
+            return true;
+        }
+        return false;
+    };
+    static bool Aimed=false;
+    auto FireAtEdge=[&](double Top,double Yaw)
+    {
+        if(!Aimed)
+        {
+            if(!AimForEdge(Top,Yaw)){Fail(TEXT("no visible fascia"));return false;}
+            Aimed=true;
+            TimeInGame=0.f;
+            return false;
+        }
+        Aimed=false;
+        Hero->Climb->FireHook(0);
+        if(!Hero->Climb->IsOnLine()||FVector::Dist(Hero->Climb->AnchorPoint(),ExpectedHit)>18.)
+        {Fail(TEXT("crosshair mismatch"));return false;}
+        Hero->ToggleView();
+        return true;
+    };
     if(TestStep==0)
     {
         if(TimeInGame<(Render?3.f:.6f))return;
@@ -57,14 +98,31 @@ void ATinyController::CheckSurvival(float Dt)
     if(TestStep==1)
     {
         if(TimeInGame<.55f||!Move->IsMovingOnGround())return;
-        Pack->ServerUse(0,1);
+        if(!FireAtEdge(1350.,90.))return;
         if(!Hero->Climb->IsOnLine()||Hero->Stamina>76.f){Fail(TEXT("hook rejected"));return;}
         FirstAnchor=Hero->Climb->AnchorPoint();
+        FirstAnchor.Z=1346.;
+        Hero->Climb->ServerDrive(1);
         SetControlRotation(FRotator(-12.,147.,0.));
         Advance();return;
     }
     if(TestStep==2)
     {
+        if(TimeInGame>=.88f&&TimeInGame-Dt<.88f)
+        {
+            Hero->Climb->ServerDrive(0);
+            PauseHeight=Current.Z;
+        }
+        if(TimeInGame>=1.35f&&TimeInGame-Dt<1.35f)
+        {
+            if(FMath::Abs(Current.Z-PauseHeight)>38.){Fail(TEXT("hook idle motion"));return;}
+            Hero->Climb->ServerDrive(-1);
+        }
+        if(TimeInGame>=1.7f&&TimeInGame-Dt<1.7f)
+        {
+            if(Current.Z>PauseHeight-40.){Fail(TEXT("hook reverse"));return;}
+            Hero->Climb->ServerDrive(1);
+        }
         if(TimeInGame>=1.8f&&TimeInGame-Dt<1.8f)Snap(TEXT("GrappleClose.png"));
         if(TimeInGame<3.31f)return;
         if(!Hero->Climb->IsOnLine()){Fail(TEXT("hook interrupted"));return;}
@@ -83,6 +141,7 @@ void ATinyController::CheckSurvival(float Dt)
         }
         if(TimeInGame<.35f)return;
         Pack->ServerUse(4,5);
+        Hero->Climb->ServerDrive(-1);
         if(!Hero->Climb->IsOnLine()){Fail(TEXT("rappel rejected"));return;}
         Advance();return;
     }
@@ -104,8 +163,9 @@ void ATinyController::CheckSurvival(float Dt)
     if(TestStep==6)
     {
         if(TimeInGame<.35f)return;
+        Pack->Condition[2]=1;
         Pack->ServerUse(2,3);
-        if(!Hero->bGliding){Fail(TEXT("canopy rejected"));return;}
+        if(!Hero->bGliding||Pack->HealthAt(2)!=0||!Hero->CanDeployGlider()){Fail(TEXT("canopy rejected"));return;}
         Advance();return;
     }
     if(TestStep==7)
@@ -181,6 +241,17 @@ void ATinyController::CheckSurvival(float Dt)
     }
     if(TestStep==15)
     {
+        if(TimeInGame>.8f&&TimeInGame<2.35f)
+        {
+            if(!Hero->bFirstPerson)Hero->ToggleView();
+            if(TimeInGame>1.5f&&TimeInGame-Dt<=1.5f)
+            {
+                if(FMath::Abs(Hero->Camera->GetRelativeRotation().Roll)<35.){Fail(TEXT("fall camera"));return;}
+                Snap(TEXT("TumbleEyes.png"));
+            }
+            return;
+        }
+        if(Hero->bFirstPerson)Hero->ToggleView();
         if(TimeInGame<3.15f)return;
         Snap(TEXT("Down.png"));
         Advance();return;
@@ -211,7 +282,8 @@ void ATinyController::CheckSurvival(float Dt)
         case 0:Warp(Site.At,-90.,15.);break;
         case 1:
             if(TimeInGame<.4f||!Move->IsMovingOnGround())return;
-            Pack->ServerUse(0,1);
+            if(!FireAtEdge(Site.Top,-90.))return;
+            Hero->Climb->ServerDrive(1);
             if(!Hero->Climb->IsOnLine()){Fail(Site.File);return;}
             SetControlRotation(FRotator(-9.,30.,0.));
             break;
@@ -317,7 +389,9 @@ void ATinyController::CheckSurvival(float Dt)
     }
     if(TestStep==RescueStep+11)
     {
-        if(TimeInGame<.6f)return;
+        if(TimeInGame>=.35f&&TimeInGame-Dt<.35f)PauseHeight=Current.Z;
+        if(TimeInGame<.87f)return;
+        if(FMath::Abs(Current.Z-PauseHeight)>3.){Fail(TEXT("ladder drift"));return;}
         if(!Hero->Climb->IsOnLadder()){Fail(TEXT("ladder jump"));return;}
         SetControlRotation(FRotator(-9.,56.,0.));
         Hero->DoJump();
@@ -329,6 +403,65 @@ void ATinyController::CheckSurvival(float Dt)
         if(!Move->IsFalling()||Hero->Climb->IsClimbing()||Hero->GetVelocity().X>=0.){Fail(TEXT("detach"));return;}
         Snap(TEXT("JumpOff.png"));
         Advance();return;
+    }
+    if(TestStep==RescueStep+13)
+    {
+        if(!Move->IsMovingOnGround())return;
+        Hero->Duck();
+        Advance();return;
+    }
+    if(TestStep==RescueStep+14)
+    {
+        if(TimeInGame<.31f)return;
+        if(!Hero->bIsCrouched){Fail(TEXT("crouch"));return;}
+        Hero->DoJump();
+        Advance();return;
+    }
+    if(TestStep==RescueStep+15)
+    {
+        if(TimeInGame<.18f)return;
+        if(!Move->IsFalling()||Hero->GetVelocity().Z<100.){Fail(TEXT("crouch jump"));return;}
+        Hero->Stand();
+        Advance();return;
+    }
+    if(TestStep==RescueStep+16)
+    {
+        if(!Move->IsMovingOnGround())return;
+        Hero->ApplyLook(125.f,51.f);
+        const FRotator Before=GetControlRotation();
+        Hero->ApplyLook(125.f,51.f);
+        const FRotator Regular=GetControlRotation()-Before;
+        Hero->StartOrbit();
+        const FRotator Orbit=Hero->OrbitAngles;
+        Hero->ApplyLook(125.f,51.f);
+        if(!Regular.Equals(Hero->OrbitAngles-Orbit,.01)){Fail(TEXT("orbit scales"));return;}
+        Hero->EndOrbit();
+        UE_LOG(LogTemp,Display,TEXT("TD survivor manual hold reverse crouch jump matched orbit PASS"));
+        Warp({1051,-1860,128},0.,87.);
+        Hero->ToggleView();
+        Advance();return;
+    }
+    if(TestStep==RescueStep+17)
+    {
+        if(TimeInGame<.5f||!Move->IsMovingOnGround())return;
+        Hero->Climb->FireHook(0);
+        const FVector Hook=Hero->Climb->AnchorPoint();
+        if(!Hero->Climb->IsOnLine()||Hook.Z<1040.||Hook.Z>1220.){Fail(TEXT("table underside anchor"));return;}
+        Hero->Climb->ServerDrive(1);
+        Advance();return;
+    }
+    if(TestStep==RescueStep+18)
+    {
+        if(TimeInGame<1.3f)return;
+        if(!Hero->Climb->IsOnLine()||Current.Z<360.){Fail(TEXT("overhead winch"));return;}
+        Hero->Climb->ServerDrive(-1);
+        Advance();return;
+    }
+    if(TestStep==RescueStep+19)
+    {
+        if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
+        if(FMath::Abs(Current.Z-124.)>15.){Fail(TEXT("return to floor"));return;}
+        UE_LOG(LogTemp,Display,TEXT("TD survivor underside hold and descent PASS"));
     }
     UE_LOG(LogTemp,Display,TEXT("TD survivor PASS hook rappel canopy fall pose kit respawn bench lamp-table pull impact death ledge ladder jump-off"));
     TestStep=-1;

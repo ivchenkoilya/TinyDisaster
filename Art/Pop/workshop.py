@@ -21,10 +21,10 @@ def stock(name,src,tint,tile):
     for node in mats[name].node_tree.nodes:
         if node.type=='MIX_RGB':node.inputs[2].default_value=(*tint,1)
 stock('Kraft','Wood',(.72,.45,.23),1224)
-stock('Teal','Tape',(.047,.19,.18),100)
+stock('Teal','Tape',(.085,.093,.156),100)
 stock('Vermilion','Tape',(.71,.135,.049),100)
 stock('Beacon','Gold',(1,.52,.19),100)
-stock('Azure','Gold',(.03,.81,.77),100)
+stock('Azure','Gold',(.24,.53,.99),100)
 stock('Moss','Cloth',(.14,.3,.092),140)
 stock('Ivory','Oat',(.99,.83,.60),300)
 stock('Night','Tape',(.025,.046,.075),84)
@@ -41,10 +41,11 @@ for key in ['AmberNap','CharcoalNap','NaturalNap']:
 
 def R(theta):return Matrix.Rotation(theta,3,'Z')
 def tilt(theta):return Matrix.Rotation(theta,3,'Y')
+font=bpy.data.fonts.load(str(Path(bpy.utils.system_resource("DATAFILES"))/"fonts"/"Inter.woff2"))
 def label(s,p,size,mat='Ivory',rot=rx):
     t=bpy.data.curves.new('Inlay','FONT')
-    t.body=s;t.size=size;t.align_x='CENTER';t.align_y='CENTER'
-    t.resolution_u=3;t.extrude=.18
+    t.font=font;t.body=s;t.size=size;t.align_x='CENTER';t.align_y='CENTER'
+    t.resolution_u=3;t.extrude=.30
     ob=bpy.data.objects.new(s,t)
     sc.collection.objects.link(ob)
     mesh=ob.to_mesh()
@@ -70,7 +71,7 @@ for left in (True,False):
     if left:
         pad('Kraft',(side,223,329),(17,236,179),3)
         pad('Hide',(side+8,223,247),(23,246,22),3)
-        label('EXIT  02',(side+11,223,284),18,'Tape',R(pi/2)@rx)
+        label('ВЫХОД  02',(side+11,223,284),18,'Tape',R(pi/2)@rx)
     for s in (-1,1):pad('Fold',(side+s*7,-1,210),(2,8,418),.8)
     sweep('Kraft',[(side+6.2*cos(i*pi/2),-3,5+i*3.7) for i in range(112)],.86,5)
     pad('Hide',(side,522,412),(21,1044,20),3)
@@ -126,7 +127,7 @@ pad('Tape',(x,y,134),(269,136,21),7)
 pad('Teal',(x,y,152),(260,131,31),7)
 pad('Honey',(x,y,166),(262,130,4),1.6)
 pad('Tape',(x,y-66,151),(241,3,20),1)
-label('P O P   /   0 1',(x-57,y-68,151),10,'Fold')
+label('ПР-01   /   5 СМ',(x-57,y-68,151),10,'Fold')
 for i in range(3):
     at=x+18+36*i
     pad('Honey',(at,y-69,151),(28,4,14),1.8)
@@ -163,12 +164,62 @@ for i in (-1,1):
 disc('Night',(-269,826,152),17,8)
 disc('Ivory',(-269,821,152),13,3)
 sweep('Tape',[(-269,819,147),(-261,819,160)],.72)
-for zz in [183,270]:
-    disc('Wire',(-269,907,zz),54,10,identity)
-disc('Tape',(-269,907,234),43,87,identity)
-for k in range(5):ring('Honey',(-269,907,276+4*k),40,1.6)
-for i in (-1,1):sweep('Vermilion' if i>0 else 'Tape',[(-269+i*27,907,294),(-269+i*27,905,307),
-    (-191+i*5,903,307),(-178+i*5,883,282),(-178+i*5,879,259),(-158,897,249)],3.4,10)
+# Transformer windings terminate on paired porcelain stand-offs. Every
+# lead stays above the bench, with strain relief where the braid turns.
+for zz in [188,268]:
+    disc('Wire',(-269,907,zz),51,8,identity)
+    ring('Honey',(-269,907,zz),50,2.1)
+disc('Tape',(-269,907,229),34,76,identity)
+for k in range(18):ring('Honey',(-269,907,195+3.85*k),38,1.82,n=48)
+for i in (-1,1):
+    sweep('Wire',[(-269+i*46,907,188),(-269+i*46,907,278)],2.5,10)
+    for k in range(4):
+        disc('Ivory',(-269+i*24,907,276+k*6),10-k*.7,5,identity,18)
+    disc('Honey',(-269+i*24,907,299),7,8,identity,16)
+    mat='Vermilion' if i>0 else 'Tape'
+    path=[(-269+i*24,907,301),(-269+i*24,907,311),(-262+i*24,907,321),
+          (-248+i*18,904,325),(-221+i*9,893,321),(-196+i*7,880,309),
+          (-181+i*4,874,287),(-181+i*4,877,265),(-176+i*4,887,253),
+          (-173,901+i*3,249)]
+    sweep(mat,path,3.4,10)
+    for j in range(4):ring('Wire',(-269+i*24,907,302+j*2.3),3.6,.85,n=14)
+    for k in range(8):pad('Wire',(-335+3.15*k+(111 if i>0 else 0),834,176),(1.1,3,7),.4)
+for k in range(12):
+    a=-2.31+k*.42
+    pad('Tape',(-269+10*sin(a),818,152+10*cos(a)),(.8,1,3),0,tilt(a))
+# Backplane punched with calibrated concentric rings, drive rails, central
+# target and sliding sample sled on the optical bench.
+for k in (-1,1):
+    xx=-49+k*29
+    sweep('Wire',[(xx,802,172),(xx,968,172)],3,12)
+    for yy in (805,893,963):
+        pad('Honey',(xx,yy,168),(12,10,13),1.8)
+        rivet(xx,yy-5,169,2.4)
+pad('Night',(-49,823,179),(77,59,8),3.5)
+pad('Wire',(-49,823,184),(65,49,3),1)
+for radius,material in ((19,'Honey'),(13,'Tape'),(6,'Azure')):
+    ring(material,(-49,823,186),radius,1.2,n=34)
+for k in range(15):pad('Honey',(-49+4*k-28,801,186),(.73,4+(k%5==0)*3,.9),.1)
+pad('Night',(-49,977,249),(158,9,156),12)
+for r in (17,39,58,68):ring('Wire',(-49,971,249),r,1.1,rx,60)
+for k in range(32):
+    a=k*tau/32
+    pad('Azure' if k%8==0 else 'Honey',(-49+61*sin(a),970,249+61*cos(a)),(2,2,10 if k%4==0 else 4),.4,tilt(a))
+for axis in [0,pi/2]:
+    pad('Azure',(-49,969,249),(2.2,2,22),.4,tilt(axis))
+# Ceramic terminal strip and patch cables run in a shallow chase along
+# the rear edge, separated from the timber by brass saddle clips.
+for i,m in enumerate(('Vermilion','Tape')):
+    points=[(-322,962,151+i*10),(-338,983,153+i*10),(-335,1006,155+i*10),
+            (-311,1014,153+i*10),(-245,1014,154+i*10),(-206,1010,152+i*10),
+            (-190,990,150+i*10),(-188,960,150+i*10),(-174,947,150+i*10)]
+    sweep(m,points,3.1)
+# Shelf of spare fuses at the side of the workbench
+for i in range(4):
+    xx=-401+14*i
+    disc('Wire',(xx,917,130),5,13,identity,16)
+    disc('Vermilion' if i==0 else 'Indigo',(xx,917,141),5,11,identity,16)
+    sweep('Wire',[(xx,917,145),(xx,917,150)],1.5)
 # A hand-scribed ruler marks the unwanted height of the experiment.
 pad('Wood',(-179,1020,244),(37,9,258),3)
 for j in range(27):
@@ -179,7 +230,7 @@ for j in range(9):
     pad('Oat',(118+j*25,891,126.8),(.75,183,.4),0)
     pad('Oat',(222,813+j*20,126.8),(232,.75,.4),0)
 # Angle lamp, stamped steel rim, tension spring, braided cable and warm diffuser.
-lx=339;ly=957
+lx=367;ly=873
 disc('Teal',(lx,ly,130),30,9,identity)
 sweep('Teal',[(lx,ly,134),(lx,ly,151),(lx+33,ly,236),(lx-53,ly-33,302),(lx-68,ly-33,287)],5)
 sweep('Honey',[(lx-10,ly,148),(lx+23,ly,233),(lx-59,ly-33,295)],2)
@@ -191,7 +242,9 @@ shade=(lx-67,ly-33,286)
 lathe('Teal',shade,[(11,12),(15,7),(17,-7),(41,-26),(45,-35),(45,-39),(41,-39),(13,-5),(9,9)],angle)
 ring('Honey',Vector(shade)+angle@Vector((0,0,-38)),44,1.7,angle)
 disc('Beacon',Vector(shade)+angle@Vector((0,0,-36)),39,4,angle)
-sweep('Tape',[(345,954,131),(357,965,132),(377,992,125),(381,1007,74),(371,1021,25),(100,1022,25)],2.1)
+sweep('Tape',[(384,873,131),(392,878,130),(394,906,129),(394,971,129),(395,1005,129),(395,1019,125),(395,1025,98),(395,1026,58)],2.1)
+pad('Ivory',(395,1028,51),(35,8,40),3)
+disc('Tape',(395,1024,51),10,9)
 # Nest of matchboxes. A few match sticks in one open drawer.
 for x in [-647,-504]:
     for k in range(4):
@@ -231,45 +284,59 @@ for i in range(19):
                 faces.append((n,n+3,n+4,n+1))
     g.add('Moss',v,faces)
     sweep('Ocean',v[1::3],.72,4)
-# Component tray with three cradles. Success lights are linked to replicated progress.
-pad('Cloth',(585,835,77),(257,322,137),17)
-pad('Tape',(585,835,147),(263,336,21),7)
-for dx in (-124,124):pad('Teal',(585+dx,835,175),(13,321,43),4)
-for dy in (-157,157):
-    pad('Teal',(585,835+dy,175),(261,14,43),4)
-    pad('Honey',(585,835+dy,197),(261,14,5),2)
+# Funnel with folded lips around the receiving area. Open front and low
+# gate allow throwing in a component, with a status light for each channel.
+pad('Night',(585,835,77),(250,322,133),14)
+for k in (-1,1):
+    pad('Honey',(585+k*118,835,82),(16,324,139),4)
+    pad('Teal',(585+k*125,835,105),(9,274,73),4)
+    for yy in range(749,939,16):
+        pad('Wire',(585+k*130,yy,104),(2,7,47),.9)
+pad('Teal',(585,835,147),(263,336,21),7)
+for dx in (-124,124):
+    pad('Teal',(585+dx,835,175),(13,321,43),4)
+    pad('Honey',(585+dx,835,197),(13,321,4),1.2)
+    for i in range(12):
+        pad('Tape',(585+dx,690+26*i,199.1),(11,14,.6),.22,R(-.37))
+pad('Teal',(585,992,175),(261,14,43),4)
+pad('Honey',(585,992,197),(261,14,5),2)
+for dx,w in [(-81,59),(-21,48),(62,101)]:
+    pad('Trim',(585+dx,835,160),(w,260,6),2)
+    for yy in (713,954):
+        pad('Wire',(585+dx,yy,164),(w-4,7,3),1.4)
+# Cable loom enters the side panel clear of the table and timber uprights.
+for i,mat in enumerate(('Tape','Vermilion')):
+    sweep(mat,[(451,808+i*18,87),(430,808+i*18,87),(418,808+i*18,96),
+               (417,808+i*18,147),(410,808+i*18,162),(393,808+i*18,167),
+               (377,808+i*18,160),(369,808+i*18,141),(357,808+i*18,137),
+               (337,808+i*18,138),(295,808+i*18,146),(227,809+i*18,139),
+               (146,810+i*18,142),(115,816+i*18,150),(102,850+i*12,151),(80,857+i*12,151)],3.1)
+    disc('Honey',(454,808+i*18,87),8,14,ry)
+pad('Wire',(585,671,107),(231,10,81),7)
+pad('Night',(585,664,107),(219,7,71),5)
+label('ПРИЁМ ДЕТАЛЕЙ',(585,658,121),22,'Ivory')
+label('БРОСЬТЕ В ЛОТОК',(585,658,93),13,'Fold')
 for i in [-1,0,1]:
-    pad('Hide',(585+71*i,835,160),(65,260,6),2)
-    pad('Honey',(585+71*i,671,85),(23,12,97),3)
-    for zz in [46,114]:rivet(585+71*i,664,zz)
-    pad('Tape',(585+71*i,661,83),(35,10,21),3)
-    pad('Beacon',(585+71*i,655,83),(17,3,5),1)
-label('I N P U T',(585,669,178),15)
-# Instruments on the right hand board. A laboratory wiring plan engraved in relief.
+    pad('Tape',(585+71*i,668,45),(49,13,22),3)
+    pad('Honey',(585+71*i,660,45),(39,5,14),1)
+    pad('Night',(585+71*i,656,45),(33,4,9),1)
+for i in [-1,1]:
+    for z in [80,133]:rivet(585+i*103,660,z)
+    pad('Wire',(585+i*100,843,17),(34,281,15),3)
+# Real gameplay parts are mounted on these recessed plaques by PopSet.
+# Rear board, card backs, face and lettering occupy distinct depths.
 RR=R(-pi/2)@rx
-pad('Wood',(742,462,243),(25,491,278),5)
-pad('Cloth',(727,462,243),(8,471,260),2)
-label('P O P      /      0 1',(721,462,342),30,'Ivory',RR)
-for i,s in enumerate(['AA','IC','36T']):
-    y=462+(1-i)*137
-    pad('Fold',(722,y,233),(5,121,149),2)
-    disc('Honey',(716,y,297),7,6,ry)
-    label(s,(718,y,183),17,'Tape',RR)
-    if i==0:
-        pad('Tape',(718,y,240),(5,30,67),1)
-        pad('Honey',(718,y,267),(5,30,15),1)
-        pad('Tape',(718,y,277),(5,13,6),1)
-    if i==1:
-        pad('Night',(718,y,240),(5,47,48),1)
-        for j in (-1,1):
-            for k in range(5):
-                pad('Honey',(716,y+30*j,220+10*k),(5,12,4),1)
-    if i==2:
-        ring('Night',(715,y,240),23,4,ry)
-        for j in range(10):
-            a=tau*j/10
-            pad('Night',(715,y+28*cos(a),240+28*sin(a)),(6,14,6),1,Matrix.Rotation(a,3,'X'))
-for j in (-1,1):sweep('Oat',[(713,462+j*91,238),(713,462+j*51,238)],1)
+pad('Wood',(742,418,243),(22,456,278),5)
+pad('Night',(727,418,243),(6,438,256),2)
+label('СОБЕРИТЕ ДЕТАЛИ',(721,418,339),27,'Ivory',RR)
+for i,s in enumerate(['БАТАРЕЙКА','МИКРОЧИП','ШЕСТЕРНЯ']):
+    y=418+(1-i)*137
+    pad('Honey',(720,y,228),(5,130,166),2)
+    pad('Fold',(715,y,228),(4,126,162),1.7)
+    label(s,(711,y,167),14,'Tape',RR)
+    for kk in (-1,1):disc('Honey',(711,y+kk*52,296),3,5,ry)
+    pad('Night',(711,y,241),(3,105,100),1.3)
+    pad('Honey',(710,y,183),(4,93,1.6),.5)
 # Garland. Cable with smooth sag and fluted amber shades.
 for i in range(9):
     x=-693+173*i
@@ -335,63 +402,34 @@ if nap_only:parts.args.remove('preview')
 g.save('Nap')
 if nap_only:parts.args.append('preview')
 
-# Three original screenprint-style relief posters hang in the frames over the sofa.
-# The narrow panorama traces a continuous estuary at dawn. Keep this print's
-# sample offset stable as the number of stitches on the rug changes.
-rng=random.Random(4715)
-for _ in range(5898):rng.random()
-def cut(m,pairs,depth,dx):
-    g.add(m,[(x+dx,-depth,z) for x,z in pairs],[tuple(range(len(pairs)))],False)
-def foliage(dx,x,z,a,L,W,depth,m):
-    # Fine contrasting central veins and slightly asymmetric tips.
-    p=Vector((x,z))
-    d=Vector((cos(a),sin(a)))
-    n=Vector((-d.y,d.x))
-    points=[]
-    for b in range(17):
-        t=b/16
-        mid=p+d*L*t+n*W*.41*sin(pi*t)
-        points.extend([mid+n*(.05+W*sin(t*pi)**.88),mid-n*(.05+W*.71*sin(t*pi)**.88)])
-    g.add(m,[(dx+u,-depth,v) for u,v in points],[(j,j+1,j+3,j+2) for j in range(0,32,2)],False)
-    sweep('Sand',[(dx+p.x+d.x*L*t+n.x*W*.41*sin(pi*t),-depth-2,p.y+d.y*L*t+n.y*W*.41*sin(pi*t)) for t in [j/12 for j in range(11)]],3.6,5)
+# Three individual full-bleed prints with normalized UVs, outside of the
+# lighting bake and slightly ahead of the original card stock in the frames.
 for i,anchor in enumerate([-.741,-.077,.584]):
-    dx=anchor*3600
-    pad('Sand',(dx,0,0),(1615,6,2494),1)
-    disc('Sun' if i!=1 else 'Coral',(dx+[338,-57,-290][i],-9,567),[245,372,238][i],7,n=72)
-    for s,m in enumerate(['Sky','Ocean','Palm','Indigo']):
-        coords=[]
-        for u in range(71):
-            x=-805+1610*u/70
-            q=(x+dx)/645
-            h=238-304*s+160*sin(q*1.61+s)+38*sin(q*3.28+s*5)+27*cos(q*10.26+s)
-            coords.extend([(x+dx,-20-s*5,h),(x+dx,-20-s*5,-1242)])
-        g.add(m, coords,[(j,j+1,j+3,j+2) for j in range(0,140,2)],False)
-    for j in range(23):
-        xp=[385,-88,-270][i]+rng.uniform(-85,85)
-        pad('Sun' if j%4 else 'Sand',(dx+xp,-41,-242-j*20),(rng.uniform(26,318),3,6),1,n=1)
-    for j in range(4):
-        x=dx+[-566,315,259][i]+rng.uniform(-167,166)
-        z=588+rng.uniform(-40,435)
-        f=rng.uniform(23,68)
-        sweep('Indigo',[(x-f,-47,z+16),(x-f*.45,-47,z+11),(x,-47,z-6),(x+.45*f,-47,z+16),(x+f,-47,z+21)],5.5,6)
-    for j in range(3):
-        side=-1 if i==0 or i==1 and j==2 else 1
-        root=Vector((side*(595+j*75),-1240))
-        stem=[]
-        for k in range(9):
-            t=k/8
-            p=root+Vector((-side*(509-j*178)*t*t,t*(764+j*309)))
-            stem.append((dx+p.x,-49,p.y))
-            if k%2==0 and k>0:
-                a=1.57+side*(.61+.43*sin(k+j))
-                foliage(dx,p.x,p.y,a,rng.uniform(188,373),rng.uniform(59,104),53+3*k+j,'Palm' if j%2==0 else 'Ocean')
-        sweep('Indigo',stem,10,5)
-g.save('Estuary')
-
+    x=anchor*3600
+    key='Print'+str(i+1)
+    m=bpy.data.materials.new(key)
+    m.use_nodes=True
+    img=m.node_tree.nodes.new('ShaderNodeTexImage')
+    img.image=bpy.data.images.load(str(here/(key+'.png')))
+    m.node_tree.links.new(img.outputs['Color'],m.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+    mesh=bpy.data.meshes.new(key)
+    mesh.from_pydata([(x/3600+u*1615/3600,-.004,v*2494/3600) for u,v in [(-.5,-.5),(.5,-.5),(.5,.5),(-.5,.5)]],[],[(0,1,2,3)])
+    mesh.materials.append(m)
+    uv=mesh.uv_layers.new(name='UV0')
+    for j,st in enumerate([(0,0),(1,0),(1,1),(0,1)]):uv.data[j].uv=st
+    ob=bpy.data.objects.new('SM_'+key,mesh)
+    sc.collection.objects.link(ob)
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active=ob
+    if not nap_only:
+        bpy.ops.export_scene.fbx(filepath=str(here/('SM_'+key+'.fbx')),use_selection=True,
+            object_types={'MESH'},axis_forward='-Y',axis_up='Z',bake_anim=False,
+            mesh_smooth_type='FACE',apply_unit_scale=True,use_triangles=True,add_leaf_bones=False)
+    ob.location.y=1.95
 # Separate the models for editing in Blender after exporting their own pivots.
 objects['Iris'].location=Vector((-49,901,249))/3600
 objects['Cell'].location=Vector((-31,829,151))/3600
-objects['Estuary'].location.y=1.95
 objects['Selvage'].location.y=-1.27
 objects['Nap'].location.x=.31
 for image in bpy.data.images:

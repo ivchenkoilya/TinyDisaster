@@ -25,7 +25,7 @@ namespace Studio
     const FVector Board(-18355,5370,2835);
     const FVector Panel(-18355,6270,2975);
     const FVector Remote(-1870,-5220,1695);
-    const FVector RemoteGrip(-2460,-4600,2470);
+    const FVector RemoteGrip(-2300,-4440,2860);
     const FVector Power(0,247,77);
     const TCHAR Rows[]=TEXT("1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM. /");
     const TCHAR Note[]=TEXT("FIELD NOTES / PRESSURE DATA / SAMPLE 05 / ");
@@ -120,7 +120,7 @@ FVector APopDevices::KeyPoint(TCHAR Ch)
     return I==INDEX_NONE?Studio::Board:Studio::Position(I);
 }
 FVector APopDevices::SwitchPoint(){return {-34138,2270,5260};}
-FVector APopDevices::BookPoint(int Index){return {-10640.+147.*Index,6500,3815};}
+FVector APopDevices::BookPoint(int Index){return {-10640.+168.*Index,6300,3815};}
 void APopDevices::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -170,6 +170,7 @@ void APopDevices::BeginPlay()
     for(int I=0;I<Studio::Count;++I)
         KeyBodies.Add(Solid(Studio::Position(I)-FVector(0,0,11),{109,105,22}));
     HandsetBody=Solid(Studio::Remote+FVector(0,0,43),{184,635,86});
+    for(int I=0;I<3;++I)BookBodies.Add(Solid(BookPoint(I),{128,567,714}));
     if(GetNetMode()==NM_DedicatedServer)return;
     Portal=Mesh(TEXT("PortalShell"),FVector::ZeroVector,FRotator(0,90,0));
     if(Portal->GetStaticMesh())
@@ -255,23 +256,23 @@ void APopDevices::RefreshDisplay(bool Awake)
     Studio::FInk D({935,-12,1088},{-1,0,0},{0,0,-1},{0,-1,0});
     if(Awake)
     {
-        const FColor Paper(183,225,227),Mint(49,209,153),Gold(255,147,55),Dim(48,99,112);
+        const FColor Paper(183,225,227),Accent(132,157,249),Gold(255,147,55),Dim(48,99,112);
         D.Box(0,0,1870,1015,FColor(4,10,17));
         D.Box(0,0,1870,132,FColor(10,29,42),.4);
-        for(int I=0;I<3;++I)D.Box(69+I*31,60,17,17,I==0?Gold:Mint,.75);
+        for(int I=0;I<3;++I)D.Box(69+I*31,60,17,17,I==0?Gold:Accent,.75);
         D.Text(TEXT("PARALLAX   /   LAB 05"),229,42,8.,Paper);
-        D.Text(TEXT("ONLINE"),1490,43,8.,Mint);
-        D.Box(66,230,236,15,Mint,.5);
+        D.Text(TEXT("ONLINE"),1490,43,8.,Accent);
+        D.Box(66,230,236,15,Accent,.5);
         D.Text(TEXT("WORK LOG"),68,285,9.,Dim);
         D.Text(Document.IsEmpty()?FString(TEXT("IDLE")):Document.Right(24),68,397,11.,Paper);
         D.Box(68,551,1728,4,Dim,.5);
-        D.Text(TEXT("INPUT"),68,630,9.,Mint);
+        D.Text(TEXT("INPUT"),68,630,9.,Accent);
         D.Text(Code.IsEmpty()?FString(TEXT("-")):Code.Right(8),68,765,21.,Gold);
         D.Box(1120,654,669,249,FColor(4,20,29),.5);
         for(int I=0;I<20;++I)
         {
             const int H=22+(I*61+(I+1)*(Document.Len()+Code.Len()*53))%148;
-            D.Box(1147+31*I,870-H,19,H,I==19?Gold:Mint,1.);
+            D.Box(1147+31*I,870-H,19,H,I==19?Gold:Accent,1.);
         }
     }
     else D.Box(0,0,1870,1015,FColor(1,2,3));
@@ -339,7 +340,7 @@ void APopDevices::Sense(UHouseLife* Life,double Time)
         bSwitch=true;
         ForceNetUpdate();
     }
-    if(V.Pose==3&&Time-V.Start>.45&&V.Seconds>.8f&&!bSwitch&&Power)
+    if(V.Pose==3&&Time-V.Start>1.45&&V.Seconds>.8f&&!bSwitch&&Power)
     {
         TVOn=true;
         ButtonUntil=Time+.42;
@@ -444,31 +445,42 @@ void APopDevices::Render(UHouseLife* Life,double Time,float Delta)
         LastMask=KeyMask;
         if(Legends)RefreshLegends();
     }
+    // Reach the handset at rest before lifting it. The same server clock
+    // specifies the contact frames for a guest joining during a pickup.
     const bool Held=Pose==3;
-    if(Held!=bDown)
+    const double AgeInPose=Time-V.Start,Remaining=V.End()-Time;
+    const double Lift=Held?FMath::SmoothStep(.57,1.45,AgeInPose)*FMath::SmoothStep(.46,1.29,Remaining):0.;
+    if((Lift>.001)!=bDown)
     {
-        bDown=Held;
-        HandsetBody->SetCollisionEnabled(Held?ECollisionEnabled::NoCollision:ECollisionEnabled::QueryAndPhysics);
+        bDown=Lift>.001;
+        HandsetBody->SetCollisionEnabled(bDown?ECollisionEnabled::NoCollision:ECollisionEnabled::QueryAndPhysics);
+    }
+    const bool Reading=Pose>=11&&Pose<=13;
+    const double Slide=Reading?FMath::SmoothStep(.19,.44,A)*(1.-FMath::SmoothStep(.62,.85,A)):0.;
+    const double Clear=FMath::SmoothStep(.45,.97,Slide);
+    for(int I=0;I<BookBodies.Num();++I)
+    {
+        if(!Reading||I!=Pose-11)
+        {
+            if(BookBodies[I]->GetRelativeLocation().Equals(BookPoint(I),.001))continue;
+            BookBodies[I]->SetRelativeLocationAndRotation(BookPoint(I),FRotator::ZeroRotator);
+            if(Volumes.IsValidIndex(I))Volumes[I]->SetRelativeLocationAndRotation(BookPoint(I),FRotator::ZeroRotator);
+            continue;
+        }
+        const FVector P=BookPoint(I)+FVector((-10075.-BookPoint(I).X)*Clear,-910.*Slide+196.*Clear,493.*Clear);
+        const FRotator Tilt(-9.*Clear,39.*Clear,-12.*Clear);
+        BookBodies[I]->SetRelativeLocationAndRotation(P,Tilt);
+        if(Volumes.IsValidIndex(I))Volumes[I]->SetRelativeLocationAndRotation(P,Tilt);
     }
     if(!Display)return;
     const bool Awake=Monitor(Time)&&Power;
     if(Awake!=bAwake||LastDocument!=Document||LastCode!=Code)RefreshDisplay(Awake);
 
     Rocker->SetRelativeRotation(FRotator(FMath::FInterpTo(float(Rocker->GetRelativeRotation().Pitch),LightOn?8.f:-8.f,Delta,18.f),0,0));
-    const FVector Target=Held?Studio::RemoteGrip:Studio::Remote;
-    const FVector Pos=FMath::VInterpTo(Handset->GetRelativeLocation(),Target,Delta,6.f);
-    const FRotator R=FMath::RInterpTo(Handset->GetRelativeRotation(),Held?FRotator(0,-10,14):FRotator::ZeroRotator,Delta,6.f);
+    const FVector Pos=FMath::Lerp(Studio::Remote,Studio::RemoteGrip,Lift)+FVector(0,0,145.*FMath::Sin(Lift*UE_PI));
+    const FRotator R(-5.*Lift,-16.*Lift,-9.*Lift);
     Handset->SetRelativeLocationAndRotation(Pos,R);
     Button->SetRelativeLocationAndRotation(Pos+R.RotateVector(Studio::Power-FVector(0,0,Time<ButtonUntil?10.:0.)),R);
-    const bool Reading=Pose>=11&&Pose<=13;
-    const float Slide=FMath::SmoothStep(.17f,.43f,float(A))*(1.f-FMath::SmoothStep(.67f,.87f,float(A)));
-    for(int I=0;I<Volumes.Num();++I)
-    {
-        const float F=Reading&&I==Pose-11?Slide:0.f;
-        const FVector P=BookPoint(I)+FVector(0,-1200*F,260*F);
-        const float Tilt=FMath::SmoothStep(.55f,.97f,F);
-        Volumes[I]->SetRelativeLocationAndRotation(P,FRotator(0,18.*Tilt,-9.*Tilt));
-    }
     Influence=0;LH=RH=FVector::ZeroVector;
     if(Pose==4&&V.To.Y>3600.)
     {
@@ -486,14 +498,27 @@ void APopDevices::Render(UHouseLife* Life,double Time,float Delta)
         RH=IsLeft?RestRight:Tip;
         Influence=1.f;
     }
-    else if(Held){RH=Pos+FVector(0,98,77);Influence=1.f;}
+    else if(Held)
+    {
+        // SK_ResidentHands uses wrist-relative, centimetre-space grip frames.
+        constexpr double Scale=6480./178.;
+        RH=Pos+R.RotateVector(FVector(-11.5,-3.4,3.5)*Scale);
+        GripAxis=R.Quaternion()*FRotationMatrix::MakeFromXY(FVector(0,1,0),FVector(0,0,-1)).ToQuat();
+        Influence=float(FMath::SmoothStep(.0,.5,AgeInPose)*FMath::SmoothStep(0.,.42,Remaining));
+    }
     else if(Pose==10){RH=SwitchPoint()+FVector(38,0,LightOn?-55:55);Influence=1.f;}
-    else if(Reading){RH=Volumes[Pose-11]->GetRelativeLocation()+FVector(72,-245,43);Influence=1.f;}
+    else if(Reading)
+    {
+        const auto& Book=Volumes[Pose-11]->GetRelativeTransform();
+        RH=Book.TransformPosition(FVector(3.5,-19.55,1.4)*(6480./178.));
+        GripAxis=Book.GetRotation()*FRotationMatrix::MakeFromXY(FVector(0,0,1),FVector(-1,0,0)).ToQuat();
+        Influence=1.f;
+    }
 }
-void APopDevices::Goals(FVector& Left,FVector& Right,float& Weight,int Pose,double Time) const
+void APopDevices::Goals(FVector& Left,FVector& Right,float& Weight,int Pose,double Time,FQuat& HandRotation) const
 {
     if(!Room.IsValid()||Room->OwnerTrip.Pose!=Pose)return;
-    Left=LH;Right=RH;Weight=Influence;
+    Left=LH;Right=RH;Weight=Influence;HandRotation=GripAxis;
     if(Pose>=10&&Pose<=13)
     {
         const float A=Room->OwnerTrip.Alpha(Time);

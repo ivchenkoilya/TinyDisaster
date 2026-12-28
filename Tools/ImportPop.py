@@ -58,8 +58,8 @@ assert lib.save_loaded_asset(m,False)
 
 materials={name:fetch('/Game/Surfaces/M_'+suffix) for name,suffix in
            dict(Kraft='Cardboard',Ivory='Ivory',Ink='Ink',Moss='Moss',Cork='P_Cork').items()}
-for key,rgb in dict(Teal=(.027,.174,.168),Vermilion=(.69,.077,.021),Beacon=(1.,.5,.18),
-                     Azure=(.03,.81,.77),Night=(.019,.034,.046),Indigo=(.14,.154,.178),
+for key,rgb in dict(Teal=(.070,.083,.155),Vermilion=(.69,.077,.021),Beacon=(1.,.5,.18),
+                     Azure=(.23,.51,.96),Night=(.019,.034,.046),Indigo=(.14,.154,.178),
                      Sky=(.42,.57,.66),Palm=(.02,.18,.196),Ocean=(.07,.36,.34),
                      Coral=(.796,.28,.10),Sun=(.965,.66,.245),Sand=(.93,.85,.67),
                      NaturalNap=(.248,.208,.17),AmberNap=(.32,.267,.21),CharcoalNap=(.18,.155,.139)).items():
@@ -70,12 +70,21 @@ for key,rgb in dict(Teal=(.027,.174,.168),Vermilion=(.69,.077,.021),Beacon=(1.,.
     out(node('Constant',-320,-64,r=.32 if ring else .87),'ROUGHNESS')
     if ring:out(node('Constant',-320,70,r=.26),'METALLIC')
     if key=='Beacon':out(vec(-470,180,(10.,5.,1.8)),'EMISSIVE_COLOR')
-    if key=='Azure':out(vec(-470,180,(.1,2.8,2.6)),'EMISSIVE_COLOR')
+    if key=='Azure':out(vec(-470,180,(.37,1.65,3.5)),'EMISSIVE_COLOR')
     if key.endswith('Nap'):mel.set_material_usage(m,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     assert lib.save_loaded_asset(m,False)
     materials[key]=m
 
-models=['SM_Den','SM_Iris','SM_Cell','SM_Selvage','SM_Nap','SM_Estuary','Dice']
+# ImportPrints.py supplies normalized, individually lit artwork.
+posters=[]
+for index in range(1,4):
+    key='Print'+str(index)
+    materials[key]=fetch(folder+'/M_'+key)
+    posters.append('SM_'+key)
+materials['Structure']=materials['Ink']
+models=['SM_Den','SM_Iris','SM_Cell','SM_Selvage','SM_Nap','Dice','SM_DeskProps','SM_Structure']+posters
+if '-TDInterior' in u.SystemLibrary.get_command_line():models=['SM_Den','SM_DeskProps','SM_Structure']+posters
+
 if '-TDPopDice' in u.SystemLibrary.get_command_line():models=['Dice']
 if '-TDRefreshPile' in u.SystemLibrary.get_command_line():models=['SM_Nap','Dice']
 for name in models:
@@ -107,6 +116,9 @@ for name in models:
             mat=materials.get(label) or fetch('/Game/Gear/M_Gear_'+label)
         slots[i]=props(slot.copy(),material_interface=mat)
     props(mesh,static_materials=slots)
+    if name in ('SM_DeskProps','SM_Structure'):
+        props(mesh.get_editor_property('body_setup'),collision_trace_flag=u.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE,
+              double_sided_geometry=True)
     bounds=mesh.get_bounds()
     print('TD_POP_ASSET',name,keys,bounds.origin,bounds.box_extent)
     if name=='SM_Nap':
@@ -117,4 +129,25 @@ for name in models:
         meshes.add_simple_collisions(mesh,u.ScriptCollisionShapeType.BOX)
         assert meshes.get_simple_collision_count(mesh)==1
     assert lib.save_loaded_asset(mesh,False)
+if '-TDInterior' in u.SystemLibrary.get_command_line():
+    # Load the map's two updated layers without the rest of Import.py.
+    for source,name in (('Workshop','BenchDetail'),('Kit','Access')):
+        dest='/Game/Room'
+        info=fetch(dest+'/'+name).get_editor_property('asset_import_data')
+        props(info,import_uniform_scale=36.)
+        props(opts.get_editor_property('static_mesh_import_data'),build_nanite=True)
+        task=props(u.AssetImportTask(),filename=str(root/source/(name+'.fbx')),destination_path=dest,
+                   options=opts,factory=u.FbxFactory(),automated=True,save=False,replace_existing=True,
+                   replace_existing_settings=True)
+        tools.import_asset_tasks([task])
+        assert task.imported_object_paths,name
+        mesh=fetch(dest+'/'+name)
+        slots=list(mesh.get_editor_property('static_materials'))
+        for i,slot in enumerate(slots):
+            label=str(slot.get_editor_property('material_slot_name')).split('.')[0]
+            slots[i]=props(slot.copy(),material_interface=fetch('/Game/Surfaces/M_'+label))
+        props(mesh,static_materials=slots)
+        props(mesh.get_editor_property('body_setup'),collision_trace_flag=u.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        assert lib.save_loaded_asset(mesh,False)
+        print('TD_POP_REFRESHED',name,mesh.get_bounds())
 print('TD_POP_IMPORTED')

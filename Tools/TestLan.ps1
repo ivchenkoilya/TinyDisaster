@@ -129,12 +129,12 @@ if($Pop){
     foreach($I in 0,1){
         $Log=$Records[$I]
         if(Select-String -LiteralPath $Log -Pattern 'TD net FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
-        $Expected="TD guest PASS seat=$I calls="+(9*$I)+" mask=1 items=34"
+        $Expected="TD guest PASS seat=$I calls="+(3*$I)+" mask=1 items=34"
         if(!(Select-String -LiteralPath $Log -Pattern $Expected -Quiet)){throw "Guest interaction not confirmed in $Log"}
     }
-    $Actions=(Select-String -LiteralPath $Records[1] -Pattern 'TD guest E #\d+ action=(\w+)').Matches | ForEach-Object {$_.Groups[1].Value}
-    if(($Actions -join ',') -ne 'ladder,escape,escape,escape,escape,escape,escape,pickup,deposit'){throw 'Unexpected guest E sequence'}
-    Write-Host 'TD guest validated client ladder, six escape presses, pickup and deposit'
+    $Actions=(Select-String -LiteralPath $Records[1] -Pattern 'TD guest [WE] #\d+ action=(\w+)').Matches | ForEach-Object {$_.Groups[1].Value}
+    if(($Actions -join ',') -ne 'ladder,pickup,deposit'){throw 'Unexpected guest interaction sequence'}
+    Write-Host 'TD guest validated client ladder, walk through vacuum, pickup and deposit'
 }elseif($Reconnect){
     if(!(Select-String -LiteralPath $Records[0] -Pattern 'TD logout players=3' -Quiet)){throw 'Missing disconnect'}
     $Vacated=0

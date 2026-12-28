@@ -25,7 +25,7 @@ namespace HouseArt
 {
     constexpr int Count=3;
     const FVector Home[]={{-7930,-3700,0},{1270,-1900,1354},{-3010,-5370,1640}};
-    const FVector Away[]={{-6660,-2880,0},{2380,-1810,1354},{-600,-5360,1640}};
+    const FVector Away[]={{-6660,-2880,0},{1410,-510,1354},{-1030,-5360,1640}};
     const FVector TV(299,7365,3654);
     const FVector Laptop(-18355,5960,3500);
 }
@@ -193,8 +193,8 @@ void UHouseLife::TouchCurtain(float Dt)
         const FVector P=It->GetActorLocation();
         const double End=FMath::Abs(P.Y);
         const double Side=FMath::Abs(P.X+18360.);
-        if((P.X>5030.&&P.X<6800.&&End>1100.&&End<6220.) ||
-           (P.Y< -6590.&&P.Y> -8310.&&Side>1100.&&Side<6220.))
+        if((P.X>4510.&&P.X<7300.&&End<7080.) ||
+           (P.Y< -6040.&&P.Y> -8840.&&Side<7080.))
             Positions[It->Seat]=P;
     }
     static const FName Keys[]={TEXT("Contact0"),TEXT("Contact1"),TEXT("Contact2"),TEXT("Contact3")};
@@ -251,11 +251,18 @@ void UHouseLife::Visuals(float Dt,double T)
 {
     if(!Rotor)return;
     if(!Devices.IsValid())Devices=APopDevices::Find(GetWorld());
+    const bool Stool=OwnerTrip.Pose==7&&OwnerTrip.To.Y<0;
+    const int Manipulated=Stool?0:(OwnerTrip.Pose==6?(OwnerTrip.To.Y<-2700?2:1):INDEX_NONE);
     for(int I=0;I<HouseArt::Count;++I)
     {
         const float Target=(Moved&(1<<I))?1.f:0.f;
         if(PropBlend[I]==Target)continue;
-        PropBlend[I]=FMath::FInterpConstantTo(PropBlend[I],Target,Dt,I?.72f:.5f);
+        if(I==Manipulated&&OwnerTrip.Alpha(T)>=.28f)
+        {
+            const float Phase=FMath::Clamp((OwnerTrip.Alpha(T)-.28f)/.42f,0.f,1.f);
+            PropBlend[I]=FMath::Lerp(1.f-Target,Target,Phase);
+        }
+        else PropBlend[I]=FMath::FInterpConstantTo(PropBlend[I],Target,Dt,I?.72f:.5f);
         const float A=FMath::SmoothStep(0.f,1.f,PropBlend[I]);
         auto Pos=FMath::Lerp(HouseArt::Home[I],HouseArt::Away[I],A);
         if(I)Pos.Z+=FMath::Sin(A*UE_PI)*(I==1?522.:775.);
@@ -321,8 +328,28 @@ void UHouseLife::Visuals(float Dt,double T)
     const float Gait=FMath::Fmod(float(OwnerTrip.Gait+FVector::Dist2D(OwnerTrip.From,OwnerTrip.Point(T)))/5315.f,1.f);
     FVector Left=FVector::ZeroVector,Right=FVector::ZeroVector;
     float Weight=0;
-    if(Devices.IsValid())Devices->Goals(Left,Right,Weight,OwnerTrip.Pose,T);
-    ResidentArt->SetHands(Left,Right,Weight);
+    FQuat Axis=FQuat::Identity;
+    if(Devices.IsValid())Devices->Goals(Left,Right,Weight,OwnerTrip.Pose,T,Axis);
+    if(Manipulated!=INDEX_NONE)
+    {
+        // Fingers land before the server starts moving the load and release
+        // after the last frame. Targets share the same motion as collision.
+        const FVector Prop=Props[Manipulated]->GetComponentLocation();
+        const FVector Face=FRotator(0,OwnerTrip.Yaw,0).Vector();
+        const FVector Across=FVector::CrossProduct(FVector::UpVector,Face);
+        const double Height=Stool?1608.:(Manipulated==1?188.:538.);
+        const FVector Top=Prop+FVector(0,0,Height)-Face*(Stool?155.:130.);
+        Left=Top-Across*(Stool?303.:238.);
+        Right=Top+Across*(Stool?303.:238.);
+        Weight=FMath::SmoothStep(.05f,.28f,A)*(1.f-FMath::SmoothStep(.71f,.95f,A));
+    }
+    else if(OwnerTrip.Pose==14)
+    {
+        Left=Leaf->GetComponentTransform().TransformPosition(FVector(-258,-2530,3636));
+        Weight=FMath::SmoothStep(.03f,.26f,A)*(1.f-FMath::SmoothStep(.36f,.52f,A));
+    }
+    ResidentArt->SetHands(Left,Right,Weight,Axis,Stool);
+    ResidentArt->LookAt(IsValid(Watched)?Watched->GetActorLocation():FVector::ZeroVector);
     ResidentArt->Animate(Dt,float(T),Walking?OwnerTrip.Speed():0.f,OwnerTrip.Pose,Walking?Gait:A);
     if(Cat.Pose!=255)CatArt->Animate(Dt,float(T),Cat.Speed(),Cat.Pose,Cat.Alpha(T));
     const bool Rumble=(Cat.Pose==2||Cat.Pose==3)&&!bInMenu;

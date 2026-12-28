@@ -29,6 +29,7 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
     UPROPERTY(ReplicatedUsing=ShowItem) uint8 Kind=0;
     UPROPERTY(Replicated) int32 Contract=0;
+    uint8 Remaining=100;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     UFUNCTION() void ShowItem();
     static AFieldDrop* Place(UWorld* World,uint8 Id,FVector Origin,int32 Round=0);
@@ -48,7 +49,12 @@ public:
     UPROPERTY(Replicated) TArray<uint8> Cells;
     UPROPERTY(Replicated) bool bLight=false;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Icons;
-    bool Has(uint8 Id) const {return Id==6||Cells.Contains(Id);}
+    UPROPERTY(Replicated) TArray<uint8> Condition;
+    static bool Durable(uint8 Id){return Id==1||Id==2||Id==3||Id==5;}
+    int HealthAt(int Index) const {return Condition.IsValidIndex(Index)?Condition[Index]:100;}
+    bool Has(uint8 Id) const;
+    void Wear(uint8 Id,int Amount);
+    UFUNCTION(Server,Reliable) void ServerRepair(uint8 Slot,uint8 Id);
     uint8 At(int32 Index) const {return Cells.IsValidIndex(Index)?Cells[Index]:0;}
     int32 Weight() const;
     bool Fits(uint8 Id) const;
@@ -59,7 +65,7 @@ public:
     bool SubmitNut();
     void ResetCargo();
     void Commit();
-    void Restore(const TArray<uint8>& Saved);
+    void Restore(const TArray<uint8>& Saved,const TArray<uint8>& Health={});
     UFUNCTION(Server,Reliable) void ServerMove(uint8 From,uint8 To,uint8 Expected);
     UFUNCTION(Server,Reliable) void ServerUse(uint8 Cell,uint8 Expected);
     UFUNCTION(Server,Reliable) void ServerDrop(uint8 Cell,uint8 Expected,bool bPass);
@@ -72,6 +78,7 @@ private:
     ATinyCharacter* OwnerHero() const;
     bool Allowed() const;
     bool bOrdered=false;
-    float KitTime=0.f;
+    float KitTime=0.f, LampSeconds=0.f;
+    int ActiveCell=INDEX_NONE;
     double NextAction=0.;
 };

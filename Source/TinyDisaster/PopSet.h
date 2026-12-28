@@ -17,6 +17,7 @@ public:
     virtual void TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFunction* Tick) override;
 private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Display;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Indicators;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Dial;
     UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Flux;
     float Energy = 0.f;

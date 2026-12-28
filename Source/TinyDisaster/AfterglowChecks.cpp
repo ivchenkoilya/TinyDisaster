@@ -1,0 +1,86 @@
+#include "TinyController.h"
+#include "TinyCharacter.h"
+#include "TinyItem.h"
+#include "TinyMode.h"
+#include "FieldPack.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "EngineUtils.h"
+#include "UnrealClient.h"
+
+void ATinyController::CheckAfterglow(float Dt)
+{
+#if !UE_BUILD_SHIPPING
+    if(TestStep<0)return;
+    auto* Hero=Cast<ATinyCharacter>(GetPawn());
+    auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>();
+    auto* State=GetWorld()->GetGameState<ATinyState>();
+    TimeInGame+=Dt;Duration+=Dt;
+    auto Fail=[&](const TCHAR* Reason)
+    {
+        UE_LOG(LogTemp,Error,TEXT("TD afterglow FAIL step=%d %s"),TestStep,Reason);
+        TestStep=-1;FPlatformMisc::RequestExit(false);
+    };
+    if(TimeInGame>22.f){Fail(TEXT("timeout"));return;}
+    if(!Hero||!State||!Profile||!Mode||Duration<.65f)return;
+    auto* Pack=Hero->Pack.Get();
+    auto Shot=[](const TCHAR* Name)
+    {
+        if(!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("Screenshots"),Name),true,false);
+    };
+    auto Next=[&](){++TestStep;Duration=0;};
+    ATinyItem* Chip=nullptr;
+    for(TActorIterator<ATinyItem> It(GetWorld());It;++It)if(It->MissionPart==2)Chip=*It;
+    switch(TestStep)
+    {
+    case 0:
+    {
+        FString Code=Mode->Invitation(),Endpoint=Mode->DecodeRoom(Code),Host,Options,Error;
+        if(!Endpoint.Split(TEXT("?"),&Host,&Options)||!Mode->DecodeRoom(Code+TEXT("?bad")).IsEmpty())
+        {Fail(TEXT("room code"));return;}
+        FUniqueNetIdRepl Empty;
+        Mode->PreLogin(TEXT("?Invite=invalid"),TEXT("127.0.0.1"),Empty,Error);
+        if(!Error.Contains(TEXT("Invalid invitation"))){Fail(TEXT("wrong ticket admitted"));return;}
+        Error.Reset();
+        Mode->PreLogin(TEXT("?")+Options,TEXT("127.0.0.1"),Empty,Error);
+        if(!Error.IsEmpty()){Fail(TEXT("ticket rejected"));return;}
+        Pack->Wear(1,32);
+        Pack->ServerMove(0,5,1);
+        if(Pack->HealthAt(5)!=68||Profile->Condition!=Pack->Condition){Fail(TEXT("wear changed after reorder"));return;}
+        Pack->Wear(1,80);
+        if(Pack->Has(1)){Fail(TEXT("broken hook"));return;}
+        Pack->ServerRepair(5,1);
+        if(!Pack->Has(1)||Pack->HealthAt(5)!=100){Fail(TEXT("bench repair"));return;}
+        Pack->Wear(1,16);Selection=5;Inventory();SetPause(false);Next();break;
+    }
+    case 1:
+        Shot(TEXT("Repair.png"));Next();break;
+    case 2:
+        ResumePlay();Hero->SetActorLocationAndRotation(FVector(-2105,-4980,116),FRotator(0,-90,0),false,nullptr,ETeleportType::TeleportPhysics);
+        SetControlRotation(FRotator(8,-90,0));Next();break;
+    case 3:
+        if(!Chip||!Chip->SetGrip(Hero)){Fail(TEXT("chip unavailable"));return;}
+        Hero->Carry=Chip;
+        Next();break;
+    case 4:
+        Hero->Drop(true,false);
+        if(Hero->Carry){Fail(TEXT("throw clearance"));return;}
+        Next();break;
+    case 5:
+        if(Chip)
+        {
+            if(Duration>2.f)
+            {
+                UE_LOG(LogTemp,Display,TEXT("TD afterglow end %s"),*Chip->GetActorLocation().ToString());
+                Fail(TEXT("tray missed"));
+            }
+            return;
+        }
+        if(State->DeliveredMask!=2){Fail(TEXT("wrong credit"));return;}
+        Shot(TEXT("Delivery.png"));Next();break;
+    case 6:
+        UE_LOG(LogTemp,Display,TEXT("TD afterglow PASS invite gate, broken gear, repair, inventory order, physics delivery"));
+        TestStep=-1;FPlatformMisc::RequestExit(false);break;
+    }
+#endif
+}

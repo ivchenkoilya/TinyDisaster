@@ -18,8 +18,6 @@ struct FVacuumPassenger
 {
     GENERATED_BODY()
     UPROPERTY() TObjectPtr<ATinyCharacter> Hero = nullptr;
-    UPROPERTY() uint8 Struggles = 0;
-    UPROPERTY() uint8 Pattern = 0;
     UPROPERTY() int32 Position = 0;
 };
 
@@ -44,6 +42,8 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Disasters") EDisasterPhase Phase = EDisasterPhase::Docked;
     float Remaining() const;
     bool IsTrapped(const ATinyCharacter* Hero) const;
+    static FVector BinOrigin();
+    static FVector BinSpawn(int Slot);
     FVector PassengerPosition(int32 Slot) const;
     bool CanRescue(const ATinyCharacter* Hero) const;
     float EscapeProgress(const ATinyCharacter* Hero) const;
@@ -64,7 +64,10 @@ private:
     UPROPERTY(Replicated) float Heading = -90;
     UPROPERTY(Replicated) TArray<FVacuumPassenger> Passengers;
     TMap<TWeakObjectPtr<ATinyCharacter>, double> Grace;
-    TMap<TWeakObjectPtr<ATinyCharacter>, double> LastPress;
+    TArray<UStaticMeshComponent*> Dust;
+    TArray<class UPointLightComponent*> ChamberLights;
+    void BuildChamber();
+    void AnimateChamber();
     TArray<FVector> Path;
     TArray<FVector> Trail;
     int32 Leg = 0;

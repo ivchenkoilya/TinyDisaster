@@ -23,7 +23,7 @@ bool UHouseLife::CatPath(const FVector& A,const FVector& B) const
 }
 bool UHouseLife::Suspect(const ATinyCharacter* Hero,bool bWatch) const
 {
-    if(!IsValid(Hero)||!Hero->CanAct()||!Hero->GetController()||Hero->Casualty||Hero->bIsCrouched||
+    if(!IsValid(Hero)||!Hero->CanAct()||!Hero->GetController()||Hero->Casualty||
        Protection.FindRef(Hero)>Now()||StepGrace.FindRef(Hero)>Now())return false;
     const FVector P=Hero->GetActorLocation();
     if(P.Z>330.||Sheltered(P))return false;
@@ -31,13 +31,9 @@ bool UHouseLife::Suspect(const ATinyCharacter* Hero,bool bWatch) const
     const FVector R=P-Face;
     const double Radius=Active(EHouseEvent::Alert)?6900.:4200.;
     if(R.Size2D()>Radius)return false;
-    if(!bWatch)
-    {
-        const double V=Hero->GetVelocity().Size2D();
-        const double Dot=FVector::DotProduct(FRotator(0,Cat.Yaw,0).Vector(),R.GetSafeNormal2D());
-        if(V<76.&&R.Size2D()>1500.)return false;
-        if(Dot<-.24&&V<435.)return false;
-    }
+    // Losing sight immediately cancels a swipe even while the meter decays.
+    if(!bWatch&&Awareness(Hero,true)<.85f)return false;
+    if(Hero->bIsCrouched&&R.Size2D()>1450.)return false;
     return !GetWorld()->LineTraceTestByObjectType(Face,P,FCollisionObjectQueryParams(ECC_WorldStatic));
 }
 void UHouseLife::Hear(const FVector& Where,bool bThrown)
@@ -53,7 +49,7 @@ void UHouseLife::Hear(const FVector& Where,bool bThrown)
     if(bThrown)
     {
         Prey.Reset();
-        SafeUntil=T+6.;
+        SafeUntil=NextCuriosity=T+6.;
         NextSense=0;
     }
 }
@@ -214,23 +210,38 @@ void UHouseLife::Animal(double T)
         SetCat(5,B,FMath::Max(.28f,float(FVector::Dist2D(P,B)/2300.)),Yaw);
         return;
     }
-    if(T>=SafeUntil&&(bForced||Alerted||(T>=QuietUntil&&!Present()))&&Cat.Pose!=2&&Cat.Pose!=9&&Robot()->Phase!=EDisasterPhase::Cleaning&&
-       (Alert.Kind==EHouseEvent::Quiet||Alerted))
+    // Looking and waking are allowed even during the grace window; only
+    // physical pursuit spends a hazard slot. A lure always takes precedence.
+    const bool QuietRoom=Alert.Kind==EHouseEvent::Quiet||Alerted;
+    if(T>=SafeUntil&&QuietRoom&&Robot()->Phase==EDisasterPhase::Docked&&
+       (bForced||Alerted||!Present()||FVector::Dist2D(OwnerTrip.Point(T),P)>4700.))
     {
         double Best=DBL_MAX;
         for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
         {
-            if(!Suspect(*It,false))continue;
+            if(!Suspect(*It,false)||It->Seat>=4||T-Attention[It->Seat].LastCat>.18)continue;
             const double D=FVector::DistSquared2D(It->GetActorLocation(),P);
             if(D<Best){Best=D;Prey=*It;}
         }
         if(auto* Target=Prey.Get())
         {
-            PressTime=T+(Alerted?6.:4.);
-            SetCat(4,P,Alerted?1.35f:2.f,(Target->GetActorLocation()-P).Rotation().Yaw);
+            PressTime=T+(Alerted?6.:4.8);
+            SetCat(4,P,Alerted?1.25f:1.7f,(Target->GetActorLocation()-P).Rotation().Yaw);
             Cue(5,P);
             return;
         }
+    }
+    if(auto* Subject=CatFocus.Get();Subject&&T>=NextCuriosity&&Awareness(Subject,true)>.30f&&
+       Robot()->Phase!=EDisasterPhase::Cleaning)
+    {
+        const float Turn=float((Subject->GetActorLocation()-P).Rotation().Yaw);
+        if(Cat.Pose!=4||T>=Cat.End()||FMath::Abs(FMath::FindDeltaAngleDegrees(Cat.Yaw,Turn))>16.f)
+        {
+            if(Cat.Pose==2)Cue(5,P);
+            SetCat(4,P,1.8f,Turn);
+        }
+        NextCuriosity=T+.42;
+        return;
     }
     if(T<Cat.End())return;
     if(Cat.Pose==9||Cat.Pose==8)

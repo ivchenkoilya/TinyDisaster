@@ -43,8 +43,7 @@ void ATinyController::CheckNetwork(float Dt)
     const bool bFull=Leader&&Team[1]&&Team[2]&&Team[3];
     if(FParse::Param(FCommandLine::Get(),TEXT("TDGuest")))
     {
-        // The server only sets up starting positions. Climbing, escaping,
-        // picking up and delivering must all arrive via the guest's E action.
+        // The server stages positions. The guest supplies all traversal and interaction input.
         if(TestStep==12){if(Elapsed>2.)FPlatformMisc::RequestExit(false);return;}
         auto* Guest=Team[1];
         if(!Leader || !Guest || !Guest->Climb || LocalHero!=(bHost?Leader:Guest))
@@ -66,16 +65,13 @@ void ATinyController::CheckNetwork(float Dt)
             Guest->ForceNetUpdate();
         };
         static int32 Calls=0;
-        static double LastAction=-10.;
         auto Press=[&](const TCHAR* Purpose)
         {
             if(bHost || Screen!=0 || !LocalHero->IsLocallyControlled() || LocalHero->HasAuthority())
             {Fail(TEXT("not an autonomous guest"));return;}
             ++Calls;
-            LastAction=Now;
             UE_LOG(LogTemp,Display,TEXT("TD guest E #%d action=%s at=%s"),Calls,Purpose,*Point.ToString());
-            if(Manager->IsTrapped(LocalHero))ServerStruggle(Manager->EscapeKey(LocalHero));
-            else LocalHero->Interact();
+            LocalHero->Interact();
         };
         if(TestStep>0 && Elapsed>19.)
         {
@@ -112,7 +108,11 @@ void ATinyController::CheckNetwork(float Dt)
             Next();break;
         case 2:
             if(!bHost && !Calls && Elapsed>.4 && Move->IsMovingOnGround() && Guest->Climb->CanClimb())
-                Press(TEXT("ladder"));
+            {
+                ++Calls;
+                UE_LOG(LogTemp,Display,TEXT("TD guest W #%d action=ladder at=%s"),Calls,*Point.ToString());
+                Guest->Climb->ServerDrive(1);
+            }
             if(!Guest->Climb->IsClimbing())return;
             Next();break;
         case 3:
@@ -136,13 +136,12 @@ void ATinyController::CheckNetwork(float Dt)
             if(Elapsed<.45)return;
             if(Manager->IsTrapped(Guest))
             {
-                if(Move->MovementMode!=MOVE_None || FVector::Dist2D(Point,Manager->GetActorLocation())>760.)
-                {Fail(TEXT("passenger moved off vacuum"));return;}
-                if(Manager->EscapeProgress(Guest)>.8f)Samples=1;
-                if(!bHost && Calls<7 && Now-LastAction>.26)Press(TEXT("escape"));
+                if(Manager->EscapeProgress(Guest)>.55f)Samples=1;
+                if(!bHost&&FVector::Dist2D(Point,Manager->BinOrigin())<1450.)
+                    LocalHero->AddMovementInput((Manager->BinOrigin()+FVector(1020,0,0)-Point).GetSafeNormal2D());
                 return;
             }
-            if(!Samples || (!bHost && Calls!=7) || Manager->Phase!=EDisasterPhase::Cleaning)
+            if(!Samples || (!bHost && Calls!=1) || Manager->Phase!=EDisasterPhase::Cleaning)
             {Fail(TEXT("unexpected release"));return;}
             if(Move->MovementMode==MOVE_None || !Move->IsMovingOnGround() || Point.Z<0.)return;
             UE_LOG(LogTemp,Display,TEXT("TD guest escaped at=%s"),*Point.ToString());
@@ -164,7 +163,7 @@ void ATinyController::CheckNetwork(float Dt)
             Next();break;
         case 8:
             if(!Battery)return;
-            if(!bHost && Calls==7)
+            if(!bHost && Calls==1)
             {
                 SetControlRotation((Battery->GetActorLocation()-Guest->GetPawnViewLocation()).Rotation());
                 if(Elapsed>.7 && Guest->Target()==Battery)Press(TEXT("pickup"));
@@ -180,7 +179,7 @@ void ATinyController::CheckNetwork(float Dt)
             else if(!State->AtCrate(Point))return;
             Next();break;
         case 10:
-            if(!bHost && Calls==8 && Elapsed>.5 && Guest->Carry && State->AtCrate(Point))
+            if(!bHost && Calls==2 && Elapsed>.5 && Guest->Carry && State->AtCrate(Point))
                 Press(TEXT("deposit"));
             if(State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)return;
             Next();break;
@@ -188,7 +187,7 @@ void ATinyController::CheckNetwork(float Dt)
             // Give the host time to validate its state before the client's
             // normal disconnect removes the only remote player.
             if(Elapsed<(bHost?.55:1.4))return;
-            if(Calls!=(bHost?0:9) || State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)
+            if(Calls!=(bHost?0:3) || State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)
             {Fail(TEXT("guest delivery invariant"));return;}
             UE_LOG(LogTemp,Display,TEXT("TD guest PASS seat=%d calls=%d mask=1 items=34"),LocalSeat,Calls);
             if(bHost)Next();
@@ -431,7 +430,7 @@ void ATinyController::CheckNetwork(float Dt)
         break;
     case 2:
         if(Elapsed<1.3 || !Leader->GetCharacterMovement()->IsMovingOnGround())return;
-        Leader->Interact();
+        Leader->Climb->ServerDrive(1);
         if(!Leader->Climb || !Leader->Climb->IsClimbing()){Fail(TEXT("ladder rejected"));return;}
         Next();
         break;
@@ -453,7 +452,7 @@ void ATinyController::CheckNetwork(float Dt)
     case 6:
     {
             if(Elapsed<1.4)return;
-        const FVector Lip=Leader->GetActorLocation();
+        const FVector Lip=Manager->PassengerPosition(0);
         const FVector Out=(Lip-Manager->GetActorLocation()).GetSafeNormal2D();
         Stage(Team[1],Lip+Out*550.,(-Out).Rotation().Yaw);
         if(!Manager->IsTrapped(Leader) || !Manager->CanRescue(Team[1]) ||

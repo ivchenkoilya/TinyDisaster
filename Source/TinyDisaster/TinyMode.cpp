@@ -57,6 +57,12 @@ bool ATinyMode::IsTitle() const
 void ATinyMode::InitGameState()
 {
     Super::InitGameState();
+    if(UGameplayStatics::HasOption(OptionsString,TEXT("PrivateRoom")))
+        Ticket=FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(24);
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDAfterglow")))
+        Ticket=FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(24);
+#endif
     if(auto* BP=LoadClass<ATinyCharacter>(nullptr,TEXT("/Game/Room/BP_Explorer.BP_Explorer_C")))DefaultPawnClass=BP;
     GetGameState<ATinyState>()->Mission=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Mission"),0),0,ATinyState::MissionCount-1);
     GetGameState<ATinyState>()->bLobby=UGameplayStatics::HasOption(OptionsString,TEXT("Room"));
@@ -65,6 +71,8 @@ void ATinyMode::PreLogin(const FString& Options,const FString& Address,const FUn
 {
     Super::PreLogin(Options,Address,Id,Error);
     if(!Error.IsEmpty())return;
+    if(!Ticket.IsEmpty()&&UGameplayStatics::ParseOption(Options,TEXT("Invite"))!=Ticket)
+    {Error=TEXT("Invalid invitation");return;}
     if(const auto* State=GetGameState<ATinyState>();State && State->DeliveredMask==7)
     {
         Error=TEXT("Expedition finished");
@@ -102,7 +110,7 @@ void ATinyMode::RestartPlayer(AController* NewPlayer)
     {
         Hero->Seat=Seat;
         TArray<uint8> Saved;
-        if(Issued.RemoveAndCopyValue(Seat,Saved))Hero->Pack->Restore(Saved);
+        if(Issued.RemoveAndCopyValue(Seat,Saved))Hero->Pack->Restore(Saved,IssuedCondition.FindRef(Seat));
         if(IsTitle()||GetGameState<ATinyState>()->bLobby)Hero->GetCharacterMovement()->DisableMovement();
     }
 }
@@ -111,6 +119,7 @@ void ATinyMode::RestartPlayer(AController* NewPlayer)
 void ATinyMode::ReturnPack(ATinyCharacter* Hero)
 {
     if(!Hero||!Hero->Pack||Issued.Contains(Hero->Seat))return;
+    IssuedCondition.Add(Hero->Seat,Hero->Pack->Condition);
     auto& Left=Issued.Add(Hero->Seat,Hero->Pack->Cells);
     auto* State=GetGameState<ATinyState>();
     for(uint8& Id:Left)
@@ -217,13 +226,27 @@ void ATinyMode::StartExpedition()
     const int Num=(State->Mission==0||State->Mission==10)?3:((State->Mission==1||State->Mission==4||State->Mission==5||State->Mission==6||State->Mission==8)?1:0);
     for(int32 I=0;I<Num;++I)
     {
-        int32 Slot=FMath::RandRange(0,2);
-        if(State->Round>1 && FVector::DistSquared2D(Homes[I].GetLocation(),Pools[I][Slot])<16.)Slot=(Slot+1)%3;
         FLooseItem Spec;
+        int32 Slot=FMath::RandRange(0,2);
+        if(State->Mission==10&&I==0)
+        {
+            // The power cell now lives on a raised lookout across the apartment.
+            static const FVector Perches[]={{-27720,-6150,1645},{-14570,-4795,1982},{-27990,-6400,1645}};
+            for(int Attempt=0;Attempt<3;++Attempt)
+            {
+                const FVector High=Perches[(Slot+Attempt)%3];
+                FHitResult Floor;
+                if(GetWorld()->LineTraceSingleByObjectType(Floor,High+FVector(0,0,180),High-FVector(0,0,140),
+                    FCollisionObjectQueryParams(ECC_WorldStatic))&&Floor.ImpactNormal.Z>.9&&
+                    (State->Round==1||FVector::Dist2D(Homes[I].GetLocation(),High)>125))
+                {Spec.Center=Floor.ImpactPoint+FVector(0,0,Raise[I]+4);break;}
+            }
+        }
+        if(State->Round>1 && FVector::DistSquared2D(Homes[I].GetLocation(),Pools[I][Slot])<16.)Slot=(Slot+1)%3;
         Spec.Model=Models[I];
         Spec.Label=Names[I];
         Spec.Mass=Weights[I];
-        Spec.Center=Pools[I][Slot]+FVector(0,0,Raise[I]);
+        if(Spec.Center.IsNearlyZero())Spec.Center=Pools[I][Slot]+FVector(0,0,Raise[I]);
         if(State->Mission==5||State->Mission==8)
         {
             const FVector CatSpots[]={{-7080,-1610,20},{-5540,1250,20},{-8310,430,20}};
@@ -310,16 +333,27 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
     }
     ATinyItem* Item=Hero->Carry.Get();
     if(!State||State->bLobby||!Item||Item->Holder!=Hero||!ATinyState::AtCrate(Hero->GetActorLocation()))return false;
+    return AcceptPart(Item,Hero);
+}
+bool ATinyMode::AcceptPart(ATinyItem* Item,ATinyCharacter* Hero)
+{
+    auto* State=GetGameState<ATinyState>();
+    if(!HasAuthority()||!State||State->bLobby||State->DeliveredMask==7||!IsValid(Item)||!IsValid(Hero))return false;
+    if(Item->Holder&&(Hero->Carry!=Item||Item->Holder!=Hero))return false;
+    if(State->Mission==6||State->Mission==8)
+    {
+        auto* Hazard=ADisasterManager::Find(GetWorld());
+        if(!Hazard||!Hazard->Life->Window(State->Mission))return false;
+    }
     const int32 I=Item->MissionPart-1;
     if(I<0||I>2||Parts[I].Get()!=Item||(State->DeliveredMask&(1<<I)))return false;
     if(State->Mission==4)
     {
         auto* Hazard=ADisasterManager::Find(GetWorld());
-        if(!Hazard||Hazard->Phase!=EDisasterPhase::Cleaning)return true;
+        if(!Hazard||Hazard->Phase!=EDisasterPhase::Cleaning)return !!Item->Holder;
     }
     if(Item->Assistant)Item->Unpair();
-    Hero->Carry=nullptr;
-    Hero->ForceNetUpdate();
+    if(Hero->Carry==Item){Hero->Carry=nullptr;Hero->ForceNetUpdate();}
     Parts[I].Reset();
     Item->Destroy();
     if(State->Mission==10)
@@ -344,7 +378,7 @@ void ATinyMode::NewOrder()
     for(int Pass=0;Pass<2;++Pass)
     {
         FString Bank=TEXT("123");
-        while(!Bank.IsEmpty()&&State->Order.Len()<2+FMath::Clamp(Seats.Num(),1,4))
+        while(!Bank.IsEmpty()&&State->Order.Len()<FMath::Clamp(2+Seats.Num(),5,6))
         {
             int I=FMath::RandHelper(Bank.Len());
             if(!State->Order.IsEmpty()&&Bank[I]==State->Order[State->Order.Len()-1])I=(I+1)%Bank.Len();

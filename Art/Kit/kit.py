@@ -254,7 +254,17 @@ def bookcase_path(x,y,angle,z):
 
 bookcase_path(-1.226,-.059,pi,.0001)
 tip=bookcase_path(1.019,.474,-.56,.009)
-cardboard(tip,(1.193,.751,.463),.083)
+# An 8 mm clearance shim beyond the crown of the curved cushion.
+# Measured the full width of the corrugated underside against LoungeChair.
+landing=Vector((1.193,.751,.470))
+cardboard(tip,landing,.083)
+direction=(landing-tip).normalized()
+across=direction.cross(Vector((0,0,1))).normalized()
+ramp=Matrix((across,direction,across.cross(direction))).transposed()
+for sign in (-1,1):
+    position=landing-.013*direction+.028*sign*across
+    box('Cardboard',position-Vector((0,0,.0079)),(.020,.024,.0075),.0006,ramp)
+    box('Wicker',position-Vector((0,0,.0057)),(.022,.025,.0023),.0003,ramp)
 g.save()
 
 # The spare gear is tipped flat and chamfered using alternating satin nickel

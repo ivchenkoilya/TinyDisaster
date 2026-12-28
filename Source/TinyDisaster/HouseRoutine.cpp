@@ -9,7 +9,8 @@
 
 namespace Home
 {
-    const FVector Door(-38500,4500,0);
+    const FVector Door(-40400,4500,0);
+    const FVector Handle(-35500,4480,0);
     const FVector Threshold(-34130,4500,0);
     const FVector WallSwitch(-32160,2910,0);
     const FVector Lobby(-30900,3020,0);
@@ -35,68 +36,81 @@ void UHouseLife::Plan(uint8 Routine)
         if(D.Size2D()>1.)Visits.Add({P,float(D.Rotation().Yaw),Pose,float(D.Size2D()/Speed)});
         At=P;
     };
-    const bool Lamps=Routine==1||Routine==2;
+    // Each stop has approach and return lanes. Compose work, reading, chores
+    // and rest independently, using different stops on the return leg.
+    const bool Lamps=Routine==1||Routine==2||Night()>.55f;
     auto Lighting=[&](){if(Lamps){Go(WallSwitch);Pause(10,180,1.65f);Go(Lobby);}};
-    Go(Threshold);Go(Lobby);Lighting();Go(Hall);
-    const bool Work=Routine==1;
-    const bool Clean=Routine==3;
-    if(Work)
+    Go(Handle,1,2750.f);Pause(14,0,1.65f);
+    Go(Threshold,1,2220.f);Go(Lobby);Lighting();Go(Hall);
+    const bool Clean=Routine==3,Rest=Routine==0||Routine==2,FullTour=Routine==5;
+    auto Work=[&]()
     {
-        Go({-18280,30,0});
-        Go({-18300,2420,0});
-        Pause(0,90,.55f);
+        Go({-18280,30,0});Go({-18300,2420,0});Pause(0,90,.55f);
         At=HallSeat;
         Pause(4,90,.64f);
-        Pause(4,90,FMath::FRandRange(17.f,33.f));
+        Pause(4,90,FMath::FRandRange(13.f,34.f));
         Pause(0,90,.75f);
         Go({-18300,0,0});
-    }
-    else
+    };
+    auto Read=[&]()
     {
-        if(Routine==4)
-        {
-            Go({-15880,-520,0});Pause(8,-100,3.8f);
-        }
+        Go({-7600,930,0});Go({-7620,4270,0});Go({-9600,4350,0});
+        const int Choice=FMath::RandRange(0,2);
+        Pause(uint8(11+Choice),90,FMath::FRandRange(5.5f,8.6f));
+        if(FMath::FRand()<.23f)Pause(uint8(11+(Choice+1)%3),90,4.8f);
+        Go({-7620,4270,0});Go({-7600,930,0});
+    };
+    auto Sofa=[&]()
+    {
+        Go({-4140,-2810,0});Go(SeatEdge);Pause(0,92,.64f);
+        At=Couch;Pause(2,90,.64f);
+        if(Routine!=2)Pause(2,90,FMath::FRandRange(5.f,19.f));
+        if(Routine==2||FMath::FRand()<.54f)Pause(3,90,FMath::FRandRange(9.f,28.f));
+        Pause(2,90,1.f);
+        At=SeatEdge;Pause(0,90,.67f);
+        Go({-4140,-2810,0});Go(Centre);
+    };
+    const bool Desk=Routine==1||(!FullTour&&FMath::FRand()<.18f);
+    const bool WorkFirst=Desk&&FMath::RandBool();
+    if(WorkFirst)Work();
+    if(Routine==4||(!FullTour&&FMath::FRand()<.21f))
+    {
+        Go({-15880,-520,0});Pause(8,FMath::FRandRange(-124.f,-66.f),FMath::FRandRange(2.4f,4.1f));
+    }
+    if(Routine!=1||FMath::FRand()<.44f)
+    {
         Go({-9830,0,0});
-        if(Clean||Routine==5||FMath::FRand()<.38f)
+        if(Clean||FullTour||FMath::FRand()<.24f)
         {
             Go(Switch);Pause(Clean?7:5,65,2.1f);Go({-9830,0,0});
         }
-        if(Routine==2||Routine==4)
-        {
-            Go({-7600,930,0});Go({-7620,4270,0});Go({-9080,4330,0});
-            Pause(uint8(11+FMath::RandRange(0,2)),90,5.4f);
-            Go({-7620,4270,0});Go({-7600,930,0});
-        }
+        const bool Books=!FullTour&&(Routine==4||FMath::FRand()<.40f);
+        const bool Before=Books&&FMath::RandBool();
+        if(Before)Read();
         Go(Centre);
-        if(Routine==0||Routine==2)
+        if(!FullTour&&FMath::FRand()<.32f)
         {
-            Go({-4140,-2810,0});Go(SeatEdge);
-            Pause(0,92,.64f);
-            At=Couch;
-            Pause(Routine==0?2:3,90,.64f);
-            Pause(Routine==0?2:3,90,FMath::FRandRange(15.f,31.f));
-            if(Routine==0)Pause(3,90,FMath::FRandRange(6.f,12.f));
-            Pause(2,90,1.f);
-            At=SeatEdge;Pause(0,90,.67f);
-            Go({-4140,-2810,0});
+            Go({-3820,1460,0});Pause(8,FMath::FRandRange(-30.f,35.f),FMath::FRandRange(3.1f,6.5f));
+            Go(Centre);
         }
-        else
+        if(Rest)Sofa();
+        if(!Rest||FMath::FRand()<.28f)
         {
-            Go(Reach);
-            Pause(Routine==4?8:0,0,2.2f);
-            Pause(6,0,2.3f);
-            if(Clean||Routine==5)
+            Go(Reach);Pause(Routine==4?8:0,0,1.2f);Pause(6,-7,2.95f);
+            if(Clean||FullTour||FMath::FRand()<.37f)
             {
-                Go({-3890,-2870,0},9,2800);
-                Pause(6,-80,2.25f);
-                Go({-5430,-2860,0});
-                Pause(7,-123,2.5f);
+                Go({-3890,-2870,0},1,2800);Go({-1980,-3510,0},1,2520);
+                Pause(6,-84,3.25f);
+                Go({-3970,-2800,0});Go({-5680,-3110,0});
+                Pause(7,-164,3.05f);
             }
+            Go(Centre);
         }
-        Go(Centre);
+        if(Books&&!Before)Read();
     }
+    if(Desk&&!WorkFirst)Work();
     Go(Hall);Go(Lobby);Lighting();Go(Threshold);Go(Home::Door);
+    Pause(0,180,1.28f); // stay behind the leaf until it has shut
     UE_LOG(LogTemp,Display,TEXT("TD routine plan=%d nodes=%d"),Routine,Visits.Num());
 }
 void UHouseLife::Footstep(FVector Where,bool bRight)
@@ -164,29 +178,15 @@ void UHouseLife::Resident(double T)
         Plan(Type);
         OwnerTrip=FHomeTrip();
         OwnerTrip.From=OwnerTrip.To=Home::Door;
-        OwnerTrip.Start=T;OwnerTrip.Seconds=2.7f;
-        DoorUntil=T+6.25;
-        Cue(2,Home::Door);
+        OwnerTrip.Start=T;OwnerTrip.Seconds=.18f;OwnerTrip.Pose=0;
+        LastBeat=0.;
+        DoorUntil=0.;
         Sync();
         return;
     }
     if(Present())
     {
         const uint8 Pose=OwnerTrip.Pose;
-        if(!Scripted&&Pose==1&&T>=NextScan&&T>=NextLook)
-        {
-            NextScan=T+.27;
-            const FVector Eye=OwnerTrip.Point(T)+FVector(0,0,5650);
-            const FVector Front=FRotator(0,OwnerTrip.Yaw,0).Vector();
-            for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
-            {
-                const FVector P=It->GetActorLocation(),D=P-Eye;
-                if(!It->CanAct()||It->bIsCrouched||It->GetVelocity().Size2D()<80.||D.Size2D()>4350.)continue;
-                if(FVector::DotProduct(Front,D.GetSafeNormal2D())<.25||Sheltered(P))continue;
-                if(GetWorld()->LineTraceTestByObjectType(Eye,P,FCollisionObjectQueryParams(ECC_WorldStatic)))continue;
-                LastSignal=P;AttentionUntil=T+3.;break;
-            }
-        }
         if(Pose==1||Pose==9)
         {
             const double Walk=OwnerTrip.Gait+FVector::Dist2D(OwnerTrip.From,OwnerTrip.Point(T));
@@ -198,10 +198,12 @@ void UHouseLife::Resident(double T)
                 LastBeat+=2657.5;
             }
         }
-        if(!bMoved&&OwnerTrip.Alpha(T)>.45f)
+        const bool Reposition=Pose==6||(Pose==7&&OwnerTrip.To.Y<0.);
+        if(!bMoved&&OwnerTrip.Alpha(T)>(Reposition||Pose==14?.28f:.45f))
         {
             bMoved=true;
-            if(Pose==6||(Pose==7&&OwnerTrip.To.Y<0))MoveFurniture(T);
+            if(Reposition)MoveFurniture(T);
+            if(Pose==14){DoorUntil=T+3.55;Cue(2,Home::Threshold);Sync();}
             if(Pose==5||Pose==7)
             {
                 const uint8 Route=GetWorld()->GetGameState<ATinyState>()->Mission;
@@ -220,7 +222,7 @@ void UHouseLife::Resident(double T)
         OwnerTrip=FHomeTrip();
         const bool Contact=GetWorld()->GetGameState<ATinyState>()->Mission==6;
         NextVisit=T+(Contact?FMath::FRandRange(20.f,38.f):FMath::FRandRange(90.f,180.f));
-        DoorUntil=T+.8;
+        DoorUntil=0.;
         Sync();return;
     }
     // Notice the disturbance at a natural stop. Never pursue the miniature.
@@ -238,8 +240,8 @@ void UHouseLife::Resident(double T)
     V.To=Next.Point;
     V.Pose=Next.Pose;V.Seconds=Next.Seconds;V.Start=T;V.Yaw=Next.Yaw;
     bMoved=false;
-    if(V.From==Home::Door||V.From==Home::Threshold){LastBeat=0;V.Gait=0;}
-    if(Visits.Num()==2){DoorUntil=T+4.;Cue(2,Home::Door);}
+    if(V.From==Home::Door){LastBeat=0;V.Gait=0;}
+    if(Next.Point==Home::Threshold&&V.From==Home::Lobby){DoorUntil=T+1.7;Cue(2,Home::Threshold);}
     if(V.Pose!=1&&V.Pose!=9)Cue(V.Pose>=2&&V.Pose<=4?4:3,V.To);
     Sync();
 }

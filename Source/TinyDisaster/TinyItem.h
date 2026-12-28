@@ -31,6 +31,7 @@ public:
     bool Pair(ATinyCharacter* Mate);
     void Unpair();
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    virtual void Tick(float Dt) override;
     void Setup(const FLooseItem& Item);
     UFUNCTION() void InitializeBody();
     UFUNCTION() void UpdateGrip();
@@ -39,6 +40,9 @@ public:
     UFUNCTION() void Impact(UPrimitiveComponent* Comp,AActor* Other,UPrimitiveComponent* OtherComp,FVector Impulse,const FHitResult& Hit);
     UFUNCTION(NetMulticast,Unreliable) void Sound(bool bPickup);
 private:
+    TWeakObjectPtr<ATinyCharacter> Thrower;
+    double CatchUntil=0;
+    FVector LastFlight=FVector::ZeroVector;
     double LastClink=0;
     UPROPERTY(Replicated) double LiftStart=0;
     UPROPERTY(Replicated) FVector RestingPosition=FVector::ZeroVector;

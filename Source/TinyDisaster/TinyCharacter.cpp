@@ -1,4 +1,5 @@
 #include "TinyCharacter.h"
+#include "Camera/PlayerCameraManager.h"
 #include "FieldPack.h"
 #include "TinyVoice.h"
 #include "TinyItem.h"
@@ -35,8 +36,10 @@ ATinyCharacter::ATinyCharacter()
     Move->SetCrouchedHalfHeight(57);
     Move->MaxWalkSpeed=420;
     Move->MaxWalkSpeedCrouched=215;
-    Move->BrakingDecelerationWalking=2150;
-    Move->MaxAcceleration=2650;
+    Move->BrakingDecelerationWalking=1550;
+    Move->MaxAcceleration=1840;
+    Move->GroundFriction=5.8f;
+    Move->BrakingFrictionFactor=1.f;
     Move->MaxStepHeight=42;
     Move->JumpZVelocity=490;
     Move->AirControl=.46f;
@@ -48,7 +51,7 @@ ATinyCharacter::ATinyCharacter()
     Move->InitialPushForceFactor=36;
     Move->RepulsionForce=0;
     Move->bOrientRotationToMovement=true;
-    Move->RotationRate=FRotator(0,580,0);
+    Move->RotationRate=FRotator(0,445,0);
     bUseControllerRotationYaw=false;
     Explorer=CreateDefaultSubobject<UExplorerVisual>(TEXT("Explorer"));
     Climb=CreateDefaultSubobject<UTinyClimb>(TEXT("Climb"));
@@ -150,7 +153,7 @@ void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
     Key(EKeys::SpaceBar,&ATinyCharacter::DoJump,&ATinyCharacter::StopJumping);
     Key(EKeys::LeftAlt,&ATinyCharacter::StartOrbit,&ATinyCharacter::EndOrbit);
     Key(EKeys::RightAlt,&ATinyCharacter::StartOrbit,&ATinyCharacter::EndOrbit);
-    Key(EKeys::V,&ATinyCharacter::ToggleView);
+    Key(EKeys::V,&ATinyCharacter::ViewOrClimb);
     Key(EKeys::E,&ATinyCharacter::Interact);
     Key(EKeys::H,&ATinyCharacter::Shoulder);
     Key(EKeys::R,&ATinyCharacter::Replay);
@@ -186,20 +189,60 @@ void ATinyCharacter::StartOrbit()
 
 void ATinyCharacter::EndOrbit(){bOrbit=false;}
 
-void ATinyCharacter::Turn(const FInputActionValue& V)
+void ATinyCharacter::ApplyLook(float Yaw,float Pitch)
 {
     if(!Playing())return;
-    const float Input=CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>();
-    if(bOrbit)OrbitAngles.Yaw=FRotator::NormalizeAxis(OrbitAngles.Yaw+Input);
-    else AddControllerYawInput(Input);
+    // One conversion for both cameras. Legacy AddController*Input can
+    // apply additional per-axis engine scaling after our user setting.
+    auto* PC=CastChecked<ATinyController>(Controller);
+    if(PC->IsLookInputIgnored())return;
+    FRotator A=bOrbit?OrbitAngles:GetControlRotation();
+    A.Yaw=FRotator::NormalizeAxis(A.Yaw+Yaw*PC->Sensitivity);
+    A.Pitch=FMath::Clamp(FRotator::NormalizeAxis(A.Pitch)+Pitch*PC->Sensitivity,-88.,88.);
+    if(bOrbit)OrbitAngles=A;
+    else PC->SetControlRotation(A);
+}
+void ATinyCharacter::Turn(const FInputActionValue& V){ApplyLook(V.Get<float>(),0.f);}
+void ATinyCharacter::Look(const FInputActionValue& V){ApplyLook(0.f,V.Get<float>());}
+
+void ATinyCharacter::ViewOrClimb()
+{
+    if(Climb->IsOnLadder()||Climb->CanMount(1))return;
+    ToggleView();
 }
 
-void ATinyCharacter::Look(const FInputActionValue& V)
+void ATinyCharacter::UpdateClimbInput()
 {
-    if(!Playing())return;
-    const float Input=CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>();
-    if(bOrbit)OrbitAngles.Pitch=FMath::Clamp(FRotator::NormalizeAxis(OrbitAngles.Pitch)+Input,-80.,80.);
-    else AddControllerPitchInput(Input);
+    const auto* PC=Cast<ATinyController>(Controller);
+    if(!PC)return;
+    const bool Live=Playing();
+    const bool Attached=Climb->IsManual();
+    const bool V=PC->IsInputKeyDown(EKeys::V)&&!Climb->IsOnLine();
+    const bool W=PC->IsInputKeyDown(EKeys::W);
+    const bool S=PC->IsInputKeyDown(EKeys::S);
+    const int32 Requested=Live?int32(W||V)-int32(S):0;
+    const double Now=GetWorld()->GetTimeSeconds();
+    // Landing against a ladder while running shouldn't carry a held W
+    // into an unsolicited climb. Wait until the player chooses a direction.
+    if(Attached&&!bManualLastFrame&&Climb->IsOnLadder()&&!ClimbAxis&&W)
+        bWaitForRungRelease=true;
+    bManualLastFrame=Attached;
+    if(!Attached||!W||V||S)bWaitForRungRelease=false;
+    if(!Attached&&Requested)
+    {
+        if(!CanAct()||!GetCharacterMovement()->IsMovingOnGround()||Now<NextMountProbe)return;
+        NextMountProbe=Now+.12;
+        if(!Climb->CanMount(Requested)){ClimbAxis=0;return;}
+        // Retry only after the round trip if an authoritative mount failed.
+        NextMountProbe=Now+.35;
+        ClimbAxis=0;
+    }
+    const int32 Axis=bWaitForRungRelease?0:Requested;
+    if(Axis!=ClimbAxis)
+    {
+        ClimbAxis=Axis;
+        Climb->ServerDrive(Axis);
+    }
 }
 
 void ATinyCharacter::DoJump()
@@ -278,18 +321,25 @@ void ATinyCharacter::ToggleView()
 }
 void ATinyCharacter::ClientVacuumSeat_Implementation(int32 Slot,FVector Position)
 {
+    if(Slot>=0)
+        if(auto* PC=Cast<APlayerController>(GetController());PC&&PC->IsLocalController())
+        {
+            PC->SetControlRotation(FRotator::ZeroRotator);
+            if(PC->PlayerCameraManager)PC->PlayerCameraManager->StartCameraFade(1.f,0.f,.8f,FLinearColor::Black,true);
+        }
     if(HasAuthority())return;
     VacuumSlot=Slot;
     auto* Move=GetCharacterMovement();
     Move->StopMovementImmediately();
     SetActorLocation(Position,false,nullptr,ETeleportType::TeleportPhysics);
-    if(Slot==INDEX_NONE)Move->SetMovementMode(MOVE_Falling);
+    if(Slot!=-2)Move->SetMovementMode(MOVE_Falling);
     else Move->DisableMovement();
 }
 void ATinyCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
     TickSurvival(Dt);
+    if(IsLocallyControlled())UpdateClimbInput();
     if(HasAuthority()&&CatchUntil>0.)
     {
         auto* Move=GetCharacterMovement();
@@ -310,6 +360,11 @@ void ATinyCharacter::Tick(float Dt)
         GetCharacterMovement()->bOrientRotationToMovement=!bUseControllerRotationYaw;
         if(!bLastCarry)bPressed=false;
     }
+    // A torch user can strafe while keeping the lit hand aligned with the
+    // view. Let the movement component turn the body, including on server.
+    auto* Locomotion=GetCharacterMovement();
+    Locomotion->bUseControllerDesiredRotation=Pack&&Pack->bLight&&!Carry&&!bFirstPerson&&!Climb->IsClimbing();
+    Locomotion->bOrientRotationToMovement=!bUseControllerRotationYaw&&!Locomotion->bUseControllerDesiredRotation;
     // Ownership and the lift's starting transform arrive independently.
     if(IsValid(Carry) && Carry->Holder==this)Carry->Follow();
     if(IsLocallyControlled())
@@ -320,15 +375,6 @@ void ATinyCharacter::Tick(float Dt)
             if(!bOrbit)OrbitAngles=FMath::RInterpTo(OrbitAngles,GetControlRotation(),Dt,16.f);
             Boom->SetWorldRotation(OrbitAngles);
             if(!bOrbit&&OrbitAngles.Equals(GetControlRotation(),.15f))Boom->bUsePawnControlRotation=true;
-        }
-        if(VacuumSlot>=0)
-        {
-            if(auto* Robot=ADisasterManager::Find(GetWorld()))
-            {
-                if(GetCharacterMovement()->MovementMode!=MOVE_None)GetCharacterMovement()->DisableMovement();
-                SetActorLocation(Robot->PassengerPosition(VacuumSlot),false,nullptr,ETeleportType::TeleportPhysics);
-            }
-            else ClientVacuumSeat_Implementation(INDEX_NONE,GetActorLocation());
         }
         if(JumpBuffer>0)
         {
@@ -342,8 +388,30 @@ void ATinyCharacter::Tick(float Dt)
         if(bPressed)HeldTime+=Dt;
         const bool Pinned=VacuumSlot==-2||(!IsDown()&&GetCharacterMovement()->MovementMode==MOVE_None&&!Climb->IsClimbing()&&
             [this](){auto* Hazard=ADisasterManager::Find(GetWorld());return Hazard&&Hazard->Life->Pinned==this;}());
-        const float Eye=Pinned?35:(IsDown()||IsStunned())&&!Carrier?-28:(bFirstPerson?(bIsCrouched?39:68):(bGliding?113:(bIsCrouched?52:69)));
-        if(!bFirstPerson)Boom->TargetArmLength=FMath::FInterpTo(Boom->TargetArmLength,bGliding?565.f:(Pinned?610.f:(Climb->IsOnLine()?323.f:388.f)),Dt,6.f);
+        const bool FallingOver=(IsDown()||IsStunned())&&!Carrier&&!Pinned;
+        if(FallingOver)
+        {
+            if(TumbleAge==0.f)
+                TumbleSide=FVector::DotProduct(GetActorRightVector(),Knockback)<0.?-1.f:1.f;
+            TumbleAge+=Dt;
+        }
+        TumbleWeight=FMath::FInterpConstantTo(TumbleWeight,FallingOver?1.f:0.f,Dt,FallingOver?2.7f:2.f);
+        if(TumbleWeight==0.f)TumbleAge=0.f;
+        const float Tilt=FMath::SmoothStep(0.f,1.f,TumbleWeight);
+        const float Bounce=FMath::Sin(FMath::Min(1.f,TumbleAge/.59f)*UE_PI);
+        const float NeutralEye=Pinned?35.f:(bFirstPerson?(bIsCrouched?39.f:68.f):(bGliding?113.f:(bIsCrouched?52.f:69.f)));
+        const float Eye=FMath::Lerp(NeutralEye,bFirstPerson?(bIsCrouched?-34.f:-64.f):-28.f,Tilt);
+        if(!bFirstPerson)
+        {
+            const float Radius=bGliding?565.f:(Pinned?610.f:(Climb->IsOnLine()?323.f:388.f));
+            Boom->TargetArmLength=FMath::FInterpTo(Boom->TargetArmLength,Radius+Tilt*(63.f+52.f*Bounce),Dt,6.f);
+        }
+        // Keep input and aim untouched. The first impact throws the eyes up
+        // before the head settles on its side. The chase camera stays wide.
+        const double BasePitch=FRotator::NormalizeAxis(GetControlRotation().Pitch);
+        const double Pitch=bFirstPerson?(38.+32.*Bounce-BasePitch)*Tilt:-4.*Tilt;
+        const double Roll=TumbleSide*Tilt*(bFirstPerson?58.+14.*Bounce:8.+9.*Bounce);
+        Camera->SetRelativeRotation(FRotator(Pitch,0.,Roll));
         const float Injury=IsDead()?1.f:IsDown()?.78f:IsStunned()?.53f:FMath::Clamp((36.f-Health)/68.f,0.f,.47f);
         InjuryBlend=FMath::FInterpTo(InjuryBlend,Injury,Dt,IsDead()?2.f:5.f);
         auto& Fx=Camera->PostProcessSettings;
@@ -428,16 +496,22 @@ void ATinyCharacter::LandFoot(bool bLeft,float Weight)
     const auto* Base=Move->CurrentFloor.HitResult.GetComponent();
     const bool Loose=Base&&Base->IsSimulatingPhysics();
     const bool Soft=Rug||(P.Y<-5000&&P.X>-4300&&P.X<3600&&P.Z>1300);
-    const TCHAR* Clip=Loose?TEXT("Impact"):Soft?(bLeft?TEXT("StepRug1"):TEXT("StepRug2")):
-        (bLeft?TEXT("StepWood1"):TEXT("StepWood2"));
+    if(!Loose&&!Soft)return;
+    const TCHAR* Clip=Loose?TEXT("Impact"):(bLeft?TEXT("StepRug1"):TEXT("StepRug2"));
     const float Intensity=FMath::FRandRange(.72f,.99f)*Weight;
-    TinyAudio::At(this,Clip,Intensity*(bIsCrouched?.10f:(Loose?.21f:Soft?.25f:.34f)));
+    TinyAudio::At(this,Clip,Intensity*(bIsCrouched?.10f:(Loose?.21f:.25f)));
     if(!bIsCrouched&&Weight>.9f&&FMath::FRand()<.17f)
         TinyAudio::At(this,TEXT("HouseCloth"),.065f*Intensity);
 }
 bool ATinyCharacter::CanJumpInternal_Implementation() const
 {
-    return CanAct()&&!Casualty&&!bExhausted&&!(Carry&&Carry->IsHeavy())&&Super::CanJumpInternal_Implementation();
+    if(!CanAct()||Casualty||bExhausted||(Carry&&Carry->IsHeavy()))return false;
+    const auto* Move=GetCharacterMovement();
+    // Keep the small capsule under low furniture. CharacterMovement still
+    // simulates the normal jump through saved moves on both peers.
+    if(bIsCrouched||Move->bWantsToCrouch)
+        return Move->IsMovingOnGround()&&Move->IsJumpAllowed()&&JumpCurrentCount==0;
+    return Super::CanJumpInternal_Implementation();
 }
 void ATinyCharacter::OnJumped_Implementation()
 {
@@ -506,7 +580,6 @@ void ATinyCharacter::ServerAction_Implementation()
     if(!Carry&&HelpTeammate())return;
     if(!Carry&&Pack->Interact())return;
     if(Carry&&Carry->IsHeavy()){Drop(false,false);return;}
-    if(Climb->TryClimb())return;
     if(!Carry&&!Target()&&Climb->TryMantle())return;
     if(Carry)Drop(false,false);
     else if(auto* Item=Target())ServerUse(Item);

@@ -33,7 +33,7 @@ namespace
     {
 #if !UE_BUILD_SHIPPING
         const TCHAR* Cmd=FCommandLine::Get();
-        if(FParse::Param(Cmd,TEXT("TDPop"))||FParse::Param(Cmd,TEXT("TDRoutine"))||FParse::Param(Cmd,TEXT("TDHouse"))||FParse::Param(Cmd,TEXT("TDSurvivorCheck"))||FParse::Param(Cmd,TEXT("TDTeamGear"))||FParse::Param(Cmd,TEXT("TDGear"))||
+        if(FParse::Param(Cmd,TEXT("TDBotCheck"))||FParse::Param(Cmd,TEXT("TDWorkshop"))||FParse::Param(Cmd,TEXT("TDAfterglow"))||FParse::Param(Cmd,TEXT("TDPop"))||FParse::Param(Cmd,TEXT("TDRoutine"))||FParse::Param(Cmd,TEXT("TDHouse"))||FParse::Param(Cmd,TEXT("TDSurvivorCheck"))||FParse::Param(Cmd,TEXT("TDTeamGear"))||FParse::Param(Cmd,TEXT("TDGear"))||
            FParse::Param(Cmd,TEXT("TDChaos"))||FParse::Param(Cmd,TEXT("TDLan"))||
            FParse::Param(Cmd,TEXT("TDNetTest"))||FParse::Param(Cmd,TEXT("TDShowcase"))||
            FParse::Param(Cmd,TEXT("TDShots"))||FParse::Param(Cmd,TEXT("TDPerf"))||
@@ -98,6 +98,9 @@ void ATinyController::BeginPlay()
         bSaveError=!Profile;
     }
     if(!Profile)Profile=NewObject<UExpeditionProfile>(this);
+    GConfig->GetInt(Prefs,TEXT("DotSize"),DotSize,GGameUserSettingsIni);
+    GConfig->GetInt(Prefs,TEXT("DotColor"),DotColor,GGameUserSettingsIni);
+    DotSize=FMath::Clamp(DotSize,0,7);DotColor=FMath::Clamp(DotColor,0,2);
     GConfig->GetFloat(Prefs,TEXT("ViewAngle"),FOV,GGameUserSettingsIni);
     GConfig->GetFloat(Prefs,TEXT("MouseSensitivity"),Sensitivity,GGameUserSettingsIni);
     Sensitivity=FMath::Clamp(Sensitivity,.013f,.13f);
@@ -129,11 +132,12 @@ void ATinyController::BeginPlay()
     else ShowScreen(State && State->bLobby?3:0);
     if(auto* S=TinyAudio::Find(TEXT("Room")))UGameplayStatics::SpawnSound2D(this,S,.13f);
 }
-void ATinyController::ClientStore_Implementation(const TArray<uint8>& Items)
+void ATinyController::ClientStore_Implementation(const TArray<uint8>& Items,const TArray<uint8>& Condition)
 {
     if(!Profile||Items.Num()!=UFieldPack::Slots)return;
     auto& Stored=GetNetMode()==NM_Standalone?Profile->Loadout:Profile->NetworkOrder;
-    if(Stored==Items)return;
+    if(Stored==Items&&(GetNetMode()!=NM_Standalone||Condition==Profile->Condition))return;
+    if(GetNetMode()==NM_Standalone)Profile->Condition=Condition;
     Stored=Items;
     // Mission cargo belongs only to this expedition.
     for(auto& Id:Stored)if(Id==7)Id=0;
@@ -164,6 +168,7 @@ void ATinyController::NetworkFailure(UWorld* World,UNetDriver*,ENetworkFailure::
 {
     if(World && World!=GetWorld())return;
     Notice=Error.Contains(TEXT("Room full")) ? L(TEXT("В комнате уже четыре игрока"),TEXT("Room full. All four places are taken.")) : L(TEXT("Связь потеряна. Проверьте адрес и доступность комнаты."),TEXT("Connection lost. Check the address and try again."));
+    if(Error.Contains(TEXT("Invalid invitation")))Notice=L(TEXT("Код комнаты устарел"),TEXT("The invitation has expired"));
     if(Error.Contains(TEXT("Expedition finished")))
         Notice=L(TEXT("Экспедиция завершена. Дождитесь нового раунда."),TEXT("Expedition finished. Join when the next round starts."));
     LastError=Notice;
@@ -200,7 +205,7 @@ void ATinyController::ShowScreen(int32 Index)
 }
 void ATinyController::Click(){UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("Click")),.85f);}
 void ATinyController::StartSolo(){UGameplayStatics::OpenLevel(this,RoomPackage,true,FString::Printf(TEXT("Solo?Mission=%d"),SelectedMission));}
-void ATinyController::Host(){UGameplayStatics::OpenLevel(this,RoomPackage,true,FString::Printf(TEXT("listen?Room?Mission=%d"),SelectedMission));}
+void ATinyController::Host(){UGameplayStatics::OpenLevel(this,RoomPackage,true,FString::Printf(TEXT("listen?Room?PrivateRoom?Mission=%d"),SelectedMission));}
 void ATinyController::ReturnToMenu()
 {
     if(GetNetMode()==NM_Standalone)SetPause(false);
@@ -208,18 +213,14 @@ void ATinyController::ReturnToMenu()
 }
 void ATinyController::Join(const FString& Address)
 {
-    FString Ip=Address;
-    if(Ip.Equals(TEXT("localhost"),ESearchCase::IgnoreCase))Ip=TEXT("127.0.0.1");
-    if(Ip.EndsWith(TEXT(":7777")))Ip.LeftChopInline(5);
-    TArray<FString> Digits;
-    Ip.ParseIntoArray(Digits,TEXT("."),false);
-    bool Valid=Digits.Num()==4;
-    for(const auto& D:Digits)
-        Valid &= D.Len()>0 && D.Len()<=3 && D.IsNumeric() && FCString::Atoi(*D)>=0 && FCString::Atoi(*D)<=255 &&
-            !D.Contains(TEXT("-")) && !D.Contains(TEXT("+"));
-    if(!Valid){Notice=L(TEXT("Введите IPv4, например 192.168.1.15"),TEXT("Enter an IPv4 address, e.g. 192.168.1.15"));return;}
+    const FString Endpoint=ATinyMode::DecodeRoom(Address.TrimStartAndEnd().ToUpper());
+    if(Endpoint.IsEmpty())
+    {
+        Notice=L(TEXT("Проверьте код приглашения"),TEXT("Check the invitation code"));
+        return;
+    }
     Notice=L(TEXT("Подключение…"),TEXT("Connecting…"));
-    ClientTravel(Ip+TEXT(":7777"),TRAVEL_Absolute);
+    ClientTravel(Endpoint,TRAVEL_Absolute);
 }
 void ATinyController::Escape()
 {
@@ -244,6 +245,8 @@ void ATinyController::ApplyPreferences(float NewFOV,int32 Quality,float Volume,f
     FrameLimitIndex=FMath::Clamp(NewFrameLimitIndex,0,4);
     GConfig->SetInt(Prefs,TEXT("FrameLimitIndex"),FrameLimitIndex,GGameUserSettingsIni);
     ApplySettings();
+    GConfig->SetInt(Prefs,TEXT("DotSize"),DotSize,GGameUserSettingsIni);
+    GConfig->SetInt(Prefs,TEXT("DotColor"),DotColor,GGameUserSettingsIni);
     GConfig->SetFloat(Prefs,TEXT("ViewAngle"),FOV,GGameUserSettingsIni);
     GConfig->SetFloat(Prefs,TEXT("MouseSensitivity"),Sensitivity,GGameUserSettingsIni);
     GConfig->SetFloat(Prefs,TEXT("Volume"),MasterVolume,GGameUserSettingsIni);
@@ -289,9 +292,9 @@ void ATinyController::PlayerTick(float Dt)
                 Initialized=Hero;
                 if(GetNetMode()==NM_Standalone)
                 {
-                    Hero->Pack->Restore(Profile->Loadout);
+                    Hero->Pack->Restore(Profile->Loadout,Profile->Condition);
                     // Reissue lost traversal tools at the workbench on a new solo session.
-                    for(uint8 Id:{1,2,3,5})if(!Hero->Pack->Has(Id))
+                    for(uint8 Id:{1,2,3,5})if(!Hero->Pack->Cells.Contains(Id))
                         AFieldDrop::Place(GetWorld(),Id,FVector(-3160+Id*130,-5350,160));
                 }
                 else if(Profile->NetworkOrder.Num()==6)Hero->Pack->ServerOrder(Profile->NetworkOrder);
@@ -305,6 +308,9 @@ void ATinyController::PlayerTick(float Dt)
         PreviousMask=State->DeliveredMask;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDAfterglow"))){CheckAfterglow(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDBotCheck"))){CheckBot(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDWorkshop"))){CheckWorkshop(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDPop"))){CheckPop(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDHouse"))||FParse::Param(FCommandLine::Get(),TEXT("TDRoutine"))){CheckHouse(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDSurvivorCheck"))){CheckSurvival(Dt);return;}
@@ -345,7 +351,7 @@ void ATinyHUD::DrawHUD()
         return Part->Model;
     };
     float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Clamp(H/1000.f,.65f,2.f);
-    const FLinearColor White(.94f,.98f,.94f),Dark(.004f,.018f,.019f,.78f),Amber(1.f,.63f,.21f);
+    const FLinearColor White(1.f,.95f,.85f),Dark(.008f,.006f,.023f,.79f),Amber(1.f,.365f,.136f);
     struct FMeasuredText : FCanvasTextItem
     {
         using FCanvasTextItem::FCanvasTextItem;
@@ -375,7 +381,7 @@ void ATinyHUD::DrawHUD()
     const FString MissionTitle=State->Title(State->Mission,C->bEnglish);
     const bool Cinematic=C->GetViewTarget()!=Hero&&!Trapped;
     const bool Guide=(C->bGuideOpen||C->bPreviewGuide)&&!Trapped&&!Hero->IsDown();
-    const FLinearColor Red(1,.26f,.13f),Sage(.53f,.87f,.65f),Ink(.004f,.022f,.023f,.94f);
+    const FLinearColor Red(1,.26f,.13f),Sky(.4f,.63f,1.f),Ink(.011f,.009f,.03f,.94f);
     S=FMath::Min(S,W/1080.f);
     auto Clock=[](int32 Seconds){return FString::Printf(TEXT("%02d:%02d"),Seconds/60,Seconds%60);};
     auto Banner=[&](const FString& Caption,float X,float Y,float Size,FLinearColor Color,FLinearColor Fill)
@@ -387,13 +393,21 @@ void ATinyHUD::DrawHUD()
     };
     if(C->InIntro())
     {
-        const float T=13.5f-C->IntroLeft;
-        const int Cut=FMath::Clamp(int(T/4.5f),0,2);
-        const float A=FMath::Min(1.f,FMath::Min(T-4.5f*Cut,4.5f*(Cut+1)-T)*3.5f);
+        const float T=32.f-C->IntroLeft;
+        const float Cuts[]={0,6,10,15,19,24,28,32};
+        int Cut=0;
+        while(Cut<6&&T>=Cuts[Cut+1])++Cut;
+        const float A=FMath::Clamp(FMath::Min(T-Cuts[Cut],Cuts[Cut+1]-T)*3.5f,0.f,1.f);
         const TCHAR* Story[]={
-            Tr(TEXT("Вспышка в мастерской. Мой рост теперь всего пять сантиметров."),TEXT("A flash in the workshop. Now I'm only five centimetres tall.")),
-            Tr(TEXT("Преобразователь сгорел. Обратный импульс вернёт мне прежний рост."),TEXT("The converter burned out. One reverse pulse could make me whole again.")),
-            Tr(TEXT("Для ремонта нужны батарейка, микрочип и шестерня."),TEXT("I need a battery, a microchip and a gear to rebuild it."))};
+            Tr(TEXT("Лаборатория 04. Мы научились переносить вещи на расстояние."),TEXT("Lab 04. We learned how to send objects across space.")),
+            Tr(TEXT("Сегодня я впервые запускаю перенос на себе."),TEXT("Today I’m sending myself through.")),
+            Tr(TEXT("Перегрузка! Вместо координат меняется масштаб."),TEXT("Overload! The scale is changing instead of the coordinates.")),
+            Tr(TEXT("Рост падает. Сто восемьдесят сантиметров… пять."),TEXT("I’m shrinking. One hundred and eighty centimetres… five.")),
+            Tr(TEXT("Это чья-то гостиная. Где я приземлился?"),TEXT("Somebody’s living room. Where did I land?")),
+            Tr(TEXT("Под диваном уцелела только часть установки."),TEXT("Only part of the machine survived under the sofa.")),
+            Tr(TEXT("Батарейка, микрочип и шестерня. Соберу их и верну свой рост."),TEXT("A battery, a microchip and a gear. I can reverse the pulse."))};
+        const float Flash=FMath::Clamp(1.f-FMath::Abs(T-19.f)*1.65f,0.f,1.f);
+        if(Flash>0)DrawRect(FLinearColor(1,.85f,.64f,Flash),0,0,W,H);
         DrawRect(FLinearColor(0,0,0,.87f),0,0,W,.074f*H);
         DrawRect(FLinearColor(0,0,0,.87f),0,H*.926f,W,.074f*H);
         Banner(Story[Cut],W*.5f,H*.845f,1.52f,FLinearColor(1,.97f,.88f,A),FLinearColor(0,.009f,.009f,.71f*A));
@@ -419,7 +433,7 @@ void ATinyHUD::DrawHUD()
             Label(Currency[I],X,Top+221*S,1.09f,White,true);
         }
         if(C->bSaveError)Label(Tr(TEXT("Не удалось сохранить профиль"),TEXT("Could not save your profile")),Mid,Top+257*S,1.16f,Red,true);
-        else if(C->Profile)Label((C->bEnglish?FString::Printf(TEXT("Expeditions    %d      •      Best time    %s"),C->Profile->Completed,*Clock(C->Profile->BestSeconds)):FString::Printf(TEXT("Пройдено экспедиций    %d      •      Рекорд    %s"),C->Profile->Completed,*Clock(C->Profile->BestSeconds))),Mid,Top+257*S,1.16f,Sage,true);
+        else if(C->Profile)Label((C->bEnglish?FString::Printf(TEXT("Expeditions    %d      •      Best time    %s"),C->Profile->Completed,*Clock(C->Profile->BestSeconds)):FString::Printf(TEXT("Пройдено экспедиций    %d      •      Рекорд    %s"),C->Profile->Completed,*Clock(C->Profile->BestSeconds))),Mid,Top+257*S,1.16f,Sky,true);
         Label(C->IsRoomHost()?Tr(TEXT("R    Новая экспедиция         Esc    Меню"),TEXT("R    New expedition         Esc    Menu")):Tr(TEXT("Ждём решения ведущего"),TEXT("Waiting for the host")),Mid,Top+307*S,1.38f,White,true);
         return;
     }
@@ -437,33 +451,46 @@ void ATinyHUD::DrawHUD()
     if(!Guide&&!Trapped&&!Hero->IsDown())
     {
         const FString Title=Console?(State->Armed()?Tr(TEXT("Запустить установку"),TEXT("Fire the pulse")):Tr(TEXT("Настроить импульс"),TEXT("Tune the pulse"))):State->Task(C->bEnglish);
-        FMeasuredText Line(FVector2D::ZeroVector,FText::FromString(Title),Font(1.28f),White);
-        const float Width=Line.GetTextSize(1.f).X;
-        DrawRect(Dark,26*S,27*S,Width+73*S,40*S);
-        const float X=47*S,Y=47*S;
-        for(int I:{-1,1})for(int J:{-1,1})
-            DrawLine(X+8*S*I,Y,X,Y+8*S*J,AtBase?Sage:Amber,2*S);
-        Label(Title,67*S,36*S,1.28f,White);
-        int Need=Console?State->Order.Len():Required;
+        const int Need=Console?State->Order.Len():Required;
+        const int Reached=Console?State->Tuned:Count;
+        const int Minutes=Home?Home->MinutesOfDay():0;
+        const float X=34*S,Y=34*S;
+        DrawRect(Ink,X,Y,82*S,50*S);
+        DrawRect(Amber,X,Y,3*S,50*S);
+        Label(Clock(Minutes),X+43*S,Y+13*S,1.51f,White,true);
+        FMeasuredText Line(FVector2D::ZeroVector,FText::FromString(Title),Font(1.27f),White);
+        const float Length=Line.GetTextSize(1.f).X+32*S;
+        DrawRect(Dark,X+86*S,Y,Length,50*S);
+        Label(Title,X+101*S,Y+8*S,1.27f,White);
         for(int I=0;I<Need;++I)
         {
-            const float Segment=(Width+73*S)/Need;
-            DrawRect(I<(Console?State->Tuned:Count)?Sage:FLinearColor(.12f,.21f,.20f,.76f),26*S+Segment*I,67*S,Segment-2*S,3*S);
+            const float Gap=(Length-29*S)/Need;
+            DrawRect(I<Reached?Amber:FLinearColor(.32f,.32f,.45f,.7f),X+101*S+I*Gap,Y+37*S,Gap-4*S,3*S);
         }
-        if(AtBase)Label(Tr(TEXT("CAPS LOCK    Задания        TAB    Рюкзак"),TEXT("CAPS LOCK    Tasks        TAB    Pack")),28*S,80*S,1.07f,White);
+        if(AtBase)Label(Tr(TEXT("CAPS   Задания      TAB   Рюкзак"),TEXT("CAPS   Tasks      TAB   Pack")),X,Y+59*S,1.04f,White);
     }
     if(Home&&!Trapped&&!Hero->IsDown())
     {
+        for(int I=0;I<2;++I)
+        {
+            float Seen=Home->Awareness(Hero,I==1);
+            if(Seen<.025f)continue;
+            const float X=W-203*S,Y=(51+I*38)*S;
+            DrawRect(Dark,X-12*S,Y-7*S,178*S,32*S);
+            Label(I?Tr(TEXT("Кот"),TEXT("Cat")):Tr(TEXT("Жилец"),TEXT("Resident")),X,Y,1.07f,White);
+            for(int J=0;J<10;++J)
+                DrawLine(X+(71+9*J)*S,Y+14*S,X+(76+9*J)*S,Y+2*S,
+                    J<10*Seen?(Seen>.78f?Red:Amber):FLinearColor(1,1,1,.22f),4*S);
+        }
         bool Urgent=false;
         FString Hint=Home->Warning(P,C->bEnglish,Urgent);
-        if(Danger->DrawingIn(Hero))
-        {
-            Hint=Tr(TEXT("Ctrl    Прижмитесь к полу и двигайтесь от пылесоса"),TEXT("Ctrl    Brace and move away from the vacuum"));
-            Urgent=true;
-        }
-        else if(Hint.IsEmpty()&&Danger->Phase!=EDisasterPhase::Docked&&FVector::Dist(P,Danger->GetActorLocation())<2450.)
-            Hint=Tr(TEXT("Пылесос рядом"),TEXT("Vacuum nearby"));
-        if(!Hint.IsEmpty())Banner(Hint,W*.5f,42*S,1.22f,Urgent?Red:Amber,Dark);
+        if(Danger->DrawingIn(Hero))Hint=Tr(TEXT("Тяга пылесоса"),TEXT("Vacuum suction"));
+        if(!Hint.IsEmpty())Banner(Hint,W*.5f,42*S,1.14f,Urgent?Red:Amber,Dark);
+    }
+    if(Trapped&&!Paw)
+    {
+        Banner(Tr(TEXT("Пылесборник    /    Доберитесь до светлого люка"),TEXT("Dust bin    /    Reach the lit hatch")),W*.5f,48*S,1.27f,White,Ink);
+        return;
     }
 
     auto Waypoint=[&](FVector Goal,const FString& Name,bool Caption,bool Track)
@@ -520,7 +547,7 @@ void ATinyHUD::DrawHUD()
             const auto Local=FRotator(0,C->GetControlRotation().Yaw,0).UnrotateVector(To);
             const TCHAR* Dir=FMath::Abs(Local.Y)>FMath::Abs(Local.X)?(Local.Y>0?Tr(TEXT("справа"),TEXT("right")):Tr(TEXT("слева"),TEXT("left"))):(Local.X>0?Tr(TEXT("впереди"),TEXT("ahead")):Tr(TEXT("позади"),TEXT("behind")));
             if(Guide)Hint[I]=It->Holder?Tr(TEXT("в пути"),TEXT("in transit")):(C->bEnglish?FString::Printf(TEXT("%s   %.1f m"),Dir,To.Size()/3600.):FString::Printf(TEXT("%s   %.1f м"),Dir,To.Size()/3600.));
-            if(!It->Holder && (Guide||To.SizeSquared()<FMath::Square(6600.)))
+            if(!It->Holder && (Guide||To.SizeSquared()<FMath::Square(2450.)))
                 Waypoint(It->GetActorLocation()+FVector(0,0,91),Parts[(State->Mission==5||State->Mission==8)?1:I],Guide||To.SizeSquared()<FMath::Square(930.),Guide&&State->Required()==1);
         }
         if(Guide&&State->Mission&&State->Mission!=10)
@@ -537,27 +564,30 @@ void ATinyHUD::DrawHUD()
         {
             const float X=48*S;
             DrawRect(Ink,25*S,32*S,469*S,350*S);
-            DrawRect(Amber,25*S,32*S,48*S,4*S);
+            DrawRect(Amber,25*S,32*S,6*S,350*S);
+            DrawRect(FLinearColor(.12f,.12f,.30f,.5f),31*S,32*S,463*S,91*S);
+            Label(Clock(Home?Home->MinutesOfDay():0),406*S,57*S,1.21f,Sky);
             Label(Tr(TEXT("ЗАДАНИЯ     /     CAPS LOCK"),TEXT("TASKS     /     CAPS LOCK")),X,56*S,1.05f,Amber);
             Label(MissionTitle,X,85*S,1.91f,White);
-            Label(Console?Tr(TEXT("1   Ток         2   Чип         3   Оптика"),TEXT("1   Power         2   Chip         3   Lens")):Tr(TEXT("Отнесите детали в ящик под диваном"),TEXT("Bring each part to the bin under the sofa")),X,132*S,1.22f,White);
+            Label(Console?Tr(TEXT("1   Ток         2   Чип         3   Оптика"),TEXT("1   Power         2   Chip         3   Lens")):Tr(TEXT("Бросьте детали в приёмник или сдайте на E"),TEXT("Throw parts into the tray or use E")),X,132*S,1.22f,White);
             for(int I=0;I<3;++I)
             {
                 const bool Done=(Mask&(1<<I))!=0;
                 const float Y=(180+42*I)*S;
                 DrawRect(FLinearColor(1,1,1,.13f),X,Y-10*S,416*S,S);
-                Label(FString(Parts[I])+TEXT("   /   ")+Modules[I],X,Y,1.19f,Done?Sage:White);
-                Label(Done?Tr(TEXT("готово"),TEXT("ready")):Hint[I],313*S,Y,1.12f,Done?Sage:Amber);
+                DrawRect(Done?Amber:Sky,X,Y+2*S,3*S,16*S);
+                Label(FString::Printf(TEXT("0%d    %s"),I+1,Parts[I]),X+12*S,Y,1.19f,Done?Sky:White);
+                Label(Done?Tr(TEXT("готово"),TEXT("ready")):Hint[I],313*S,Y,1.12f,Done?Sky:Amber);
             }
             if(Console)
             {
-                Label(State->Armed()?FString(Tr(TEXT("Настройка завершена"),TEXT("Calibration complete"))):Code,X,311*S,1.12f,Sage);
+                Label(State->Armed()?FString(Tr(TEXT("Настройка завершена"),TEXT("Calibration complete"))):Code,X,311*S,1.12f,Sky);
                 Label(State->Armed()?Tr(TEXT("У ящика нажмите E. В группе нужен напарник."),TEXT("Press E at the bin. Teams need two operators.")):Tr(TEXT("Пульт у ящика или клавиатура на столе"),TEXT("Use the bin controls or the desk keyboard")),X,342*S,1.04f,White);
             }
             else if(C->Profile)
             {
                 const auto* Player=C->Profile.Get();
-                Label(FString::Printf(TEXT("%d CRUMBS      %d SCRAP      %d XP"),Player->Crumbs,Player->Scrap,Player->Experience),X,314*S,1.1f,Sage);
+                Label(FString::Printf(TEXT("%d CRUMBS      %d SCRAP      %d XP"),Player->Crumbs,Player->Scrap,Player->Experience),X,314*S,1.1f,Sky);
                 Label(Tr(TEXT("Tab    Рюкзак         F    Фонарик"),TEXT("Tab    Backpack         F    Flashlight")),X,343*S,1.09f,White);
             }
         }
@@ -566,13 +596,13 @@ void ATinyHUD::DrawHUD()
     if(!Trapped&&!Hero->IsDown()&&!Hero->bGliding&&!Hero->Climb->IsClimbing())
     {
         const float X=W*.5f,Y=H*.5f;
-        const bool Target=Hero->Target()!=nullptr;
-        for(int I:{-1,1})
+        if(C->DotSize)
         {
-            DrawLine(X+I*5*S,Y,X+I*10*S,Y,Ink,3*S);
-            DrawLine(X+I*5*S,Y,X+I*10*S,Y,Target?Amber:White,1.5f*S);
+            const FLinearColor Colour=C->DotColor==2?Sky:C->DotColor==1?Amber:White;
+            const float R=C->DotSize*S;
+            Canvas->K2_DrawPolygon(nullptr,FVector2D(X,Y),FVector2D(R+S),32,Ink);
+            Canvas->K2_DrawPolygon(nullptr,FVector2D(X,Y),FVector2D(R),32,Colour);
         }
-        Canvas->K2_DrawPolygon(nullptr,FVector2D(X,Y),FVector2D(2.2*S),16,Target?Amber:White);
     }
     FString Prompt;
     const auto* Patient=Hero->Carry?nullptr:Hero->RescueTarget();
@@ -584,8 +614,7 @@ void ATinyHUD::DrawHUD()
         const int Key=Danger->EscapeKey(Hero);
         const bool Left=Key<0;
         const auto Action=Key==0?Tr(TEXT("E    Освободиться"),TEXT("E    Break free")):
-            (Paw?(Left?Tr(TEXT("A    Рывок влево"),TEXT("A    Twist left")):Tr(TEXT("D    Рывок вправо"),TEXT("D    Twist right"))):
-                 (Left?Tr(TEXT("A    Левая защёлка"),TEXT("A    Left latch")):Tr(TEXT("D    Правая защёлка"),TEXT("D    Right latch"))));
+            (Left?Tr(TEXT("A    Рывок влево"),TEXT("A    Twist left")):Tr(TEXT("D    Рывок вправо"),TEXT("D    Twist right")));
         const float X=W*.5f,Y=.79f*H;
         DrawRect(Ink,X-158*S,Y,316*S,93*S);
         Label(Paw?Tr(TEXT("ПОД ЛАПОЙ"),TEXT("PINNED")):Tr(TEXT("В ПЫЛЕСБОРНИКЕ"),TEXT("DUST BIN")),X,Y+14*S,1.13f,Amber,true);
@@ -606,19 +635,20 @@ void ATinyHUD::DrawHUD()
         if(!Lost)DrawRect(Red,W*.5f-142*S,H*.80f,284*S*FMath::Clamp(float(Left/18.),0.f,1.f),4*S);
         return;
     }
-    const float V=H-67*S;
+    const float V=H-77*S;
     const auto Meter=[&](float Y,float Value,FLinearColor Tint)
     {
-        DrawRect(Dark,61*S,Y-2*S,179*S,10*S);
-        DrawRect(Tint,63*S,Y,175*S*FMath::Clamp(.01f*Value,0.f,1.f),6*S);
+        DrawRect(Dark,86*S,Y-2*S,145*S,11*S);
+        for(int I=0;I<10;++I)
+        {
+            const float F=FMath::Clamp(Value/10.f-I,0.f,1.f);
+            DrawRect(Tint,(88+14*I)*S,Y,F*12*S,7*S);
+        }
     };
-    const auto HP=Hero->Health<32?Red:Sage;
-    DrawRect(HP,34*S,V-5*S,6*S,17*S);
-    DrawRect(HP,28*S,V,18*S,6*S);
-    Meter(V,Hero->Health,HP);
-    DrawLine(30*S,V+29*S,37*S,V+20*S,White,3*S);
-    DrawLine(37*S,V+20*S,44*S,V+29*S,White,3*S);
-    Meter(V+22*S,Hero->Stamina,White);
+    DrawRect(Ink,30*S,V-13*S,52*S,52*S);
+    Label(FString::FromInt(FMath::CeilToInt(Hero->Health)),56*S,V-5*S,1.78f,White,true);
+    Meter(V,Hero->Health,Hero->Health<32?Red:Amber);
+    Meter(V+19*S,Hero->Stamina,Sky);
     if(Hero->Health<32)
     {
         const float Pulse=.12f+.07f*FMath::Sin(9.f*GetWorld()->GetTimeSeconds());
@@ -637,7 +667,7 @@ void ATinyHUD::DrawHUD()
         if(Hero->Climb->IsOnLine()||Hero->Climb->IsOnLadder())
         {
             Meter(V-23*S,Hero->Climb->Progress()*100,Amber);
-            Label(Tr(TEXT("Пробел    Спрыгнуть"),TEXT("Space    Jump off")),28*S,V-60*S,1.2f,White);
+            Label(Tr(TEXT("W ↑   S ↓    Пробел   Спрыгнуть"),TEXT("W ↑   S ↓    Space   Jump off")),28*S,V-60*S,1.2f,White);
         }
         return;
     }
@@ -682,17 +712,14 @@ void ATinyHUD::DrawHUD()
     else if(Hero->Carry&&Hero->Carry->IsHeavy())
         Prompt=Hero->Carry->Assistant?Tr(TEXT("Несите вместе    ·    G    Отпустить"),TEXT("Shared load    ·    G    Release")):Tr(TEXT("Тяжёлый груз    ·    G    Положить"),TEXT("Heavy load    ·    G    Drop"));
     else if(Move->IsFalling()&&Hero->CanDeployGlider())Prompt=Slot(3)+(Hero->bGliding?Tr(TEXT("Сложить купол"),TEXT("Fold canopy")):Tr(TEXT("Раскрыть парашют"),TEXT("Deploy parachute")));
-    else if(Hero->Climb->CanClimb())Prompt=Tr(TEXT("E    Воспользоваться лестницей"),TEXT("E    Use ladder"));
+    else if(Hero->Climb->CanClimb())Prompt=Tr(TEXT("W / V   Вверх     S   Вниз"),TEXT("W / V   Up     S   Down"));
     else if(Hero->Carry)Prompt=Tr(TEXT("E  Положить    ·    Зажать G  Бросить"),TEXT("E  Place    ·    Hold G  Throw"));
     else if(const auto* Item=Hero->Target())
         Prompt=FString(Tr(TEXT("E    Подобрать    ·    "),TEXT("E    Pick up    ·    ")))+Prop(Item)+(Item->MissionPart?Tr(TEXT("   /   Компонент"),TEXT("   /   Mission part")):TEXT(""));
     else if(Hero->Climb->CanMantle())Prompt=Tr(TEXT("E    Забраться"),TEXT("E    Climb up"));
-    if(!Trapped&&Prompt.IsEmpty())
-    {
-        if(Pack->Has(1)&&Hero->Climb->CanUseLine(false))Prompt=Slot(1)+Tr(TEXT("Крюк-кошка"),TEXT("Grappling hook"));
-        else if(Pack->Has(5)&&Hero->Climb->CanUseLine(true))Prompt=Slot(5)+Tr(TEXT("Спуститься"),TEXT("Rappel"));
-    }
-    if(!Prompt.IsEmpty()&&(!Guide||Console))Banner(Prompt,W*.5f,Console&&Here?H*.82f:H*.61f,1.19f,White,Dark);
+    if(Prompt.IsEmpty()&&Pack->Has(5)&&Hero->Climb->CanUseLine(true))
+        Prompt=Slot(5)+Tr(TEXT("Спуститься"),TEXT("Rappel"));
+    if(!Prompt.IsEmpty()&&(!Guide||Console))Banner(Prompt,W*.5f,H*.5f+38*S,1.19f,White,Dark);
     if(Hero->bIsCrouched)Label(Tr(TEXT("Вприсядку"),TEXT("Crouched")),26*S,H-128*S,1.08f,White);
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
     {

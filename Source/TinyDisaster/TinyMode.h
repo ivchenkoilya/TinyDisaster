@@ -20,6 +20,7 @@ public:
     UPROPERTY(SaveGame) int32 Completed=0;
     UPROPERTY(SaveGame) int32 BestSeconds=0;
     UPROPERTY(SaveGame) TArray<uint8> Loadout;
+    UPROPERTY(SaveGame) TArray<uint8> Condition;
     UPROPERTY(SaveGame) TArray<uint8> NetworkOrder;
 };
 
@@ -89,6 +90,10 @@ public:
     void ReturnPack(ATinyCharacter* Hero);
     void Launch();
     bool IsTitle() const;
+    FString Invitation() const;
+    void AdjustBots(bool Add);
+    static FString DecodeRoom(const FString& Code);
+    bool AcceptPart(ATinyItem* Item,ATinyCharacter* Hero);
     void StartExpedition();
     bool Deposit(ATinyCharacter* Hero);
     void CheckParts();
@@ -96,8 +101,9 @@ public:
     void NewOrder();
     double WaitUntil=0;
 private:
-    TMap<int32,TArray<uint8>> Issued;
+    TMap<int32,TArray<uint8>> Issued,IssuedCondition;
     void Mark(uint8 Bits, ATinyCharacter* Hero);
+    FString Ticket;
     FTimerHandle RecoveryTimer;
     TWeakObjectPtr<ATinyItem> Parts[3];
     FTransform Homes[3];

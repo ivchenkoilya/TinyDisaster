@@ -1,4 +1,5 @@
 #include "TinyMenu.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "TinyController.h"
 #include "TinyMode.h"
 #include "Engine/World.h"
@@ -20,11 +21,11 @@
 
 namespace TDMenu
 {
-    const FLinearColor Paper(.92f,.988f,.956f);
-    const FLinearColor Muted(.52f,.72f,.69f);
-    const FLinearColor Mint(.36f,.89f,.74f);
-    const FLinearColor Honey(1.f,.59f,.155f);
-    const FLinearColor Ink(.006f,.024f,.024f);
+    const FLinearColor Paper(1.f,.938f,.83f);
+    const FLinearColor Muted(.60f,.63f,.78f);
+    const FLinearColor Iris(.46f,.61f,1.f);
+    const FLinearColor Ember(1.f,.332f,.135f);
+    const FLinearColor Ink(.009f,.007f,.025f);
     constexpr float PanelWidth = 470.f;
 
     static FSlateFontInfo Font(float Size,const TCHAR* Face=TEXT("Regular"),int32 Tracking=0)
@@ -43,14 +44,14 @@ namespace TDMenu
     static const FButtonStyle* ButtonStyle(bool Primary)
     {
         static const FButtonStyle Solid = FButtonStyle()
-            .SetNormal(FSlateColorBrush(Honey))
+            .SetNormal(FSlateColorBrush(Ember))
             .SetHovered(FSlateColorBrush(FLinearColor(1.f,.707f,.23f)))
             .SetPressed(FSlateColorBrush(FLinearColor(.85f,.40f,.04f)))
             .SetPressedPadding(FMargin(0,2,0,0));
         static const FButtonStyle Quiet = FButtonStyle()
-            .SetNormal(FSlateColorBrush(FLinearColor(.23f,.53f,.49f,.116f)))
-            .SetHovered(FSlateColorBrush(FLinearColor(.32f,.82f,.68f,.23f)))
-            .SetPressed(FSlateColorBrush(FLinearColor(.12f,.54f,.41f,.24f)))
+            .SetNormal(FSlateColorBrush(FLinearColor(.21f,.23f,.46f,.23f)))
+            .SetHovered(FSlateColorBrush(FLinearColor(.42f,.43f,.84f,.38f)))
+            .SetPressed(FSlateColorBrush(FLinearColor(.28f,.24f,.55f,.51f)))
             .SetPressedPadding(FMargin(0,2,0,0));
         return Primary ? &Solid : &Quiet;
     }
@@ -69,11 +70,11 @@ namespace TDMenu
             const float Width=Geo.GetLocalSize().X, Height=Geo.GetLocalSize().Y;
             const float Edge=FMath::Min(Width*.88f,558.f*FMath::Min(1.f,Height/840.f));
             TArray<FSlateGradientStop> Stops;
-            Stops.Emplace(FVector2f(0,0),FLinearColor(.003f,.019f,.021f,.98f));
-            Stops.Emplace(FVector2f(Edge*.64f,0),FLinearColor(.003f,.019f,.021f,.93f));
-            Stops.Emplace(FVector2f(Edge,0),FLinearColor(.006f,.028f,.031f,.82f));
-            Stops.Emplace(FVector2f(FMath::Min(Width,Edge*1.58f),0),FLinearColor(.006f,.028f,.031f,.20f));
-            Stops.Emplace(FVector2f(Width,0),FLinearColor(.006f,.028f,.031f,.0f));
+            Stops.Emplace(FVector2f(0,0),FLinearColor(.008f,.006f,.019f,.98f));
+            Stops.Emplace(FVector2f(Edge*.64f,0),FLinearColor(.008f,.006f,.019f,.93f));
+            Stops.Emplace(FVector2f(Edge,0),FLinearColor(.013f,.012f,.042f,.82f));
+            Stops.Emplace(FVector2f(FMath::Min(Width,Edge*1.58f),0),FLinearColor(.013f,.012f,.042f,.20f));
+            Stops.Emplace(FVector2f(Width,0),FLinearColor(.013f,.012f,.042f,.0f));
             FSlateDrawElement::MakeGradient(Out,Layer,Geo.ToPaintGeometry(),MoveTemp(Stops),Orient_Vertical);
             return Layer;
         }
@@ -85,9 +86,9 @@ namespace TDMenu
     class SSketch final : public SLeafWidget
     {
         EMark Mark=EMark::Compass;
-        FLinearColor Tint=Honey;
+        FLinearColor Tint=Ember;
     public:
-        SLATE_BEGIN_ARGS(SSketch) : _Symbol(EMark::Compass), _Color(Honey) {}
+        SLATE_BEGIN_ARGS(SSketch) : _Symbol(EMark::Compass), _Color(Ember) {}
             SLATE_ARGUMENT(EMark, Symbol)
             SLATE_ARGUMENT(FLinearColor, Color)
         SLATE_END_ARGS()
@@ -256,6 +257,7 @@ namespace TDMenu
         int32 FrameLimit=1;
         float Fov=90.f,Volume=.8f,MousePercent=100.f;
         int32 Level=2;
+        int Dot=3, Tint=0;
         FString Address;
 
         FString L(const TCHAR* Ru,const TCHAR* En) const
@@ -286,7 +288,7 @@ namespace TDMenu
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                        [ SNew(SSketch).Symbol(Symbol).Color(Primary?Ink:Mint) ]
+                        [ SNew(SSketch).Symbol(Symbol).Color(Primary?Ink:Iris) ]
                         + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
                         [ Label(Text,Primary?18:16,Primary?Ink:Paper,Primary?TEXT("Bold"):TEXT("Medium")) ]
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -300,7 +302,7 @@ namespace TDMenu
             Header->ClearChildren();
             Header->AddSlot().AutoWidth().VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Compass) ];
             Header->AddSlot().FillWidth(1).VAlign(VAlign_Center).Padding(13,0)
-                [ Label(L(TEXT("ПОЛЕВОЙ ЖУРНАЛ"),TEXT("FIELD JOURNAL")),11,Mint,TEXT("Bold"),145) ];
+                [ Label(L(TEXT("ЭКСПЕДИЦИЯ"),TEXT("EXPEDITION")),11,Iris,TEXT("Bold"),145) ];
             for(bool English : {false,true})
             {
                 const bool Active=C.bEnglish==English;
@@ -329,7 +331,7 @@ namespace TDMenu
             [
                 SNew(SBox).HeightOverride(54).VAlign(VAlign_Center)
                 [
-                    SNew(STextBlock).Font(Font(13,TEXT("Medium"))).ColorAndOpacity(Honey).WrapTextAt(PanelWidth)
+                    SNew(STextBlock).Font(Font(13,TEXT("Medium"))).ColorAndOpacity(Ember).WrapTextAt(PanelWidth)
                     .Text_Lambda([this](){ return PC.IsValid()?FText::FromString(PC->Notice):FText::GetEmpty(); })
                 ]
             ];
@@ -340,7 +342,7 @@ namespace TDMenu
                 + SHorizontalBox::Slot().FillWidth(1)
                 [ Label(L(TEXT("ЗАВЕРШЕНО ЭКСПЕДИЦИЙ  "),TEXT("EXPEDITIONS COMPLETED  "))+FString::Printf(TEXT("%02d"),Count),
                         10,Muted,TEXT("Bold"),80) ]
-                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.4.0"),10,Muted,TEXT("Bold"),90) ]
+                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.5.0"),10,Muted,TEXT("Bold"),90) ]
             ];
         }
 
@@ -348,16 +350,16 @@ namespace TDMenu
         {
             Row(SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                [ Label(Full?TEXT("POP"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
+                [ Label(Full?TEXT("AFTERGLOW"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Scale) ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
-                [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Honey,TEXT("Bold"),60) ],Full?9:0);
+                [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Ember,TEXT("Bold"),60) ],Full?9:0);
         }
 
         void Heading(const FString& Title)
         {
             Ruler(false);
-            Row(Label(Title,32,Paper,TEXT("Black"),-15),19);
+            Row(Label(Title,36,Paper,TEXT("Black"),-15),14);
         }
 
         void Back()
@@ -368,16 +370,16 @@ namespace TDMenu
         void Option(const FString& Title,TFunction<FString()> Read,float Value,float Min,float Max,float Step,TFunction<void(float)> Write)
         {
             Row(SNew(SHorizontalBox)
-                + SHorizontalBox::Slot().FillWidth(1)[ Label(Title,15) ]
+                + SHorizontalBox::Slot().FillWidth(1)[ Label(Title,14) ]
                 + SHorizontalBox::Slot().AutoWidth()
                 [
-                    SNew(STextBlock).Font(Font(15,TEXT("Bold"))).ColorAndOpacity(Honey)
+                    SNew(STextBlock).Font(Font(15,TEXT("Bold"))).ColorAndOpacity(Ember)
                     .Text_Lambda([Read](){ return FText::FromString(Read()); })
-                ],22);
-            Row(SNew(SBox).HeightOverride(31)
+                ],12);
+            Row(SNew(SBox).HeightOverride(24)
                 [
                     SNew(SSlider).MinValue(Min).MaxValue(Max).StepSize(Step).MouseUsesStep(true).Value(Value)
-                    .SliderHandleColor(Honey).SliderBarColor(Muted)
+                    .SliderHandleColor(Ember).SliderBarColor(Muted)
                     .OnValueChanged_Lambda([Write](float V){ Write(V); })
                 ],4);
         }
@@ -424,8 +426,14 @@ namespace TDMenu
                 MousePercent,25.f,250.f,5.f,[this](float V){ MousePercent=V; });
             Option(L(TEXT("Общая громкость"),TEXT("Master volume")),[this](){ return FString::Printf(TEXT("%.0f %%"),Volume*100.f); },
                 Volume,0,1,.01f,[this](float V){ Volume=V; });
+            Option(L(TEXT("Размер точки"),TEXT("Dot radius")),[this](){return Dot?FString::FromInt(Dot):L(TEXT("Выкл"),TEXT("Off"));},
+                Dot,0,7,1,[this](float V){Dot=FMath::RoundToInt(V);});
+            Option(L(TEXT("Цвет прицела"),TEXT("Reticle colour")),[this]()
+                {return Tint==1?L(TEXT("Коралл"),TEXT("Coral")):Tint==2?L(TEXT("Голубой"),TEXT("Sky blue")):L(TEXT("Белый"),TEXT("White"));},
+                Tint,0,2,1,[this](float V){Tint=FMath::RoundToInt(V);});
             Button(EMark::Check,L(TEXT("Применить"),TEXT("Apply")),[this](ATinyController& Owner)
                 {
+                    Owner.DotSize=Dot;Owner.DotColor=Tint;
                     Owner.ApplyPreferences(Fov,Level,Volume,MousePercent*.00052f,FrameLimit);
                     Show(EPage::Main);
                 },true,32);
@@ -435,11 +443,11 @@ namespace TDMenu
         void Join()
         {
             Heading(L(TEXT("Присоединиться"),TEXT("Join an expedition")));
-            Row(Label(L(TEXT("Введите IP-адрес ведущего в локальной сети."),TEXT("Enter the host’s IP address on your local network.")),14,Muted),14);
+            Row(Label(L(TEXT("Вставьте код ведущего из вашей сети."),TEXT("Paste the host’s code from your network.")),14,Muted),14);
             Row(SNew(SBox).HeightOverride(56)
                 [
                     SNew(SEditableTextBox).Text(FText::FromString(Address))
-                    .HintText(FText::FromString(TEXT("192.168.1.10"))).MaximumLength(48)
+                    .HintText(FText::FromString(TEXT("TD-…"))).MaximumLength(48)
                     .Font(Font(17)).Padding(FMargin(14,8)).SelectAllTextWhenFocused(true)
                     .OnTextChanged_Lambda([this](const FText& Text){ Address=Text.ToString(); })
                     .OnTextCommitted_Lambda([this](const FText& Text,ETextCommit::Type Why)
@@ -462,7 +470,8 @@ namespace TDMenu
                 {TEXT("Ctrl"),L(TEXT("Присесть или отпустить край"),TEXT("Crouch or let go of a ledge"))},
                 {TEXT("Alt"),L(TEXT("Удерживать для обзора"),TEXT("Hold to look around"))},
                 {TEXT("V"),L(TEXT("Сменить камеру"),TEXT("Switch camera"))},
-                {TEXT("E"),L(TEXT("Действие, подъём или помощь"),TEXT("Interact, climb or help"))},
+                {TEXT("W / S"),L(TEXT("Лестница и трос • вверх / вниз"),TEXT("Ladder and rope • up / down"))},
+                {TEXT("E"),L(TEXT("Действие или помощь"),TEXT("Interact or help"))},
                 {TEXT("G"),L(TEXT("Положить. Удерживать для броска"),TEXT("Set down. Hold to throw"))},
                 {TEXT("H"),L(TEXT("Нести товарища"),TEXT("Carry teammate"))},
                 {TEXT("F"),L(TEXT("Фонарик"),TEXT("Flashlight"))},
@@ -483,7 +492,7 @@ namespace TDMenu
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(.30f).VAlign(VAlign_Center)
-                            [Label(Entry[0],12,Mint,TEXT("Bold"),24)]
+                            [Label(Entry[0],12,Iris,TEXT("Bold"),24)]
                         + SHorizontalBox::Slot().FillWidth(.70f).VAlign(VAlign_Center)
                             [Label(Entry[1],12,Paper)]
                     ],Divider?12.f:1.f);
@@ -510,7 +519,7 @@ namespace TDMenu
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().AutoWidth().Padding(0,0,21,0)
-                        [ Label(FString::Printf(TEXT("0%d"),I+1),16,Honey,TEXT("Bold")) ]
+                        [ Label(FString::Printf(TEXT("0%d"),I+1),16,Ember,TEXT("Bold")) ]
                         + SHorizontalBox::Slot().FillWidth(1)
                         [
                             SNew(STextBlock).Font(Font(16,TEXT("Medium")))
@@ -533,10 +542,11 @@ namespace TDMenu
                         ]
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12,0,0,0)
                         [
-                            SNew(STextBlock).Font(Font(11,TEXT("Bold"),90)).ColorAndOpacity(Honey)
+                            SNew(STextBlock).Font(Font(11,TEXT("Bold"),90)).ColorAndOpacity(Ember)
                             .Text_Lambda([this,I]()
                             {
                                 const APlayerState* Player=Member(I);
+                                if(Player&&Player->IsABot())return FText::FromString(L(TEXT("БОТ"),TEXT("BOT")));
                                 if(Player && PC.IsValid() && Player==PC->GetPlayerState<APlayerState>())
                                     return FText::FromString(L(TEXT("ВЫ"),TEXT("YOU")));
                                 return FText::GetEmpty();
@@ -544,7 +554,25 @@ namespace TDMenu
                         ]
                     ],9);
             }
-            Row(SNew(SBox).HeightOverride(26));
+            if(C.IsRoomHost())
+            {
+                Button(EMark::Enter,L(TEXT("Скопировать код"),TEXT("Copy room code")),[](ATinyController& Owner)
+                {
+                    if(auto* Mode=Owner.GetWorld()->GetAuthGameMode<ATinyMode>())
+                    {
+                        FString Code=Mode->Invitation();
+                        if(!Code.IsEmpty())
+                        {
+                            FPlatformApplicationMisc::ClipboardCopy(*Code);
+                            Owner.Notice=Owner.L(TEXT("Код скопирован. Передайте его друзьям в сети."),TEXT("Copied. Share with friends on your network."));
+                        }
+                    }
+                });
+                Button(EMark::Team,L(TEXT("+   Добавить бота"),TEXT("+   Add bot")),[](ATinyController& Owner)
+                {if(auto* M=Owner.GetWorld()->GetAuthGameMode<ATinyMode>())M->AdjustBots(true);});
+                Button(EMark::Team,L(TEXT("−   Убрать бота"),TEXT("−   Remove bot")),[](ATinyController& Owner)
+                {if(auto* M=Owner.GetWorld()->GetAuthGameMode<ATinyMode>())M->AdjustBots(false);});
+            }
             if(C.IsRoomHost())
                 Button(EMark::Start,L(TEXT("Начать экспедицию"),TEXT("Start expedition")),[](ATinyController& Owner){ Owner.LaunchRoom(); },true);
             Button(EMark::Exit,L(TEXT("Покинуть комнату"),TEXT("Leave lobby")),[](ATinyController& Owner){ Owner.ReturnToMenu(); });
@@ -566,12 +594,12 @@ namespace TDMenu
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-                        [ Label(TEXT("TINY"),72,Paper,TEXT("Black"),-20) ]
+                        [ Label(TEXT("TINY"),62,Paper,TEXT("Black"),226) ]
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
                         [ SNew(SSketch).Symbol(EMark::Route) ]
                     ]);
                 Row(SNew(SBox).HeightOverride(89).VAlign(VAlign_Center)
-                    [ Label(TEXT("DISASTER"),72,Honey,TEXT("Black"),-12) ]);
+                    [ Label(TEXT("DISASTER"),68,Ember,TEXT("Black"),-22) ]);
                 Ruler(true);
                 Button(EMark::Compass,L(TEXT("Маршрут   ·   "),TEXT("Route   ·   "))+ATinyState::Title(C.SelectedMission,C.bEnglish),
                     [this](ATinyController& Owner){Owner.SelectedMission=(Owner.SelectedMission+1)%ATinyState::MissionCount;Show(EPage::Main,false);},false,17);
@@ -595,6 +623,7 @@ namespace TDMenu
             // Stage edits once, preserving uncommitted slider values across language and preset changes.
             if(Page==EPage::Options && Current!=Page)
             {
+                Dot=C->DotSize;Tint=C->DotColor;
                 Fov=C->FOV;
                 FrameLimit=C->FrameLimitIndex;
                 Volume=C->MasterVolume;

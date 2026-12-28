@@ -34,7 +34,7 @@ public:
     UPROPERTY(Replicated) double ButtonUntil=0.;
     UPROPERTY(Replicated) uint64 KeyMask=0;
     bool Monitor(double Time) const {return Time<DisplayUntil;}
-    void Goals(FVector& Left,FVector& Right,float& Weight,int Pose,double Time) const;
+    void Goals(FVector& Left,FVector& Right,float& Weight,int Pose,double Time,FQuat& HandRotation) const;
 private:
     void Sense(UHouseLife* Life,double Time);
     void Render(UHouseLife* Life,double Time,float Delta);
@@ -48,6 +48,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Button;
     UPROPERTY(Transient) TObjectPtr<UBoxComponent> HandsetBody;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Volumes;
+    UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> BookBodies;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Keys;
     UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> KeyBodies;
     TWeakObjectPtr<UStaticMeshComponent> Wall;
@@ -59,5 +60,6 @@ private:
     bool bAwake=false,bTouched=false,bSwitch=false,bDown=false;
     uint8 LastPose=255;
     FVector LH=FVector::ZeroVector,RH=FVector::ZeroVector;
+    FQuat GripAxis=FQuat::Identity;
     float Influence=0;
 };

@@ -19,7 +19,7 @@ public:
     UPROPERTY() TObjectPtr<UTinyMenu> Menu;
     UPROPERTY() TObjectPtr<UExpeditionProfile> Profile;
     UFUNCTION(Client,Reliable) void ClientReward(int32 Seconds);
-    UFUNCTION(Client,Reliable) void ClientStore(const TArray<uint8>& Items);
+    UFUNCTION(Client,Reliable) void ClientStore(const TArray<uint8>& Items,const TArray<uint8>& Condition);
     uint8 SelectedMission=10;
     int32 Selection=0;
     bool bSaveError=false;
@@ -42,6 +42,12 @@ public:
     double NextBeat=0,NextInput=0,MusicUntil=0;
     float Risk=0.f;
     bool bHasPlayedIntro=false;
+    void CheckBot(float Dt);
+    void CheckWorkshop(float Dt);
+    void CheckAfterglow(float Dt);
+    UPROPERTY(Transient) TObjectPtr<class AIntroStudio> Studio;
+    int32 DotSize=3;
+    int32 DotColor=0;
     void CheckPop(float Dt);
     void Slot1(){Quick(0);}
     void Slot2(){Quick(1);}

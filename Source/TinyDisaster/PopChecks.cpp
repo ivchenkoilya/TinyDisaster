@@ -43,7 +43,7 @@ void ATinyController::CheckPop(float Dt)
     {
         if(TestStep!=90){TestStep=90;Duration=0;return;}
         if(Duration<(Mode?2.4:.9))return;
-        if(Profile->Completed!=1||bSaveError||Samples!=7||State->Order.Len()!=2+Count||
+        if(Profile->Completed!=1||bSaveError||Samples!=7||State->Order.Len()!=FMath::Clamp(2+Count,5,6)||
            Profile->Experience!=250||Profile->Scrap!=6||Profile->Crumbs!=120)
         {Fail(TEXT("replication or profile"));return;}
         UE_LOG(LogTemp,Display,TEXT("TD pop PASS seat=%d players=%d seen=7 rewards=1"),H->Seat,Count);
@@ -139,14 +139,22 @@ void ATinyController::CheckPop(float Dt)
         if(PC->LightOn){Fail(TEXT("switch"));return;}
         Shot(TEXT("PopSwitch.png"));Next();break;
     case 33:
-        Life->OwnerTrip.From=Life->OwnerTrip.To=FVector(-9080,4330,0);
+        PC->LightOn=true;
+        Life->OwnerTrip.From=Life->OwnerTrip.To=FVector(-9600,4350,0);
         Life->OwnerTrip.Start=T;Life->OwnerTrip.Seconds=3;Life->OwnerTrip.Yaw=90;Life->OwnerTrip.Pose=12;Life->Sync();
         Aim({-12800,3230,4430},{-9900,5250,4080},68);Next();break;
     case 34:
         if(Duration<1.55f)return;
         Shot(TEXT("PopBook.png"));Next();break;
     case 35:
-        PC->LightOn=true;
+        Life->OwnerTrip.From=Life->OwnerTrip.To=FVector(-1760,-5910,0);
+        Life->OwnerTrip.Start=T;Life->OwnerTrip.Seconds=5;Life->OwnerTrip.Yaw=90;Life->OwnerTrip.Pose=3;Life->Sync();
+        Aim({-3310,-3220,3750},{-2310,-4520,2900},51);Next();break;
+    case 36:
+        if(Duration<1.85f)return;
+        if(!PC->TVOn){Fail(TEXT("remote grip or power"));return;}
+        Shot(TEXT("PopTVGrip.png"));Next();break;
+    case 37:
         Life->OwnerTrip=FHomeTrip();Life->Sync();
         Warp(H,{-4010,-3530,120});
         Aim({-3850,-3290,290},{-7100,2100,1400},82);
@@ -183,12 +191,13 @@ void ATinyController::CheckPop(float Dt)
         }
         else Next();
         break;
-    case 40:case 41:case 42:
+    case 40:case 41:case 42:case 43:case 44:case 45:
         if(!PC->Code.EndsWith(State->Order.Left(TestStep-39))){Fail(TEXT("keyboard mismatch"));return;}
         Next();
-        if(TestStep<43)Warp(H,APopDevices::KeyPoint(State->Order[TestStep-40])+FVector(0,0,120));
+        if(State->Order.IsValidIndex(TestStep-40))Warp(H,APopDevices::KeyPoint(State->Order[TestStep-40])+FVector(0,0,120));
+        else TestStep=46;
         break;
-    case 43:
+    case 46:
         if(Duration>3&&!State->Armed()){Fail(TEXT("no remote calibration"));return;}
         if(!State->Armed())return;
         Warp(H,Bin);TestStep=25;Duration=0;break;

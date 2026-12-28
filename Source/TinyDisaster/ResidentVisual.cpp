@@ -1,4 +1,5 @@
 #include "ResidentVisual.h"
+#include "Animation/MorphTarget.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -37,7 +38,19 @@ void FResidentVisual::Setup(AActor* Owner,USceneComponent* Root)
 {
     using namespace TDResidentMotion;
     if(!Owner||!Root||Owner->GetNetMode()==NM_DedicatedServer||Body.IsValid())return;
-    auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_Resident.SK_Resident"));
+    auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_ResidentHands.SK_ResidentHands"));
+    if(Mesh)
+    {
+        const auto& Shapes=Mesh->GetMorphTargets();
+        for(int I=0;I<Shapes.Num();++I)
+        {
+            const FString Name=Shapes[I]->GetName();
+            if(Name.Contains(TEXT("HoldRemote")))RemoteMorph=I;
+            if(Name.Contains(TEXT("HoldVolume")))BookMorph=I;
+        }
+        UE_LOG(LogTemp,Display,TEXT("TD resident grip remote=%d volume=%d"),RemoteMorph,BookMorph);
+    }
+    else Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_Resident.SK_Resident"));
     if(!Mesh)
     {
         UE_LOG(LogTemp,Error,TEXT("TD resident is missing. Run Tools/ImportResident.py."));
@@ -101,6 +114,7 @@ void FResidentVisual::Setup(AActor* Owner,USceneComponent* Root)
     Skin->SetCastShadow(true);
     Skin->SetBoundsScale(1.4f);
     Skin->RegisterComponent();
+    Skin->MorphTargetWeights.SetNumZeroed(Mesh->GetMorphTargets().Num());
     Body=Skin;
     Animate(0.f,0.f,0.f,0,0.f);
     UE_LOG(LogTemp,Display,TEXT("TD resident bones=%d scale=%.3f height=%.1f"),Rest.Num(),Scale,
@@ -145,7 +159,8 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     Phase=FMath::Clamp(Phase,0.f,1.f);
     Transition=FMath::Min(1.f,Transition+Delta/Duration);
     const float Blend=FMath::SmoothStep(0.f,1.f,Transition);
-    const float Reach=FMath::SmoothStep(.03f,.33f,Phase)*(1.f-FMath::SmoothStep(.70f,.97f,Phase));
+    const float Reach=FMath::SmoothStep(.03f,MovingStool?.22f:.33f,Phase)*
+        (1.f-FMath::SmoothStep(MovingStool?.78f:.70f,.97f,Phase));
     const float Motion=(Pose==1||Pose==9)?FMath::SmoothStep(0.f,600.f,Speed):0.f;
     // Heel strike of the right foot is at sample 18. The trip supplies the phase by distance.
     const float Frame=18.f+Phase*25.f;
@@ -161,7 +176,9 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     case 4:Action=&Desk;break;
     case 5:Action=&Switch;Amount=Reach;break;
     case 6:Action=&Pick;Amount=Reach;break;
-    case 7:Action=&Clean;Amount=Reach;break;
+    case 7:Action=MovingStool?&Pick:&Clean;Amount=Reach;break;
+    case 11:case 12:case 13:Action=&Look;Amount=.59f*Reach;break;
+    case 14:Action=&Switch;Amount=Reach;break;
     case 8:Action=&Look;Amount=Reach;break;
     case 9:Action=&Carry;break;
     default:break;
@@ -170,12 +187,20 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     const float Gait=Phase*2.f*UE_PI;
     const float Breath=FMath::Sin(Time*1.78f);
     const float Survey=Pose==8?33.f*Reach*FMath::Sin(Phase*2.f*UE_PI):0.f;
-    const float Shift=Pose==7?Reach*FMath::Sin(Phase*6.f*UE_PI):0.f;
+    const float Shift=Pose==7&&!MovingStool?Reach*FMath::Sin(Phase*6.f*UE_PI):0.f;
     const float Gaze=FMath::Sin(Time*.83f)+.38f*FMath::Sin(Time*1.7f);
     const float IdlePitch=.6f*Breath*(1.f-Motion);
     const float Cloth=Motion*FMath::Sin(Gait-.48f)*7.5f+Shift*2.2f+Breath*.76f;
     HemSwing=FMath::FInterpTo(HemSwing,Cloth,Delta,12.f);
 
+    FRotator Target=FRotator::ZeroRotator;
+    if(!Focus.IsZero()&&Skin->GetAttachParent())
+    {
+        const FVector P=Skin->GetAttachParent()->GetComponentTransform().InverseTransformPosition(Focus);
+        const FRotator G=(P-FVector(0,0,Seated(Pose)?4350.:5710.)).Rotation();
+        Target=FRotator(FMath::Clamp(G.Pitch+(Pose==8?26.:0.),-56.,24.),FMath::Clamp(G.Yaw,-68.,68.),0);
+    }
+    Attention=FMath::RInterpTo(Attention,Target,Delta,6.f);
     const FVector Anchor=FMath::Lerp(Center(Idle),Center(*Action),double(Amount));
     const FVector Destination=FMath::Lerp(Anchor,FMath::Lerp(Center(A),Center(B),double(Alpha)),double(Motion));
     for(int32 I=0;I<Count;++I)
@@ -194,6 +219,8 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         {
             Yaw=Survey+Shift*4.f+Gaze*(Pose==4?1.7f:3.5f);
             Pitch=(Pose==4?1.2f:2.f)*FMath::Sin(Time*.91f)+IdlePitch;
+            Yaw+=float(Attention.Yaw)*(I==Neck?.45f:1.f);
+            Pitch+=float(Attention.Pitch)*(I==Neck?.42f:1.f);
             Roll=1.2f*Gaze;
         }
         else if(I==LShoulder||I==RShoulder)
@@ -229,6 +256,15 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     }
     // Work in the same centred centimetres as the captured poses. Pose rotations
     // are component-space deltas, so no child inherits the wrist correction twice.
+    const bool ObjectGrip=Pose==3||(Pose>=11&&Pose<=13);
+    Skin->ActiveMorphTargets.Reset();
+    for(float& Weight:Skin->MorphTargetWeights)Weight=0.f;
+    const int32 Shape=Pose==3?RemoteMorph:BookMorph;
+    if(ObjectGrip&&Grip>0.f&&Skin->MorphTargetWeights.IsValidIndex(Shape))
+    {
+        Skin->MorphTargetWeights[Shape]=FMath::SmoothStep(.66f,1.f,Grip*Blend);
+        Skin->ActiveMorphTargets.Add(Skin->GetSkinnedAsset()->GetMorphTargets()[Shape].Get(),Shape);
+    }
     if(Grip>0.f&&Skin->GetAttachParent())for(int32 K=0;K<2;++K)
     {
         if(Targets[K].IsZero())continue;
@@ -239,10 +275,12 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         const FVector Tip=Skin->GetAttachParent()->GetComponentTransform().InverseTransformPosition(Targets[K])*(178./6480.);
         // Measurements from the weighted SK_Resident hand vertices. Use
         // the fingertip for keys and the rocker, the palm for a held object.
-        const bool Finger=Pose==4||Pose==10;
+        const bool Finger=Pose==4||Pose==10||Pose==14;
         const FVector Hand=Finger?(K?FVector(.37,5.18,-19.72):FVector(.16,-5.58,-19.73)):
             (K?FVector(.73,4.28,-12.4):FVector(.91,-4.68,-12.4));
-        const FVector Palm=(Pose==4?FVector(1.,K?-.10:.10,-.34):FVector::ForwardVector).GetSafeNormal()*Hand.Size();
+        const bool Supporting=Pose==6||MovingStool;
+        const FVector Palm=ObjectGrip?FVector::ZeroVector:
+            (Pose==4?FVector(1.,K?-.10:.10,-.34):(Supporting?FVector(.85,K?-.35:.35,-.34):FVector::ForwardVector)).GetSafeNormal()*Hand.Size();
         const FVector Upper=Anchors[Elbow]-Anchors[Arm],Lower=Anchors[Wrist]-Anchors[Elbow];
         const double U=Upper.Size(),L=Lower.Size();
         const FVector Aim=Tip-Palm-Shoulder;
@@ -259,7 +297,12 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         };
         Solve(Arm,Upper,Bent);
         Solve(Elbow,Lower,Axis*Dist-Bent);
-        if(Pose==4)
+        if(ObjectGrip)
+        {
+            const FQuat Desired=Skin->GetAttachParent()->GetComponentQuat().Inverse()*GripAxis;
+            Current[Wrist]=FQuat::Slerp(Current[Wrist],Desired,Grip*Blend);
+        }
+        else if(Pose==4||Supporting)
         {
             // A direction alone leaves the hand resting on its edge. Align
             // the measured thumb axis towards the centre of the keyboard.

@@ -16,7 +16,19 @@ struct FTinyTraversal
     UPROPERTY() float Duration=0;
     UPROPERTY() float Yaw=0;
     UPROPERTY() uint8 Mode=0; // 1 up, 2 down, 3 mantle, 4 hook, 5 rappel, 6 assisted, 7 hanging
+    // Manual routes replicate only key transitions, never per-frame positions.
+    UPROPERTY() bool bHoldEnd=false;
+    UPROPERTY() float Initial=0.f;
     UPROPERTY() FVector Anchor=FVector::ZeroVector;
+};
+
+USTRUCT()
+struct FTinyDrive
+{
+    GENERATED_BODY()
+    UPROPERTY() double ChangedAt=0.;
+    UPROPERTY() float Position=0.f;
+    UPROPERTY() int32 Axis=0;
 };
 
 UCLASS(ClassGroup=(TinyDisaster),meta=(BlueprintSpawnableComponent))
@@ -29,7 +41,11 @@ public:
     virtual void TickComponent(float DeltaTime,ELevelTick TickType,FActorComponentTickFunction* ThisTickFunction) override;
     bool CanClimb() const;
     bool CanMantle() const;
-    bool TryClimb();
+    UFUNCTION(Server,Reliable) void ServerDrive(int32 Axis);
+    void FireHook(uint8 Cell);
+    bool IsManual() const {return IsOnLadder()||IsOnLine();}
+    bool CanMount(int32 Axis) const;
+    int32 UpSign() const {return Route.Mode==2||Route.Mode==5?-1:1;}
     bool TryMantle();
     bool IsClimbing() const { return Route.Mode!=0; }
     bool IsHanging() const {return Route.Mode==7;}
@@ -49,6 +65,11 @@ public:
     float GetPhase() const;
     void Cancel();
 private:
+    UPROPERTY(Replicated) FTinyDrive Drive;
+    UFUNCTION(Server,Reliable) void ServerFire(uint8 Cell,FVector_NetQuantize Camera,FVector_NetQuantizeNormal Sight);
+    bool bUseShot=false;
+    FVector ShotEye=FVector::ZeroVector,ShotAim=FVector::ForwardVector;
+    bool AimAtSurface(FTinyTraversal& Out) const;
     UPROPERTY(ReplicatedUsing=OnRep_Route) FTinyTraversal Route;
     UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> AnchorMesh;
     UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> Reel;
@@ -56,11 +77,8 @@ private:
     UFUNCTION() void OnRep_Route();
     UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> Lead;
     UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> Tail;
-    FVector LinePoint=FVector::ZeroVector,LineVelocity=FVector::ZeroVector;
-    double SimAge=0.,LineLength=0.,LineBase=0.,LineTop=0.;
     float NextCatchTime=0.f;
-    void StartLine();
-    FVector SolveLine(double Age);
+    FVector SolveLine(double T) const;
     FVector Harness() const;
     FVector HookEye() const;
     FVector PathTarget(float T);
@@ -69,7 +87,6 @@ private:
     bool ClearLedge(const FTinyTraversal& Next) const;
     UFUNCTION(NetMulticast,Unreliable) void RungSound();
     bool Prepare(bool bMantle,FTinyTraversal& Out) const;
-    bool StartRoute(bool bMantle);
     bool Commit(FTinyTraversal& Next);
     bool PrepareLine(bool bDown,FTinyTraversal& Out) const;
     void UpdateRope(float T);

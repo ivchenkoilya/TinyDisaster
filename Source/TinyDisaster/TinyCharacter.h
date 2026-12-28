@@ -88,6 +88,13 @@ private:
     void Die();
     void Shoulder();
     void StartOrbit();
+    void ViewOrClimb();
+    void UpdateClimbInput();
+    void ApplyLook(float Yaw,float Pitch);
+    int32 ClimbAxis=0;
+    bool bWaitForRungRelease=false,bManualLastFrame=false;
+    double NextMountProbe=0.;
+    float TumbleAge=0.f,TumbleWeight=0.f,TumbleSide=1.f;
     void EndOrbit();
     void LandFoot(bool bLeft,float Weight);
     UFUNCTION(Server,Reliable) void ServerDismount();
@@ -97,6 +104,7 @@ private:
     float InjuryBlend=0.f;
     friend class UExplorerVisual;
     friend class ATinyController;
+    friend class ATinyBot;
     void TickSurvival(float Dt);
     void TickGlider(float Dt);
     void UpdatePace();

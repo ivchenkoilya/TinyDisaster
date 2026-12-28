@@ -1,6 +1,7 @@
 #include "TinyClimb.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
+#include "TinyMode.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -47,6 +48,7 @@ void UTinyClimb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UTinyClimb,Route);
+    DOREPLIFETIME(UTinyClimb,Drive);
 }
 
 double UTinyClimb::Clock() const
@@ -62,8 +64,7 @@ float UTinyClimb::GetPhase() const
     if(IsHanging())return 0.f;
     if(IsOnLine())
     {
-        const FVector Base=Route.Mode==4?Route.Align:Route.Crest;
-        return FMath::Max(0.f,float(GetOwner()->GetActorLocation().Z-Base.Z)/207.f);
+        return (Route.Mode==5?1.f-A:A)*float((Route.Crest-Route.Align).Size()/207.);
     }
     if(IsMantling())return A;
     const float Rungs=float(FMath::Abs(Route.Align.Z-Route.Crest.Z)/122.);
@@ -146,19 +147,43 @@ bool UTinyClimb::Prepare(bool bMantle,FTinyTraversal& Out) const
 
 bool UTinyClimb::CanClimb() const { FTinyTraversal Next; return Prepare(false,Next); }
 bool UTinyClimb::CanMantle() const { FTinyTraversal Next; return Prepare(true,Next); }
-bool UTinyClimb::TryClimb(){return StartRoute(false);}
-bool UTinyClimb::TryMantle(){return StartRoute(true);}
-bool UTinyClimb::StartRoute(bool bMantle)
+bool UTinyClimb::CanMount(int32 Axis) const
 {
     FTinyTraversal Next;
-    if(!GetOwner()->HasAuthority()||!Prepare(bMantle,Next))return false;
-    return Commit(Next);
+    return Prepare(false,Next)&&(Next.Mode==1?Axis>0:Axis<0);
+}
+
+void UTinyClimb::ServerDrive_Implementation(int32 Axis)
+{
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(!State||State->bLobby||State->DeliveredMask==7||Axis< -1||Axis>1)return;
+    if(!IsClimbing())
+    {
+        if(!Axis||Clock()<NextCatchTime)return;
+        FTinyTraversal Next;
+        if(!Prepare(false,Next)||(Next.Mode==1?Axis<0:Axis>0))return;
+        Commit(Next);
+    }
+    if(!IsManual()||Axis==Drive.Axis)return;
+    Drive.Position=Progress();
+    Drive.ChangedAt=Clock();
+    Drive.Axis=Axis;
+    GetOwner()->ForceNetUpdate();
+}
+
+bool UTinyClimb::TryMantle()
+{
+    FTinyTraversal Next;
+    return GetOwner()->HasAuthority()&&Prepare(true,Next)&&Commit(Next);
 }
 
 bool UTinyClimb::Commit(FTinyTraversal& Next)
 {
     Next.Start=Clock();
     Route=Next;
+    Drive.Position=Route.Initial;
+    Drive.ChangedAt=Next.Start;
+    Drive.Axis=0;
     LastBeat=-1;
     OnRep_Route();
     GetOwner()->ForceNetUpdate();
@@ -176,7 +201,6 @@ void UTinyClimb::OnRep_Route()
         Hero->StopJumping();
         Move->StopMovementImmediately();
         Move->DisableMovement();
-        if(IsOnLine())StartLine();
     }
     else if(bWasActive)
     {
@@ -223,6 +247,18 @@ void UTinyClimb::TickComponent(float DeltaTime,ELevelTick TickType,FActorCompone
         H->WindEffort(DeltaTime*6.f);
         if(H->Stamina<=0.f){Dismount();return;}
     }
+    if(IsManual())
+    {
+        // Air catches and fresh hooks wait for a command. Reversing from
+        // anywhere on the line takes the same swept path back to the start.
+        const int32 Step=Drive.Axis*UpSign();
+        if(Hit.bBlockingHit||(T<=0.f&&Step<0)||(T>=1.f&&Step>0&&!Route.bHoldEnd))
+        {
+            NextCatchTime=float(Clock()+.28);
+            Cancel();
+        }
+        return;
+    }
     if(T>=1.f||Hit.bBlockingHit)Cancel();
 }
 
@@ -234,12 +270,19 @@ void UTinyClimb::RungSound_Implementation()
 
 float UTinyClimb::Progress() const
 {
+    if(IsManual())
+    {
+        const double Start=FMath::Max(Drive.ChangedAt,Route.Start+(Route.Mode==4?.22:0.));
+        const double Elapsed=FMath::Max(0.,Clock()-Start);
+        const float Speed=float(Drive.Axis*UpSign())/FMath::Max(.01f,Route.Duration);
+        return FMath::Clamp(Drive.Position+float(Elapsed)*Speed,0.f,1.f);
+    }
     return IsClimbing()?FMath::Clamp(float((Clock()-Route.Start)/FMath::Max(.01f,Route.Duration)),0.f,1.f):0.f;
 }
 
 FVector UTinyClimb::PathTarget(float T)
 {
-    if(IsOnLine())return SolveLine(T*Route.Duration);
+    if(IsOnLine())return SolveLine(T);
     if(IsHanging())return FMath::Lerp(Route.Origin,Route.Align,FMath::SmoothStep(0.f,.14f,T*Route.Duration));
     return TinyTraversal::Position(Route,T);
 }
@@ -289,12 +332,15 @@ bool UTinyClimb::TryAirLadder()
             FTinyTraversal Next;
             Next.Mode=1;
             Next.Yaw=In.Rotation().Yaw;
-            Next.Origin=Start;
-            Next.Align=Start-Delta-In*Offset+FVector(0,0,Height+6.);
+            Next.Align=L.Base-In*Offset+FVector(0,0,Height+12.);
+            Next.Origin=Next.Align;
+            // Catch the rung at the current height, leaving the full
+            // ladder below the player available to S.
+            Next.Initial=.12f+.76f*float(FMath::Clamp((Z-L.Base.Z-12.)/(L.Edge.Z-L.Base.Z+40.),0.,1.));
             Next.Crest=L.Edge-In*Offset+FVector(0,0,Height+52.);
             Next.Exit=L.Landing+FVector(0,0,Height+5.);
             Next.Duration=.65f+float(Next.Crest.Z-Next.Align.Z)/410.f;
-            if(Clear(Start,Next.Align)&&Clear(Next.Align,Next.Crest)&&Clear(Next.Crest,Next.Exit))
+            if(Clear(Start,TinyTraversal::Position(Next,Next.Initial))&&Clear(Next.Align,Next.Crest)&&Clear(Next.Crest,Next.Exit))
                 return Commit(Next);
         }
     }

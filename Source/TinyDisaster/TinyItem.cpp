@@ -49,6 +49,9 @@ void TinyAudio::At(AActor* Source,const TCHAR* Clip,float Volume)
 
 ATinyItem::ATinyItem()
 {
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.bStartWithTickEnabled=false;
+    PrimaryActorTick.TickGroup=TG_PostPhysics;
     Body=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
     SetRootComponent(Body);
     Body->SetMobility(EComponentMobility::Movable);
@@ -83,7 +86,7 @@ void ATinyItem::InitializeBody()
         Body->SetStaticMesh(Mesh);
         // Small, flat pieces yield to a boot. On larger objects the contact
         // normal decides whether the character can stand or must slide.
-        const bool bSolid=Mesh->GetBounds().BoxExtent.Z>=19;
+        const bool bSolid=Model==TEXT("Eraser") || Mesh->GetBounds().BoxExtent.Z>=19;
         Body->SetCollisionResponseToChannel(ECC_Pawn,bSolid?ECR_Block:ECR_Ignore);
         Body->CanCharacterStepUpOn=bSolid?ECB_Yes:ECB_No;
         if(Model==TEXT("Marble"))Body->SetAngularDamping(.48f);
@@ -268,6 +271,13 @@ bool ATinyItem::SetGrip(ATinyCharacter* NewHolder,bool bLaunch,bool bForce)
     }
     if(!NewHolder&&Assistant)Unpair();
     if(IsHeavy())bLaunch=false;
+    Thrower=bLaunch&&Previous&&MissionPart?Previous:nullptr;
+    if(Thrower.IsValid())
+    {
+        LastFlight=GetActorLocation();
+        CatchUntil=GetWorld()->GetTimeSeconds()+4.;
+    }
+    SetActorTickEnabled(Thrower.IsValid());
     Holder=NewHolder;
     // Carry is reconstructed in each view from replicated lift data.
     // Only free rigid bodies use networked physics transforms.
@@ -293,6 +303,24 @@ bool ATinyItem::SetGrip(ATinyCharacter* NewHolder,bool bLaunch,bool bForce)
     }
     ForceNetUpdate();
     return true;
+}
+void ATinyItem::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if(!HasAuthority()||Holder||!Thrower.IsValid()||GetWorld()->GetTimeSeconds()>CatchUntil)
+    {SetActorTickEnabled(false);return;}
+    const FVector P=GetActorLocation();
+    // Count the leading edge of a tumbling component as it reaches the
+    // mouth. The body's centre can stay outside when it hits the lip.
+    const FVector Reach=Body->Bounds.BoxExtent;
+    const FVector C(-2105,-5685,190);
+    const FVector Half(114.,164.+FMath::Min(67.,Reach.Y),31.+FMath::Min(16.,Reach.Z));
+    const FBox Bin(C-Half,C+Half);
+    const bool Inside=Bin.IsInsideOrOn(P)||((P-LastFlight).SizeSquared()<FMath::Square(350.)&&
+        FMath::LineBoxIntersection(Bin,LastFlight,P,P-LastFlight));
+    LastFlight=P;
+    if(Inside)
+        if(auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>())Mode->AcceptPart(this,Thrower.Get());
 }
 void ATinyItem::Impact(UPrimitiveComponent*,AActor*,UPrimitiveComponent*,FVector Impulse,const FHitResult&)
 {

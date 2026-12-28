@@ -4,6 +4,7 @@
 #include "TinyItem.h"
 #include "DisasterManager.h"
 #include "FieldPack.h"
+#include "ExplorerVisual.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -96,9 +97,29 @@ void ATinyController::CheckGear(float Dt)
             Warp(FVector(-2980,-5162,112),FRotator(-10,-62,0));
             break;
         case 5:
+            if(!Hero->Explorer->LightInHand()||
+               FVector::DotProduct(Hero->Explorer->LampPose().GetRotation().GetForwardVector(),GetControlRotation().Vector())<.995)
+            {Fail(TEXT("lamp orientation"));return;}
             Shot(TEXT("Flashlight.png"));
             break;
         case 6:
+            if(Render&&TimeInGame<2.5f)
+            {
+                if(!Hero->bOrbit&&!Hero->bFirstPerson)
+                {
+                    Hero->StartOrbit();
+                    Hero->OrbitAngles=FRotator(-5.,-152.,0.);
+                }
+                if(TimeInGame>=1.12f&&TimeInGame-Dt<1.12f)Shot(TEXT("LampGrip.png"));
+                if(TimeInGame>=1.38f&&!Hero->bFirstPerson)
+                {
+                    Hero->EndOrbit();
+                    Hero->ToggleView();
+                }
+                if(TimeInGame>=2.16f&&TimeInGame-Dt<2.16f)Shot(TEXT("LampEyes.png"));
+                return;
+            }
+            if(Hero->bFirstPerson)Hero->ToggleView();
             Quick(1);
             if(Pack->bLight){Fail(TEXT("switch off"));return;}
             // TDChaos already exercises the original contract. Replace its

@@ -1,6 +1,6 @@
 # Isolated Development checks. Never supply a Shipping executable.
 param(
-    [ValidateSet('TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf')]
+    [ValidateSet('TDBotCheck','TDWorkshop','TDAfterglow','TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf')]
     [string[]]$Scenarios=@('TDGear','TDSurvivorCheck','TDChaos','TDVacuum'),
     [string]$Game,[switch]$FileCache,[switch]$Render,[switch]$Sound,[switch]$English,[switch]$Uncapped,
     [int]$Width=1600,[int]$Height=900,[int]$Seconds=200
@@ -36,6 +36,9 @@ foreach($Case in $Scenarios){
     if(Test-Path -LiteralPath $Log){
         $Expected=@{
             TDRoutine='TD routine PASS'
+            TDBotCheck='TD bot PASS'
+            TDWorkshop='TD workshop PASS'
+            TDAfterglow='TD afterglow PASS'
             TDKeyboard='TD pop PASS'
             TDPop='TD pop PASS'
             TDHouse='TD house PASS'

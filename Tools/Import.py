@@ -126,8 +126,8 @@ def surfaces():
             send(node('Constant',-300,-60,r=.88 if name!='Screen' else .32),'METALLIC')
         if name in ('Floor','Screen'):
             send(node('Constant',-245,260,r=.26 if name=='Floor' else .14),'SPECULAR')
-        if name in ['Bulb','Blueglass','Sky','Facade','Curtain','Leaf','Moss']:
-            scale={'Bulb':22,'Sky':8,'Curtain':.39,'Facade':1.75,'Blueglass':2.6,'Leaf':.62,'Moss':.48}[name]
+        if name in ['Bulb','Blueglass','Sky','Facade','Curtain']:
+            scale={'Bulb':22,'Sky':8,'Curtain':.39,'Facade':1.75,'Blueglass':2.6}[name]
             send(node('Constant3Vector',-410,230,constant=u.LinearColor(*[c*scale for c in pal['linear']],1)),'EMISSIVE_COLOR')
         if name!='Sheer':mel.set_material_usage(mat,u.MaterialUsage.MATUSAGE_NANITE)
         if name.startswith('Pile'):mel.set_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
@@ -238,14 +238,15 @@ if stage in ['all','mesh','room','models']:
         if f.stem!='Neighbourhood':mesh(f,True)
 if stage in ['all','props','models']:
     for f in sorted((root/'Props').glob('*.fbx')):mesh(f,False)
-if stage in ['all','audio','models','domestic','foley','houseaudio','popaudio']:
+if stage in ['all','audio','models','domestic','foley','houseaudio','popaudio','title']:
     for f in sorted((root/'Audio').glob('*.wav')):
+        if stage=='title' and f.stem!='Afterglow':continue
         if stage=='popaudio' and not f.stem.startswith('Pop'):continue
         if stage=='houseaudio' and f.stem not in ['HouseStep1','HouseStep2','DoorOpen','HouseCloth','SeatCreak','CatCall','CatPurr','FanLoop','HouseFall','HouseRumble']:continue
         if stage=='foley' and f.stem not in ['Grapnel','Tension','Canopy','SwitchOn','Satchel','Bandage','Coil','Tumble']:continue
         if stage=='domestic' and f.stem not in ['Vacuum','VacuumAlert','VacuumCatch','Climb','Confirm']:continue
         snd=ingest(f,'/Game/Audio')
-        if f.stem in ['Room','Vacuum','CatPurr','FanLoop','PopMenu','PopWander','PopPulse']:
+        if f.stem in ['Room','Vacuum','CatPurr','FanLoop','Afterglow','PopMenu','PopWander','PopPulse']:
             setp(snd,looping=True)
             lib.save_loaded_asset(snd,False)
 if stage in ['all','explorer']:

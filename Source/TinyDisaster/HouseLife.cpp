@@ -39,6 +39,8 @@ void UHouseLife::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     DOREPLIFETIME(UHouseLife,PawSeed);
     DOREPLIFETIME(UHouseLife,Moved);
     DOREPLIFETIME(UHouseLife,DoorUntil);
+    DOREPLIFETIME(UHouseLife,Suspicion);
+    DOREPLIFETIME(UHouseLife,Watched);
 }
 ADisasterManager* UHouseLife::Robot() const {return CastChecked<ADisasterManager>(GetOwner());}
 double UHouseLife::Now() const
@@ -81,6 +83,13 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     DoorUntil=0.;
     Visits.Reset();
     Protection.Reset();
+    LastObservation=-1.;
+    NextLook=AttentionUntil=NextCuriosity=0.;
+    Watched=nullptr;
+    CatFocus.Reset();
+    for(auto& Entry:Attention)Entry=FAttention{};
+    Suspicion.SetNumZeroed(4);
+    for(auto& Pair:Suspicion)Pair=0;
     StepGrace.Reset();
     Prey.Reset();
     NoiseUntil=NextSense=NextWind=0;
@@ -90,7 +99,7 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     // Draw independent intervals, then arbitrate overlapping threats.
     const uint8 M=State->Mission;
     QuietUntil=T+FMath::FRandRange(47.f,72.f);
-    SafeUntil=QuietUntil;
+    SafeUntil=T+10.;
     NextVisit=T+FMath::FRandRange(66.f,143.f);
     NextEvent=T+FMath::FRandRange(83.f,168.f);
     FVector Nest(-13690,1940,0);
@@ -285,11 +294,13 @@ void UHouseLife::Advance(float Dt)
         else if(State->DeliveredMask==7)
         {
             if(Pinned)FreeCat(T);
+            if(Suspicion.Num()||Watched){Suspicion.Reset();Watched=nullptr;CatFocus.Reset();Sync();}
             if(Alert.Kind!=EHouseEvent::Quiet||Present()){Alert=FHomeAlert();OwnerTrip=FHomeTrip();Sync();}
         }
         else
         {
             if(CurrentRound!=State->Round)ResetRound(State,T);
+            Observe(T);
             if(!bForced)Resident(T);
             if(!bForced||Alert.Kind!=EHouseEvent::Quiet)Schedule(State,T);
             if(!bForced||Pinned)Animal(T);
@@ -304,42 +315,36 @@ bool UHouseLife::Disturbance() const
     return Pinned||Cat.Pose==5||Cat.Pose==6||Active(EHouseEvent::Wind)||Active(EHouseEvent::Falling);
 }
 
+float UHouseLife::CycleSeconds() const
+{
+    if(bPreviewNight)return 750.f;
+    if(bInMenu)return 310.f;
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    const double Since=FMath::Max(0.,Now()-(State?State->StartedAt:0.));
+    return float(FMath::Fmod(Since,900.));
+}
+int UHouseLife::MinutesOfDay() const
+{
+    // 06:00 to 20:00 in ten minutes, 20:00 to 06:00 in five minutes.
+    const float S=CycleSeconds();
+    return FMath::FloorToInt(S<600.f?360.f+S*1.4f:1200.f+(S-600.f)*2.f)%1440;
+}
 float UHouseLife::Night() const
 {
-    if(bInMenu)return 0.f;
-    const float Hour=FMath::Fmod(float(Now()),900.f);
-    return FMath::SmoothStep(415.f,505.f,Hour)*(1.f-FMath::SmoothStep(815.f,900.f,Hour));
+    const float S=CycleSeconds();
+    return FMath::SmoothStep(565.f,600.f,S)*(1.f-FMath::SmoothStep(865.f,900.f,S));
 }
 
 FString UHouseLife::Warning(const FVector& P,bool English,bool& Urgent) const
 {
     Urgent=false;
-    const double T=Now();
-    const bool NearCat=Cat.Pose!=255&&FVector::Dist2D(P,Cat.Point(T))<5800.;
     auto L=[&](const TCHAR* RU,const TCHAR* EN){return FString(English?EN:RU);};
     if(Pinned)return L(TEXT("Товарищ под лапой"),TEXT("Teammate pinned"));
-    if(NearCat&&(Cat.Pose==4||Cat.Pose==5||Cat.Pose==6))
-    {
-        Urgent=Cat.Pose!=4;
-        return L(TEXT("Кот насторожился"),TEXT("Cat watching"));
-    }
     if(Alert.Kind==EHouseEvent::Falling&&FVector::Dist2D(P,Alert.Focus)<2950.)
     {Urgent=true;return L(TEXT("Берегись сверху"),TEXT("Look up"));}
-    if(DoorUntil>T&&!Present())return L(TEXT("Открывается дверь"),TEXT("Door opening"));
-    if(Present()&&(OwnerTrip.Pose==1||OwnerTrip.Pose==9))
-    {
-        const FVector Delta=OwnerTrip.Point(T)-P;
-        if(Delta.Size2D()<6800.)
-        {
-            Urgent=Delta.Size2D()<3200.;
-            return L(TEXT("Шаги рядом   ·   В укрытие"),TEXT("Footsteps   ·   Take cover"));
-        }
-    }
-    if(Active(EHouseEvent::Falling)&&FVector::Dist2D(P,Alert.Focus)<2550.)
-    {Urgent=true;return L(TEXT("Берегитесь сверху"),TEXT("Look out above"));}
     if(Active(EHouseEvent::Wind)&&FVector::Dist2D(P,Fan())<11000&&!Sheltered(P))return L(TEXT("Шквал   ·   Присядьте  Ctrl"),TEXT("Wind   ·   Crouch  Ctrl"));
     if(Active(EHouseEvent::Blackout))return L(TEXT("F    Фонарик"),TEXT("F    Flashlight"));
-    if(Active(EHouseEvent::Alert)&&NearCat)return L(TEXT("Кот рядом   ·   Бросьте вещь"),TEXT("Cat nearby   ·   Throw an item"));
+
 
     return FString();
 }

@@ -1,5 +1,6 @@
-TINY DISASTER   /   POP   /   0.4.0
-Windows x64   •   Unreal Engine 5.9   •   1–4
+TINY DISASTER   /   AFTERGLOW   /   0.5.0
+Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
+
 
 РУССКИЙ
 
@@ -9,94 +10,105 @@ Windows x64   •   Unreal Engine 5.9   •   1–4
 папки Engine и TinyDisaster. Если Windows сообщает об отсутствии библиотек
 Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 
-Кнопка «Маршрут» переключает 11 контрактов. По умолчанию выбран одиннадцатый,
-«Обратный импульс». Нажмите «Одиночная игра» или «Создать комнату».
-Для короткой первой вылазки выберите «Первый контакт».
+Кнопка «Маршрут» переключает 11 контрактов. По умолчанию выбран сюжетный
+«Обратный импульс». Для короткой вылазки выберите «Первый контакт».
+Нажмите «Одиночная игра» или создайте комнату.
 
-В локальной сети все участники запускают одну версию игры. Ведущий создаёт
-комнату. Остальные выбирают «Присоединиться» и вводят локальный IPv4 ведущего.
-Игра использует UDP 7777. Играйте в одной доверенной сети. Ведущий запускает
-экспедицию из лобби. Сеанс завершается, когда ведущий выходит. В сетевой игре
-открытое меню и рюкзак не останавливают время.
+КОМНАТА И БОТЫ
+
+1. Все участники используют одну версию игры в одной доверенной локальной
+   сети (UDP 7777). Ведущий нажимает «Создать комнату» и «Скопировать код».
+   Передавайте код TD-… лично друзьям. Он содержит адрес и ключ комнаты.
+2. Друзья выбирают «Присоединиться», вставляют код целиком и нажимают
+   «Подключиться». Код работает только в LAN. Приглашения Steam и подбор
+   игроков через интернет пока недоступны.
+3. Для тренировки можно создать комнату одному и нажать «Добавить бота».
+   Боты следуют за игроком, помогают нести груз и спасать товарищей.
+   В комнате четыре места вместе с ведущим и ботами. Чтобы освободить место
+   для друга, нажмите «Убрать бота».
+4. Ведущий нажимает «Начать экспедицию». В сети меню и рюкзак не ставят
+   игру на паузу. Когда ведущий выходит, сеанс завершается.
 
 ОБРАТНЫЙ ИМПУЛЬС
 
-1. Нажмите E, чтобы пропустить вступление. Откройте задание клавишей Caps Lock.
-2. Найдите батарейку, микрочип и шестерню. Возьмите предмет клавишей E,
-   отнесите его к ящику у верстака под диваном и снова нажмите E.
-3. После сдачи всех трёх деталей освободите руки и встаньте у ящика.
-   Повторите последовательность цифрами 1, 2 и 3. Пока идёт калибровка,
-   эти клавиши у ящика управляют преобразователем. Ошибка сбрасывает ввод.
-   Другой способ — наступить на нужные цифровые клавиши компьютера жильца.
-4. Для запуска нажмите E у ящика. В команде два участника должны стоять
-   рядом с ящиком со свободными руками и нажать E в течение восьми секунд.
-   Если опоздали, подтвердите запуск ещё раз. В одиночку хватит одного нажатия.
+Перегрузка установки в лаборатории 04 уменьшила вас до пяти сантиметров
+и перенесла в чужую гостиную. Под диваном уцелела часть установки.
 
-ПЕРЕДВИЖЕНИЕ И ПОМОЩЬ
+1. Вступление длится 32 секунды. Нажмите E, чтобы пропустить его.
+   Caps Lock открывает задание с направлениями и расстояниями.
+2. Найдите батарейку, микрочип и шестерню. Возьмите деталь клавишей E.
+   Прицельтесь в приёмник справа от верстака под диваном. Зажмите и отпустите
+   G, чтобы забросить деталь. Можно подойти вплотную и нажать E.
+3. Установите все три детали. У приёмника со свободными руками закройте
+   рюкзак и повторите пять или шесть сигналов. Во время настройки нажимайте
+   1 (ток), 2 (чип), 3 (оптика) в указанном порядке. Ошибка сбрасывает ввод.
+   Можно вместо этого наступать на цифровые клавиши компьютера жильца.
+4. Для запуска нажмите E у приёмника. В команде два участника должны стоять
+   у приёмника со свободными руками и нажать E в течение восьми секунд.
+   Бот рядом может подтвердить вторым. Если опоздали, подтвердите ещё раз.
+   В одиночку хватит одного нажатия.
 
-WASD и мышь    Идти и смотреть. Shift для бега, Ctrl для приседания.
-Alt            Удерживайте для свободного обзора на ходу.
-V              Сменить вид от первого или третьего лица.
-Пробел         Прыгнуть. Если прыгнуть к лестнице, герой зацепится сам.
-               На лестнице или тросе нажмите ещё раз, чтобы спрыгнуть.
-               В падении повторный прыжок позволяет ухватиться за край.
-На краю        Нажмите E или пробел, чтобы подтянуться. Ctrl отпустит край.
-E              Поднять предмет, сдать груз, забраться, помочь товарищу.
-G              Положить предмет. Удерживайте и отпустите, чтобы бросить.
-H              Нести или опустить потерявшего сознание товарища.
-R              Через 3 с без сознания можно сдаться. После гибели герой
-               вернётся на базу ещё через 3 с. После победы ведущий
-               или одиночный игрок может повторить экспедицию.
-Caps Lock      Показать или скрыть задание и ориентиры.
-Esc            Открыть или закрыть меню.
-T              Удерживайте, чтобы говорить в сетевой экспедиции.
-F6             Панель голоса. Подробности в Docs/Voice.md.
+ДВИЖЕНИЕ И ПОМОЩЬ
 
-Подойдите к тяжёлой батарейке с двух сторон и по очереди нажмите E.
-Не отходите друг от друга. Товарища без сознания можно привести в чувство
-клавишей E или отнести в убежище. После гибели помощь уже не подействует.
+WASD и мышь    Ходьба и обзор. Левый Shift для бега, левый Ctrl для приседа.
+Alt            Удерживать для свободного обзора с обычной чувствительностью.
+V              Вдали от лестницы сменить вид от первого или третьего лица.
+Пробел         Прыгнуть, в том числе из приседа. В падении нажмите ещё раз,
+               чтобы ухватиться за край. На лестнице или тросе спрыгнуть.
+Лестница       Держите V или W для подъёма, S для спуска. Отпустите клавиши,
+               чтобы остановиться. После прыжка на лестницу отпустите W
+               и нажмите снова, чтобы начать подъём.
+На уступе      E или пробел подтягивает, Ctrl отпускает край.
+E              Подобрать, сдать груз, помочь или привести товарища в чувство.
+G              Положить предмет. Зажмите и отпустите для броска.
+H              Поднять или опустить товарища без сознания.
+R              Сдаться через три секунды без сознания. После гибели герой
+               вернётся на базу ещё через три секунды. После победы ведущий
+               или одиночный игрок может повторить вылазку.
+T и F6         В LAN держите T, чтобы говорить. F6 открывает настройки голоса.
+Esc            Меню. В настройках измените цвет и размер точки прицела.
+               Размер 0 скрывает её. Нажмите «Применить».
+
+Чтобы нести тяжёлую батарейку вдвоём, подойдите с разных концов, по очереди
+нажмите E и держитесь рядом.
 
 СНАРЯЖЕНИЕ
 
-Tab или B      Открыть рюкзак на 6 ячеек и 1 500 г. Tab или Esc закроет его.
-В рюкзаке      Выберите вещь мышью или стрелками. Перетащите её мышью
-               или нажмите 1–6 для переноса. Enter применяет вещь,
-               Q передаёт её товарищу рядом, X выбрасывает.
-F              Включить или выключить фонарик в любой ячейке.
-В игре         1–6 используют текущую раскладку. По умолчанию она такая.
+Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Выберите вещь мышью
+или стрелками. Перетащите её или нажмите 1–6 для переноса. Enter применяет
+вещь, Q передаёт её ближайшему товарищу, X выбрасывает. Закройте рюкзак
+клавишей Tab или Esc. В игре 1–6 включают быстрые ячейки.
 
-1   Крюк-кошка. Встаньте внизу лицом к высокому уступу.
-2   Фонарик. Луч следует за направлением взгляда.
-3   Парашют. Раскройте его в падении с запасом высоты. Нажмите снова,
-    чтобы сложить купол. Для раскрытия нужно свободное место над головой.
-4   Аптечка. Восстанавливает до 65 единиц здоровья.
-5   Верёвка. Встаньте у края лицом к спуску.
+1   Крюк-кошка. Наведите точку на видимую твёрдую поверхность в пределах
+    двух метров. Нажмите 1 для зацепа. Держите W, чтобы двигаться к крюку,
+    S для возврата. Отпустите клавиши, чтобы зависнуть.
+2   Фонарик в руке. F включает или выключает его в любой ячейке.
+3   Парашют. Раскройте в падении с запасом высоты и свободным местом
+    над головой. Нажмите снова, чтобы сложить купол.
+4   Одноразовая аптечка. Восстанавливает до 65 единиц здоровья.
+5   Верёвка. Встаньте у края лицом к спуску. S для спуска, W для подъёма.
 6   Свободная ячейка.
 
-Базовые инструменты, оставленные в прошлой одиночной игре, ищите у верстака.
-В LAN сохраняется раскладка ячеек, а содержимое выдаёт сервер.
+Крюк, фонарик, парашют и верёвка изнашиваются. При нулевой прочности
+предмет перестаёт работать. На базе под диваном откройте рюкзак, выберите
+изношенную вещь и нажмите Enter, чтобы восстановить её до 100%.
+Оставленные в прошлой одиночной игре инструменты ищите у верстака.
+В LAN сохраняется раскладка ячеек, а предметы выдаёт сервер.
 
-КАК ВЫБРАТЬСЯ ИЗ ЛОВУШКИ
+КАК ИЗБЕЖАТЬ ОПАСНОСТИ
 
-Если кот прижал вас лапой, нажимайте A или D по подсказке. После трёх
-верных движений нажмите E, чтобы вырваться. Чтобы заранее отвлечь кота,
-бросьте монетку в сторону, удерживая и отпуская G.
+Часы слева вверху показывают местное время. День с 06:00 до 20:00 занимает
+десять реальных минут. Ночь до 06:00 длится пять минут. Вентилятор сносит
+парашют. На земле присядьте за укрытием, чтобы переждать порыв.
 
-Отойдите от всасывающего отверстия пылесоса. Внутри корпуса откройте две
-защёлки. На каждой выполните два движения A или D по подсказке и нажмите E.
-Следите за сменой направления. Ошибка может отнять одно верное движение.
-Для спасения из обеих ловушек товарищ может подойти со свободными руками
-и нажать E.
+Шкалы жильца и кота справа вверху растут, пока вы на виду. Бег и фонарик
+выдают вас. Присядьте, выключите свет и спрячьтесь за мебелью, пока интерес
+не спадёт. Чтобы отвлечь кота, бросьте в сторону монетку. Если попали под
+лапу, трижды нажмите A или D по подсказке, затем E.
 
-Слыша шаги, уйдите с прохода под мебель. Присядьте, чтобы укрыться от кота
-или устоять под потоком воздуха. Если контракт требует дождаться события,
-оставьте груз у себя и сдайте его в нужный момент.
-
-Территория кота      Принесите чип из логова кота.
-Контакт с гигантом   Сдайте батарейку, пока хозяин в комнате.
-Большая уборка       Сдайте две гайки во время уборки. Можно по одной.
-Шквал                Сдайте чип во время работы вентилятора.
-Без света            Включите фонарик и нажмите E у метки в темноте.
+Если робот засосал вас, идите вдоль стенки пылесборника, где тяга слабее.
+У светящихся стрелок поверните к центру и дойдите до подсвеченного люка.
+Снаружи товарищ со свободными руками может освободить вас клавишей E.
 
 
 ENGLISH
@@ -107,85 +119,100 @@ Extract the entire archive. Run TinyDisaster.exe with the Engine and TinyDisaste
 folders beside it. If the Visual C++ runtime is missing, run
 Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 
-Select EN and click Route to cycle through 11 contracts. The eleventh,
-Return Pulse, is the default. For a shorter first outing, choose First Contact.
-Play solo or host a room on a trusted LAN. Guests select Join and enter the
-host’s local IPv4 address. Use the same game version and UDP port 7777.
-The host starts the expedition from the lobby. Menus and backpacks leave the
-network game running. The session ends when the host leaves.
+Select EN and click Route to cycle through 11 contracts. Return Pulse is the
+default story. For a shorter trip, choose First Contact. Select Play solo
+or host a room.
+
+LAN LOBBY AND BOTS
+
+1. Use the same game version on a trusted local network (UDP 7777). The host
+   selects Host a LAN game, then Copy room code. Share the TD-… invitation
+   privately with friends. It includes the host’s address and a room key.
+2. Guests select Join a LAN game, paste the entire code and choose Connect.
+   Codes work on LAN only. Steam invites and internet matchmaking are unavailable.
+3. To practise alone, host a game and select Add bot. Bots follow you, help
+   carry heavy cargo and attempt rescues. Four slots include the host and any
+   bots. Use Remove bot to make room for a friend.
+4. The host selects Start expedition. The game keeps running in menus and
+   backpacks during network play. When the host leaves, the session ends.
 
 RETURN PULSE
 
-1. Press E to skip the opening. Caps Lock toggles the objective and markers.
-2. Find the battery, chip and gear. Press E to pick each one up and press E
-   again at the bin by the workbench under the sofa to deliver it.
-3. Once all three parts are in place, stand at the bin with empty hands.
-   Follow the sequence using 1, 2 and 3. These keys control the converter
-   during calibration at the bin. A wrong digit resets the sequence.
-   Alternatively, step on the numbered keys of the resident’s computer.
-4. Press E at the bin to start the converter. In multiplayer, two players
-   must stay at the bin with empty hands and each press E within eight seconds.
-   Repeat the confirmation if you miss the window. Solo requires one press.
+The transporter in Lab 04 overloaded and dropped you into a stranger’s home,
+five centimetres tall. Part of the machine survived under the sofa.
 
-CONTROLS AND RESCUE
+1. Watch the 32-second opening or press E to skip. Caps Lock toggles tasks,
+   directions and distances.
+2. Find the battery, microchip and gear. Press E to pick up a part. Aim at
+   the tray to the right of the workbench under the sofa. Hold and release G
+   to throw it in. You can also walk up to the tray and press E.
+3. Install all three parts. Close the pack and stand empty-handed at the tray.
+   Repeat the five- or six-signal sequence with 1 (Power), 2 (Chip) and 3 (Lens).
+   A mistake resets your input. Alternatively, step on the numbered keys of
+   the resident’s computer in the same order.
+4. Press E at the tray to start the converter. In co-op, two teammates must
+   stay at the tray with free hands and each press E within eight seconds.
+   A nearby bot can provide the second confirmation. Try again if you miss
+   the window. Solo takes one press.
 
-WASD and mouse   Move and look. Shift to sprint, Ctrl to crouch.
-Alt              Hold to look around without changing direction.
-V                Switch first- and third-person view.
-Space            Jump towards a ladder to catch it. Jump again to detach
-                 from a ladder or cable. Press in midair to reach for an edge.
+MOVEMENT AND RESCUE
+
+WASD and mouse   Move and look. Left Shift to sprint, left Ctrl to crouch.
+Alt              Hold for free look at your regular sensitivity.
+V                Switch first/third person away from ladders.
+Space            Jump, even from crouch. Press again while falling to catch
+                 a ledge. Press on a ladder or line to detach.
+Ladder           Hold V or W to climb up and S to climb down. Release to stop.
+                 If you jump onto a ladder, release W and press it again.
 While hanging    E or Space pulls you up. Ctrl lets go.
-E                Pick up, deliver, climb, help or revive a teammate.
-G                Put down an item. Hold and release to throw.
-H                Carry or set down an unconscious teammate.
-R                Give up after three seconds unconscious. Respawn at base
-                 three seconds after death. After a win, the host or solo
-                 player can use R to replay the expedition.
-Caps Lock        Toggle the objective and markers.
-Esc              Open or close the menu.
-T                Hold to talk on a network expedition.
-F6               Open voice settings. See Docs/Voice.md.
+E                Pick up, deliver, help or revive a teammate.
+G                Set an item down. Hold and release to throw.
+H                Carry or put down an unconscious teammate.
+R                Give up after three seconds downed. Respawn at base three
+                 seconds after death. After a win, the host or solo player
+                 can press R to replay.
+T and F6         Hold T to talk on LAN. Press F6 for voice settings.
+Esc              Menu. In Settings change the reticle colour and dot radius.
+                 A radius of 0 hides the dot. Select Apply.
 
-To share a heavy battery, approach from opposite sides, press E in turn
-and stay close together. Revive a downed teammate with E or carry them home.
-A teammate who has died will respawn automatically.
+To carry a heavy battery together, approach from opposite ends, press E
+in turn and stay close together.
 
 EQUIPMENT
 
-Tab or B         Open the six-slot, 1,500 g backpack. Close with Tab or Esc.
-In the pack      Select with the mouse or arrow keys. Drag or press 1–6
-                 to move an item. Enter to use, Q to give to a nearby
-                 teammate, X to drop.
-F                Toggle the flashlight in any slot.
-In the world     Press 1–6 to use the item in that slot. Default order follows.
+Tab or B opens the six-slot, 1,500 g pack. Select with the mouse or arrows.
+Drag an item or press 1–6 to move it. Enter uses an item, Q gives it to a
+nearby teammate and X drops it. Tab or Esc closes the pack. During play,
+press 1–6 to use your quick slots.
 
-1   Grappling hook. Stand below a ledge and face it.
-2   Flashlight. The beam follows your aim.
+1   Grappling hook. Aim at a visible solid surface within two metres. Press 1
+    to fire. Hold W towards the anchor or S to move back. Release to hang.
+2   Handheld flashlight. F toggles the light in any slot.
 3   Parachute. Deploy in free fall with room above and below you.
     Press again to fold it.
-4   First aid kit. Restores up to 65 health.
-5   Rope. Stand at the edge and face out to rappel.
+4   Single-use first aid kit. Restores up to 65 health.
+5   Rope. Face outwards at the edge. Hold S to descend or W to climb.
 6   Empty slot.
 
-Look for basic tools left behind in your last solo game at the workbench.
-LAN keeps your slot order. The server supplies the items.
+The hook, flashlight, parachute and rope wear out. A tool at zero durability
+stops working. At base under the sofa, open your pack, select a worn tool
+and press Enter to restore it to 100%. Look by the workbench for basic tools
+left behind in your last solo game. LAN play keeps your slot order and uses
+the server’s inventory.
 
-ESCAPING DANGER
+DANGER
 
-When pinned by the cat, follow the A or D prompts. After three correct moves,
-press E to escape. Before a pounce, hold and release G to throw a coin as a decoy.
-Move away from the vacuum intake. If trapped inside, open both latches.
-For each latch, follow two A or D prompts, then press E. A wrong key can cost
-one move. In either trap a nearby teammate with empty hands can free you with E.
+The clock at the top left shows local time. Daylight from 06:00 to 20:00 takes
+ten real minutes. Night until 06:00 lasts five. Gusts can catch your parachute.
+On the ground, crouch behind cover to wait out the wind.
 
-Take cover under furniture when you hear footsteps. Crouch to hide from the cat
-or resist gusts. If a contract requires a particular event, keep the cargo
-and deliver it when the conditions are right.
+The resident and cat each have a meter at the top right. Repeated exposure,
+running and flashlight use attract attention. Crouch, switch off the light
+and get behind furniture until the meters fade. Throw a coin to distract the
+cat. If pinned, follow three A or D prompts, then press E.
 
-Cat Territory   Bring the chip from the cat’s den.
-Giant Contact   Deliver the battery while the owner is in the room.
-Cleaning Day    Deliver two nuts during cleaning. One at a time works.
-Windstorm       Deliver the chip while the fan runs.
-Blackout        Use the flashlight and press E at the marker during a blackout.
+Inside the dust bin, walk along the side wall where suction is weaker.
+At the glowing arrows turn towards the middle and reach the lit hatch.
+A teammate outside can free you with empty hands and E.
 
 https://github.com/ivchenkoilya/TinyDisaster
