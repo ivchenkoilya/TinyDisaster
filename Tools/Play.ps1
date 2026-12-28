@@ -1,6 +1,6 @@
 # Isolated Development checks. Never supply a Shipping executable.
 param(
-    [ValidateSet('TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf')]
+    [ValidateSet('TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf')]
     [string[]]$Scenarios=@('TDGear','TDSurvivorCheck','TDChaos','TDVacuum'),
     [string]$Game,[switch]$FileCache,[switch]$Render,[switch]$Sound,[switch]$English,[switch]$Uncapped,
     [int]$Width=1600,[int]$Height=900,[int]$Seconds=200
@@ -34,6 +34,8 @@ foreach($Case in $Scenarios){
     }elseif($Process.ExitCode -ne 0){$Failures++}
     if(Test-Path -LiteralPath $Log){
         $Expected=@{
+            TDRoutine='TD routine PASS'
+            TDHouse='TD house PASS'
             TDGear='TD gear PASS'
             TDSurvivorCheck='TD survivor PASS'
             TDShowcase='TD showcase completed'
@@ -45,7 +47,7 @@ foreach($Case in $Scenarios){
             Write-Warning "Missing completion marker for $Case"
             $Failures++
         }
-        Select-String -LiteralPath $Log -Pattern 'TD (gear|surviv|chaos summary|vacuum|perf|footing|sound bank)|Fatal error|Error: |Assertion failed|Ensure condition failed' | Select-Object -Last 25 -ExpandProperty Line
+        Select-String -LiteralPath $Log -Pattern 'TD (house|routine|gear|surviv|chaos summary|vacuum|perf|footing|sound bank)|Fatal error|Error: |Assertion failed|Ensure condition failed' | Select-Object -Last 25 -ExpandProperty Line
         if(Select-String -LiteralPath $Log -Pattern 'TD .*FAIL|Fatal error|Ensure condition failed|pass=0' -Quiet){$Failures++}
     }else{$Failures++}
 }

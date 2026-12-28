@@ -103,7 +103,7 @@ void UFieldPack::BeginPlay()
     Beam->SetupAttachment(Torch);
     Beam->SetRelativeLocation(FVector(19,0,0));
     Beam->SetLightColor(FLinearColor(1.f,.88f,.65f));
-    Beam->SetIntensity(16500.f);
+    Beam->SetIntensity(88000.f);
     Beam->SetAttenuationRadius(2600);
     Beam->SetOuterConeAngle(26);
     Beam->SetInnerConeAngle(12);

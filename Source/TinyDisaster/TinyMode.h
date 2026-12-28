@@ -47,14 +47,15 @@ class TINYDISASTER_API ATinyState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
-    // 0 components, 1 freight, 2 survey, 3 salvage, 4 active vacuum.
+    // Original routes 0..4, Cat Territory, Giant Contact, Cleaning Day, Windstorm, Blackout.
+    static constexpr int MissionCount=10;
     UPROPERTY(Replicated) uint8 Mission=0;
     UPROPERTY(Replicated) FVector Survey=FVector::ZeroVector;
-    int32 Required() const {return Mission==0||Mission==3?3:1;}
+    int32 Required() const {return Mission==0||Mission==3?3:(Mission==7?2:1);}
     int32 Progress() const {return DeliveredMask==7?Required():FMath::CountBits(uint32(DeliveredMask));}
     static const TCHAR* Title(int Index,bool English);
     const TCHAR* Task(bool English) const;
-    bool NearSurvey(const FVector& P) const {return Mission==2&&FVector::Dist2D(P,Survey)<380.&&FMath::Abs(P.Z-Survey.Z)<140.;}
+    bool NearSurvey(const FVector& P) const {return (Mission==2||Mission==9)&&FVector::Dist2D(P,Survey)<380.&&FMath::Abs(P.Z-Survey.Z)<140.;}
     UPROPERTY(Replicated) bool bLobby = false;
     UPROPERTY(Replicated) uint8 DeliveredMask=0;
     UPROPERTY(Replicated) int32 Round=0;

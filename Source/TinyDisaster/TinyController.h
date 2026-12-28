@@ -87,6 +87,7 @@ private:
     void CheckVacuum(float Dt);
     void CheckNetwork(float Dt);
     void CheckRelease(float Dt);
+    void CheckHouse(float Dt);
 };
 
 UCLASS()

@@ -1,0 +1,135 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "HouseLife.generated.h"
+
+class ATinyCharacter;
+class ATinyItem;
+class ATinyState;
+class ADisasterManager;
+class ULightComponent;
+class UPointLightComponent;
+class UStaticMeshComponent;
+class UAudioComponent;
+class UBoxComponent;
+class UMaterialInstanceDynamic;
+class FResidentVisual;
+class FCatVisual;
+
+UENUM()
+enum class EHouseEvent : uint8 { Quiet, Wind, Falling, Cleaning, Alert, Blackout };
+
+// Each motion is a server-authored segment. Late joiners sample it on the room clock.
+USTRUCT()
+struct FHomeTrip
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector From=FVector::ZeroVector;
+    UPROPERTY() FVector To=FVector::ZeroVector;
+    UPROPERTY() double Start=0;
+    UPROPERTY() float Seconds=0;
+    UPROPERTY() float Yaw=0;
+    UPROPERTY() float Gait=0;
+    UPROPERTY() uint8 Pose=255;
+    float Alpha(double T) const {return Seconds>0?FMath::Clamp(float(T-Start)/Seconds,0.f,1.f):1.f;}
+    FVector Point(double T) const {return FMath::Lerp(From,To,Alpha(T));}
+    double End() const {return Start+Seconds;}
+    float Speed() const {return Seconds>0?float(FVector::Dist2D(From,To))/Seconds:0.f;}
+};
+
+USTRUCT()
+struct FHomeAlert
+{
+    GENERATED_BODY()
+    UPROPERTY() EHouseEvent Kind=EHouseEvent::Quiet;
+    UPROPERTY() double Start=0;
+    UPROPERTY() double End=0;
+    UPROPERTY() float Strength=1;
+    UPROPERTY() FVector Focus=FVector::ZeroVector;
+};
+
+UCLASS()
+class TINYDISASTER_API UHouseLife final : public UActorComponent
+{
+    GENERATED_BODY()
+public:
+    UHouseLife();
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    void Advance(float Dt);
+    UPROPERTY(Replicated) FHomeTrip OwnerTrip;
+    UPROPERTY(Replicated) FHomeTrip Cat;
+    UPROPERTY(Replicated) FHomeAlert Alert;
+    UPROPERTY(Replicated) TObjectPtr<ATinyCharacter> Pinned;
+    UPROPERTY(Replicated) uint8 Escapes=0;
+    UPROPERTY(Replicated) uint8 Moved=0;
+    UPROPERTY(Replicated) double DoorUntil=0;
+    bool Present() const {return OwnerTrip.Pose!=255;}
+    bool Active(EHouseEvent Kind) const;
+    bool Window(uint8 Mission) const;
+    bool Sheltered(const FVector& Foot) const;
+    bool Help(const ATinyCharacter* Hero) const;
+    bool Rescue(ATinyCharacter* Hero);
+    void Hear(const FVector& Where,bool bThrown);
+    bool PermitVacuum() const;
+    FString Warning(const FVector& P,bool English,bool& Urgent) const;
+    float Breeze() const {return FanPower;}
+    double Now() const;
+    static FVector Fan();
+    static FVector Gust();
+    static FVector Paw(const FHomeTrip& Track);
+    UFUNCTION(NetMulticast,Unreliable) void Cue(uint8 Index,FVector_NetQuantize Point);
+private:
+    friend class ATinyController;
+    struct FVisit {FVector Point; float Yaw; uint8 Pose; float Seconds;};
+    ADisasterManager* Robot() const;
+    void SetupRoom();
+    void Visuals(float Dt,double T);
+    void SetLights(float Amount);
+    void ResetRound(ATinyState* State,double T);
+    void Schedule(ATinyState* State,double T);
+    bool Announce(EHouseEvent Kind,float Delay,float Length);
+    void Physics(float Dt,double T);
+    void Footstep(FVector Where,bool bRight);
+    void Plan(uint8 Routine);
+    void Resident(double T);
+    void Animal(double T);
+    void SetCat(uint8 Pose,const FVector& Target,float Duration,float Yaw);
+    void FreeCat(double T);
+    bool CatPath(const FVector& A,const FVector& B) const;
+    bool Suspect(const ATinyCharacter* Hero,bool bWatch) const;
+    void MoveFurniture(double T);
+    void Fall();
+    void Sync();
+    TArray<FVisit> Visits;
+    TWeakObjectPtr<ATinyCharacter> Prey;
+    TMap<TWeakObjectPtr<ATinyCharacter>,double> Protection;
+    TMap<TWeakObjectPtr<ATinyCharacter>,double> StepGrace;
+    TWeakObjectPtr<ATinyItem> Falling;
+    FVector Noise=FVector::ZeroVector;
+    double NoiseUntil=0,NextSense=0,SafeUntil=0,LastEscape=0,NextVisit=0,NextEvent=0,LastBeat=0;
+    double NextWind=0,ReturnFurniture=0,PressTime=0;
+    int32 CurrentRound=0;
+    uint8 LastRoutine=255;
+    bool bActivated=false,bEnabled=true,bMoved=false,bInMenu=false,bForced=false,bLure=false;
+    float FanPower=0,Angle=0,Door=0,Darkness=0,ShadeApplied=0;
+    float PropBlend[3]={};
+    TSharedPtr<FResidentVisual> ResidentArt;
+    TSharedPtr<FCatVisual> CatArt;
+    UPROPERTY(Transient) TObjectPtr<USceneComponent> Person;
+    UPROPERTY(Transient) TObjectPtr<USceneComponent> Bengal;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Rotor;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Leaf;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Screen;
+    UPROPERTY(Transient) TObjectPtr<UPointLightComponent> DeviceLight;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Props;
+    UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> Blocks;
+    UPROPERTY(Transient) TObjectPtr<UAudioComponent> FanSound;
+    UPROPERTY(Transient) TObjectPtr<UAudioComponent> Purr;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Veil;
+    TMap<TWeakObjectPtr<ULightComponent>,float> Lights;
+    TWeakObjectPtr<class ASkyLight> Sky;
+    float SkyLevel=1.f;
+    bool bFanAudio=false,bPurring=false;
+};

@@ -1,4 +1,5 @@
 #include "TinyController.h"
+#include "HouseLife.h"
 #include "FieldPack.h"
 #include "TinyVoice.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -31,7 +32,7 @@ namespace
     {
 #if !UE_BUILD_SHIPPING
         const TCHAR* Cmd=FCommandLine::Get();
-        if(FParse::Param(Cmd,TEXT("TDSurvivorCheck"))||FParse::Param(Cmd,TEXT("TDTeamGear"))||FParse::Param(Cmd,TEXT("TDGear"))||
+        if(FParse::Param(Cmd,TEXT("TDRoutine"))||FParse::Param(Cmd,TEXT("TDHouse"))||FParse::Param(Cmd,TEXT("TDSurvivorCheck"))||FParse::Param(Cmd,TEXT("TDTeamGear"))||FParse::Param(Cmd,TEXT("TDGear"))||
            FParse::Param(Cmd,TEXT("TDChaos"))||FParse::Param(Cmd,TEXT("TDLan"))||
            FParse::Param(Cmd,TEXT("TDNetTest"))||FParse::Param(Cmd,TEXT("TDShowcase"))||
            FParse::Param(Cmd,TEXT("TDShots"))||FParse::Param(Cmd,TEXT("TDPerf"))||
@@ -81,9 +82,11 @@ void ATinyController::BeginPlay()
     for(const TCHAR* Clip:{TEXT("Click"),TEXT("Climb"),TEXT("Confirm"),TEXT("Impact"),TEXT("Jump"),TEXT("Land"),
         TEXT("Pickup"),TEXT("Room"),TEXT("StepRug1"),TEXT("StepRug2"),TEXT("StepWood1"),TEXT("StepWood2"),
         TEXT("Vacuum"),TEXT("VacuumAlert"),TEXT("VacuumCatch"),TEXT("Grapnel"),TEXT("Tension"),TEXT("Canopy"),
-        TEXT("SwitchOn"),TEXT("Bandage"),TEXT("Satchel"),TEXT("Coil"),TEXT("Tumble")})
+        TEXT("SwitchOn"),TEXT("Bandage"),TEXT("Satchel"),TEXT("Coil"),TEXT("Tumble"),TEXT("HouseStep1"),TEXT("HouseStep2"),TEXT("DoorOpen"),
+        TEXT("HouseCloth"),TEXT("SeatCreak"),TEXT("CatCall"),TEXT("HouseFall"),TEXT("HouseRumble"),
+        TEXT("FanLoop"),TEXT("CatPurr")})
         if(auto* S=TinyAudio::Find(Clip))SoundBank.Add(S);
-    UE_LOG(LogTemp,Display,TEXT("TD sound bank %d/23"),SoundBank.Num());
+    UE_LOG(LogTemp,Display,TEXT("TD sound bank %d/33"),SoundBank.Num());
     if(UGameplayStatics::DoesSaveGameExist(ProfileSlot(),0))
     {
         Profile=Cast<UExpeditionProfile>(UGameplayStatics::LoadGameFromSlot(ProfileSlot(),0));
@@ -294,6 +297,7 @@ void ATinyController::PlayerTick(float Dt)
         PreviousMask=State->DeliveredMask;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDHouse"))||FParse::Param(FCommandLine::Get(),TEXT("TDRoutine"))){CheckHouse(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDSurvivorCheck"))){CheckSurvival(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDTeamGear"))){CheckTeamGear(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDGear"))){CheckGear(Dt);return;}
@@ -346,10 +350,14 @@ void ATinyHUD::DrawHUD()
     const auto* State=GetWorld()->GetGameState<ATinyState>();
     if(!State)return;
     const auto* Danger=ADisasterManager::Find(GetWorld());
-    const bool Trapped=Danger&&Danger->IsTrapped(Hero);
+    const auto* Home=Danger?Danger->Life.Get():nullptr;
+    const bool Paw=Home&&Home->Pinned==Hero;
+    const bool Trapped=Paw||(Danger&&Danger->IsTrapped(Hero));
+    const bool Nuts=State->Mission==3||State->Mission==7;
+    const bool Locked=Home&&!Home->Window(State->Mission);
     const bool Complete=State->DeliveredMask==7;
     const bool AtBase=State->AtBase(P);
-    const bool Deliver=(Hero->Carry&&Hero->Carry->MissionPart)||(State->Mission==3&&Hero->Pack->Has(7));
+    const bool Deliver=(Hero->Carry&&Hero->Carry->MissionPart)||(Nuts&&Hero->Pack->Has(7));
     const auto* Pack=Hero->Pack.Get();
     const FString MissionTitle=State->Title(State->Mission,C->bEnglish);
     const bool Guide=C->IsInputKeyDown(EKeys::Tab)||C->bPreviewGuide;
@@ -417,7 +425,7 @@ void ATinyHUD::DrawHUD()
         DrawRect(Ink,52*S,50*S,4*S,7*S);
         Label(Tr(TEXT("Безопасная зона"),TEXT("Safe zone")),80*S,32*S,1.36f,White);
     }
-    else Label(TEXT("TINY DISASTER    /    0.2.0"),24*S,22*S,1.02f,White);
+    else Label(TEXT("TINY DISASTER    /    0.3.0"),24*S,22*S,1.02f,White);
     if(Danger && Danger->Phase==EDisasterPhase::Warning)
     {
         const float X=W*.5f,Y=57*S;
@@ -437,6 +445,15 @@ void ATinyHUD::DrawHUD()
     }
     else if(Danger && Danger->Phase==EDisasterPhase::Returning)
         Banner(Tr(TEXT("Пылесос едет на зарядку"),TEXT("Vacuum returning to dock")),W*.5f,37*S,1.1f,White,Dark);
+
+    if(Home)
+    {
+        bool Urgent=false;
+        const FString Hint=Home->Warning(P,C->bEnglish,Urgent);
+        const bool Vacuum=Danger->Phase!=EDisasterPhase::Docked;
+        if(!Hint.IsEmpty()&&!Paw)
+            Banner(Hint,W*.5f,Vacuum?117*S:35*S,1.19f,Urgent?Red:Amber,Dark);
+    }
 
     auto Waypoint=[&](FVector Goal,const FString& Name,bool Caption,bool Track)
     {
@@ -460,7 +477,10 @@ void ATinyHUD::DrawHUD()
     };
     if(Deliver&&!State->AtCrate(P))Waypoint(State->Crate()+FVector(0,0,85),Tr(TEXT("Контейнер"),TEXT("Parts bin")),true,true);
     if(State->Mission==2)Waypoint(State->Survey,Tr(TEXT("Вершина"),TEXT("Summit")),true,true);
-    if(State->Mission==3||Guide||!Hero->Carry)
+    if(State->Mission==9)Waypoint(State->Survey+FVector(0,0,105),Tr(TEXT("Осмотр"),TEXT("Survey")),true,true);
+    if(Home&&Home->Alert.Kind==EHouseEvent::Falling&&FVector::Dist2D(P,Home->Alert.Focus)<3300.)
+        Waypoint(Home->Alert.Focus+FVector(0,0,110),Tr(TEXT("Опасно"),TEXT("Danger")),true,false);
+    if(Nuts||Guide||!Hero->Carry)
     {
         const AFieldDrop* Closest=nullptr;
         double BestDistance=DBL_MAX;
@@ -490,12 +510,12 @@ void ATinyHUD::DrawHUD()
             const TCHAR* Dir=FMath::Abs(Local.Y)>FMath::Abs(Local.X)?(Local.Y>0?Tr(TEXT("справа"),TEXT("right")):Tr(TEXT("слева"),TEXT("left"))):(Local.X>0?Tr(TEXT("впереди"),TEXT("ahead")):Tr(TEXT("позади"),TEXT("behind")));
             if(Guide)Hint[I]=It->Holder?Tr(TEXT("в пути"),TEXT("in transit")):(C->bEnglish?FString::Printf(TEXT("%s   %.1f m"),Dir,To.Size()/3600.):FString::Printf(TEXT("%s   %.1f м"),Dir,To.Size()/3600.));
             if(!It->Holder && (Guide||To.SizeSquared()<FMath::Square(6600.)))
-                Waypoint(It->GetActorLocation()+FVector(0,0,91),Parts[I],Guide||To.SizeSquared()<FMath::Square(930.),Guide&&State->Required()==1);
+                Waypoint(It->GetActorLocation()+FVector(0,0,91),Parts[(State->Mission==5||State->Mission==8)?1:I],Guide||To.SizeSquared()<FMath::Square(930.),Guide&&State->Required()==1);
         }
         if(Guide&&State->Mission)
         {
-            const TCHAR* TipsRu[]={TEXT(""),TEXT("Помогите второму игроку клавишей E."),TEXT("У края мебели примените крюк-кошку."),TEXT("Соберите три гайки. Сдавайте по одной."),TEXT("Сдайте груз, пока робот пылесосит.")};
-            const TCHAR* TipsEn[]={TEXT(""),TEXT("Press E to help a teammate carry."),TEXT("Use your hook at the edge of furniture."),TEXT("Find three nuts. Deliver one at a time."),TEXT("Deliver while the vacuum is running.")};
+            const TCHAR* TipsRu[]={TEXT(""),TEXT("Помогите второму игроку клавишей E."),TEXT("У края мебели примените крюк-кошку."),TEXT("Соберите три гайки. Сдавайте по одной."),TEXT("Сдайте груз, пока робот пылесосит."),TEXT("Крадитесь или бросьте вещь на G."),TEXT("Успейте сдать груз до ухода хозяина."),TEXT("Сдайте две гайки, пока робот работает."),TEXT("Присядьте у потока. Несите чип на базу."),TEXT("Найдите метку. В темноте нажмите E.")};
+            const TCHAR* TipsEn[]={TEXT(""),TEXT("Press E to help a teammate carry."),TEXT("Use your hook at the edge of furniture."),TEXT("Find three nuts. Deliver one at a time."),TEXT("Deliver while the vacuum is running."),TEXT("Sneak or hold G to throw a decoy."),TEXT("Deliver before the owner leaves."),TEXT("Bring two nuts while the robot cleans."),TEXT("Crouch in gusts. Bring the chip home."),TEXT("Reach the marker. Press E in the dark.")};
             DrawRect(Ink,24*S,118*S,434*S,150*S);
             DrawRect(Amber,24*S,118*S,4*S,150*S);
             Label(MissionTitle,48*S,139*S,1.71f,White);
@@ -543,9 +563,9 @@ void ATinyHUD::DrawHUD()
     else if(Hero->bBalancing)Label(Tr(TEXT("Держите равновесие"),TEXT("Keep your balance")),32*S,142*S,1.33f,Amber);
     if(Trapped)
     {
-        Banner(Tr(TEXT("Нажимайте   E   чтобы выбраться"),TEXT("Tap   E   repeatedly to escape")),W*.5f,H*.78f,1.53f,White,FLinearColor(.5f,.025f,.01f,.9f));
-        DrawRect(Ink,W*.5f-200*S,H*.84f,400*S,8*S);
-        DrawRect(Amber,W*.5f-200*S,H*.84f,400*S*Danger->EscapeProgress(Hero),8*S);
+        Banner(Paw?Tr(TEXT("Под лапой   ·   Нажимайте E"),TEXT("Pinned   ·   Tap E")):Tr(TEXT("Нажимайте   E   чтобы выбраться"),TEXT("Tap   E   repeatedly to escape")),W*.5f,H*.5f+43*S,1.42f,White,FLinearColor(.5f,.025f,.01f,.9f));
+        DrawRect(Ink,W*.5f-200*S,H*.5f+83*S,400*S,8*S);
+        DrawRect(Amber,W*.5f-200*S,H*.5f+83*S,400*S*(Paw?Home->Escapes/4.f:Danger->EscapeProgress(Hero)),8*S);
     }
     else if(Hero->IsDown())
     {
@@ -558,9 +578,18 @@ void ATinyHUD::DrawHUD()
     else if(Hero->Casualty)Prompt=Tr(TEXT("H    Опустить товарища"),TEXT("H    Put teammate down"));
     else if(Hero->Climb->IsOnLine())Prompt=Tr(TEXT("На верёвке"),TEXT("On the rope"));
     else if(Hero->Climb->IsClimbing())Prompt=Hero->Climb->IsMantling()?TEXT(""):Tr(TEXT("На лестнице"),TEXT("Climbing"));
+    else if(Home&&Home->Help(Hero))Prompt=Tr(TEXT("E    Вытащить из-под лапы"),TEXT("E    Pull teammate free"));
     else if(Danger && Danger->CanRescue(Hero))Prompt=Tr(TEXT("E    Освободить товарища"),TEXT("E    Rescue teammate"));
+    else if(Locked&&(State->NearSurvey(P)||(Deliver&&State->AtCrate(P))))
+    {
+        if(State->Mission==6)Prompt=Tr(TEXT("Дождитесь хозяина"),TEXT("Wait for the owner"));
+        if(State->Mission==7)Prompt=Tr(TEXT("Дождитесь уборки"),TEXT("Wait for cleaning"));
+        if(State->Mission==8)Prompt=Tr(TEXT("Дождитесь включения вентилятора"),TEXT("Wait for the fan"));
+        if(State->Mission==9)Prompt=Tr(TEXT("Дождитесь темноты"),TEXT("Wait for blackout"));
+    }
+    else if(State->Mission==9&&State->NearSurvey(P))Prompt=Tr(TEXT("E    Осмотреть место"),TEXT("E    Survey area"));
     else if(State->NearSurvey(P))Prompt=Tr(TEXT("E    Исследовать высоту"),TEXT("E    Survey high ground"));
-    else if(State->Mission==3&&Deliver&&State->AtCrate(P))Prompt=Tr(TEXT("E    Сдать гайку"),TEXT("E    Deliver nut"));
+    else if(Nuts&&Deliver&&State->AtCrate(P))Prompt=Tr(TEXT("E    Сдать гайку"),TEXT("E    Deliver nut"));
     else if(State->Mission==4&&Deliver&&State->AtCrate(P)&&Danger&&Danger->Phase!=EDisasterPhase::Cleaning)
         Prompt=Tr(TEXT("Дождитесь начала уборки"),TEXT("Wait for cleaning to start"));
     else if(Hero->Carry&&Hero->Carry->Assistant==Hero)Prompt=Tr(TEXT("G    Отпустить груз"),TEXT("G    Release load"));
@@ -576,7 +605,7 @@ void ATinyHUD::DrawHUD()
         Prompt=Hero->Carry->Assistant?Tr(TEXT("Несите вместе    ·    G    Отпустить"),TEXT("Shared load    ·    G    Release")):Tr(TEXT("Тяжёлый груз    ·    G    Положить"),TEXT("Heavy load    ·    G    Drop"));
     else if(Move->IsFalling()&&Pack->Has(3)&&Hero->GetVelocity().Z<-45.)Prompt=Slot(3)+(Hero->bGliding?Tr(TEXT("Сложить купол"),TEXT("Fold canopy")):Tr(TEXT("Раскрыть парашют"),TEXT("Deploy parachute")));
     else if(Hero->Climb->CanClimb())Prompt=Tr(TEXT("E    Воспользоваться лестницей"),TEXT("E    Use ladder"));
-    else if(Hero->Carry)Prompt=Tr(TEXT("E    Положить       G    Отпустить   /   Удерживать для броска"),TEXT("E    Place       G    Drop   /   Hold to throw"));
+    else if(Hero->Carry)Prompt=Tr(TEXT("E  Положить    ·    Зажать G  Бросить"),TEXT("E  Place    ·    Hold G  Throw"));
     else if(const auto* Item=Hero->Target())
         Prompt=FString(Tr(TEXT("E    Подобрать    ·    "),TEXT("E    Pick up    ·    ")))+Prop(Item)+(Item->MissionPart?Tr(TEXT("   /   Компонент"),TEXT("   /   Mission part")):TEXT(""));
     else if(Hero->Climb->CanMantle())Prompt=Tr(TEXT("Пробел    Забраться"),TEXT("Space    Climb up"));
@@ -585,7 +614,7 @@ void ATinyHUD::DrawHUD()
         if(Pack->Has(1)&&Hero->Climb->CanUseLine(false))Prompt=Slot(1)+Tr(TEXT("Крюк-кошка"),TEXT("Grappling hook"));
         else if(Pack->Has(5)&&Hero->Climb->CanUseLine(true))Prompt=Slot(5)+Tr(TEXT("Спуститься"),TEXT("Rappel"));
     }
-    if(!Prompt.IsEmpty())Banner(Prompt,W*.5f,H*.83f,1.38f,White,Dark);
+    if(!Prompt.IsEmpty())Banner(Prompt,W*.5f,H*.5f+42*S,1.32f,White,Dark);
     if(Hero->bIsCrouched)Label(Tr(TEXT("Вприсядку"),TEXT("Crouched")),26*S,H-128*S,1.08f,White);
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
     {

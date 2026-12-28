@@ -1,4 +1,5 @@
 #include "DisasterManager.h"
+#include "HouseLife.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
 #include "TinyMode.h"
@@ -30,6 +31,7 @@ namespace Vacuum
 
 ADisasterManager::ADisasterManager()
 {
+    Life=CreateDefaultSubobject<UHouseLife>(TEXT("ApartmentLife"));
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.TickGroup=TG_PrePhysics;
     bReplicates=true;
@@ -104,7 +106,7 @@ void ADisasterManager::BeginPlay()
 #if !UE_BUILD_SHIPPING
     bQuick=FParse::Param(FCommandLine::Get(),TEXT("TDVacuum"));
     const TCHAR* Cmd=FCommandLine::Get();
-    bManualOnly=!bQuick && (FParse::Param(Cmd,TEXT("TDChaos")) || FParse::Param(Cmd,TEXT("TDShots"))
+    bManualOnly=!bQuick && (FParse::Param(Cmd,TEXT("TDHouse")) || FParse::Param(Cmd,TEXT("TDChaos")) || FParse::Param(Cmd,TEXT("TDShots"))
         || FParse::Param(Cmd,TEXT("TDNetTest")) || FParse::Param(Cmd,TEXT("TDSurvivorCheck")) || FParse::Param(Cmd,TEXT("TDTeamGear"))
         || FParse::Param(Cmd,TEXT("TDSmoke")) || FParse::Param(Cmd,TEXT("TDFooting")) || FParse::Param(Cmd,TEXT("TDLan")));
 #endif
@@ -337,6 +339,7 @@ bool ADisasterManager::CanRescue(const ATinyCharacter* Hero) const{return Rescue
 bool ADisasterManager::Intervene(ATinyCharacter* Hero)
 {
     if(!HasAuthority()||!IsValid(Hero))return false;
+    if(Life->Rescue(Hero))return true;
     for(int32 I=0;I<Passengers.Num();++I)
     {
         if(Passengers[I].Hero!=Hero)continue;
@@ -429,7 +432,7 @@ void ADisasterManager::Suction(float Dt)
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
     {
         auto* Hero=*It;
-        if(IsTrapped(Hero)||Grace.FindRef(Hero)>Clock()||!Hero->GetController()||Hero->IsDown()||Hero->IsStunned())continue;
+        if(Life->Pinned==Hero||IsTrapped(Hero)||Grace.FindRef(Hero)>Clock()||!Hero->GetController()||Hero->IsDown()||Hero->IsStunned())continue;
         const FVector P=Hero->GetActorLocation(),R=P-Destination;
         const double D=R.Size2D();
         if(D>1290||P.Z>187||Vacuum::Safe(P)||(Hero->Climb&&Hero->Climb->IsClimbing()))continue;
@@ -493,6 +496,7 @@ void ADisasterManager::Effects(float Dt)
 void ADisasterManager::Tick(float Dt)
 {
     Super::Tick(Dt);
+    Life->Advance(Dt);
     if(HasAuthority())
     {
         if(Clock()>=NextCleanup)
@@ -516,7 +520,7 @@ void ADisasterManager::Tick(float Dt)
             bActive=true;
             Enter(EDisasterPhase::Docked,bQuick?2.f:FMath::FRandRange(35.f,68.f));
         }
-        if(Phase==EDisasterPhase::Docked&&Remaining()<=0.f)
+        if(Phase==EDisasterPhase::Docked&&Remaining()<=0.f&&Life->PermitVacuum()&&State&&State->Mission!=7&&State->Mission!=8&&State->Mission!=9)
             StartWarning(bQuick?3.f:5.f);
         else if(Phase==EDisasterPhase::Warning&&Remaining()<=0.f)
         {

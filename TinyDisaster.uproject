@@ -1,6 +1,6 @@
 {
  "FileVersion": 3, "EngineAssociation":"5.9", "Category":"Games",
- "Description":"Tiny Disaster 0.2.0 — Little Survivors",
+ "Description":"Tiny Disaster 0.3.0 — The Giant",
  "Modules":[{"Name":"TinyDisaster","Type":"Runtime","LoadingPhase":"Default"}],
  "Plugins":[
   {"Name":"AndroidFileServer","Enabled":false},

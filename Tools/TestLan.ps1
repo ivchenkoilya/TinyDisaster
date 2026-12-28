@@ -1,5 +1,6 @@
 param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest,
-    [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost)
+    [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost)
+if($House -and ($Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -House as a standalone scenario'}
 if($Survivors -and ($Expedition -or $Reconnect -or $Guest)){throw 'Choose one LAN scenario for the survivors check'}
 if($Guest){
     if($Expedition -or $Reconnect -or ($PSBoundParameters.ContainsKey('Clients') -and $Clients -ne 1)){throw 'Guest check requires exactly one client and no other scenario'}
@@ -45,6 +46,7 @@ try {
         if($FileCache -and $Prefix){$Line+=' "-ddc=(InstalledEnginePak,InstalledLocal)"'}
         if($Expedition){$Line=$Line.Replace('-TDLan','-TDNetTest')}
         if($Survivors){$Line=$Line.Replace('-TDLan',"-TDTeamGear -TDPlay -TDPlayers=$($Clients+1)")}
+        if($House){$Line=$Line.Replace('-TDLan',"-TDHouse -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($Voice){$Line=$Line.Replace('-nosound','-TDAcousticsAuto -AudioMixer -enablesound -muteaudio')}
         if($Guest){$Line=$Line.Replace('-TDLan','-TDNetTest -TDGuest -forcelogflush')}
         if($Reconnect){
@@ -94,7 +96,16 @@ if($Voice){
     if($Senders -ne 1 -or @($Listeners | Sort-Object -Unique).Count -ne $Clients){throw 'Incorrect number of unique senders or listeners'}
     Write-Host "TD voice synthetic signal verified at $Clients listeners"
 }
-if($Survivors){
+if($House){
+    $Seats=foreach($Log in $Records){
+        if(Select-String -LiteralPath $Log -Pattern 'TD house FAIL|Fatal error|Ensure condition failed' -Quiet){throw "House failure in $Log"}
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD house PASS seat=(\d+) players=(\d+) seen=255 rewards=5' | Select-Object -Last 1
+        if(!$Pass -or [int]$Pass.Matches[0].Groups[2].Value -ne ($Clients+1)){throw "Missing house results in $Log"}
+        Write-Host $Pass.Line
+        [int]$Pass.Matches[0].Groups[1].Value
+    }
+    if((($Seats|Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Missing house participant'}
+}elseif($Survivors){
     $Seats=foreach($Log in $Records){
         if(Select-String -LiteralPath $Log -Pattern 'TD team FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
         $Pass=Select-String -LiteralPath $Log -Pattern 'TD team PASS seat=(\d+)\b' | Select-Object -Last 1

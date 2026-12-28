@@ -50,6 +50,7 @@ public:
     bool IsStunned() const {return StunUntil>0.;}
     bool CanAct() const;
     bool UseGear(uint8 Id);
+    void WindEffort(float Cost);
     void Harm(float Damage,FVector Impact=FVector::ZeroVector);
     void Recover(bool bRespawn);
     ATinyCharacter* RescueTarget() const;
@@ -59,6 +60,7 @@ public:
     ATinyItem* Target() const;
     void Drop(bool bThrow,bool bForce=true);
     void ToggleView();
+    void Tremor(float Strength){Landing=FMath::Max(Landing,Strength);}
     void Interact();
     void Release();
     UFUNCTION(Server,Reliable) void ServerUse(ATinyItem* Item);

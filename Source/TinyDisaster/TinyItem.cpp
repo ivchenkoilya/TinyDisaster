@@ -1,4 +1,6 @@
 #include "TinyItem.h"
+#include "HouseLife.h"
+#include "DisasterManager.h"
 #include "TinyCharacter.h"
 #include "TinyMode.h"
 #include "TinyClimb.h"
@@ -283,6 +285,8 @@ bool ATinyItem::SetGrip(ATinyCharacter* NewHolder,bool bLaunch,bool bForce)
         FVector Velocity=Previous->GetVelocity()*.62;
         if(!bLaunch)Velocity+=Previous->GetActorForwardVector()*66;
         if(bLaunch)Velocity+=Previous->GetBaseAimRotation().Vector()*FMath::Clamp(1430.-Mass*20.,720.,1350.)+FVector(0,0,158);
+        if(bLaunch)
+            if(auto* D=ADisasterManager::Find(GetWorld()))D->Life->Hear(GetActorLocation()+Velocity*.65,true);
         Body->SetPhysicsLinearVelocity(Velocity);
         Body->SetPhysicsAngularVelocityInDegrees(bLaunch?FVector(100,250,55):FVector::ZeroVector);
     }
@@ -293,7 +297,12 @@ void ATinyItem::Impact(UPrimitiveComponent*,AActor*,UPrimitiveComponent*,FVector
 {
     if(!HasAuthority()||Holder)return;
     const double Now=GetWorld()->GetTimeSeconds();
-    if(Now>1.5 && Now-LastClink>.35 && Impulse.Size()>Mass*140){LastClink=Now;Sound(false);}
+    if(Now>1.5 && Now-LastClink>.35 && Impulse.Size()>Mass*140){
+        LastClink=Now;
+        Sound(false);
+        if(Impulse.Size()>Mass*310)
+            if(auto* D=ADisasterManager::Find(GetWorld()))D->Life->Hear(GetActorLocation(),false);
+    }
 }
 void ATinyItem::Sound_Implementation(bool bPickup)
 {

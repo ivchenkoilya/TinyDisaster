@@ -15,6 +15,13 @@ bool ATinyCharacter::CanAct() const
     return !IsDown()&&!IsStunned()&&!Carrier&&Climb&&!Climb->IsClimbing()&&GetCharacterMovement()->MovementMode!=MOVE_None;
 }
 
+void ATinyCharacter::WindEffort(float Cost)
+{
+    if(!HasAuthority())return;
+    Stamina=FMath::Max(0.f,Stamina-Cost);
+    RegenAfter=FMath::Max(RegenAfter,GetWorld()->GetTimeSeconds()+.25);
+}
+
 void ATinyCharacter::UpdatePace()
 {
     auto* Move=GetCharacterMovement();

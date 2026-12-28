@@ -1,4 +1,4 @@
-TINY DISASTER   /   0.2.0   /   LITTLE SURVIVORS
+TINY DISASTER   /   0.3.0   /   THE GIANT
 Windows x64   •   Unreal Engine 5.9   •   1–4
 
 РУССКИЙ
@@ -7,7 +7,7 @@ Windows x64   •   Unreal Engine 5.9   •   1–4
 Оставьте рядом папки Engine и TinyDisaster. Если Windows сообщает об
 отсутствии библиотек Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 
-Выберите маршрут. Для знакомства с комнатой подойдёт «Первый контакт».
+Кнопка «Маршрут» переключает десять заданий. Для начала выберите «Первый контакт».
 Нажмите «Одиночная игра» или создайте комнату в локальной сети.
 В одной доверенной LAN гости вводят IPv4 ведущего, порт UDP 7777.
 Ведущий запускает игру из лобби. У всех должна быть одинаковая версия.
@@ -34,11 +34,29 @@ I или B        Рюкзак на 6 ячеек и 1 500 г. Перетаски
 оставленные в прошлой одиночной игре, ищите у верстака. В LAN сохраняется
 раскладка слотов, содержимое выдаёт сервер. Подробности о микрофоне в Docs/Voice.md.
 
+THE GIANT   /   Опасности и новые задания
+
+Слышите шаги — уходите с прохода под мебель. Если сверху падает предмет,
+отойдите от метки опасности. Присядьте на Ctrl, чтобы устоять под потоком
+воздуха или спрятаться от кота. Чтобы отвлечь кота до прыжка,
+возьмите монетку, зажмите G и отпустите клавишу для броска в сторону.
+Из-под лапы выбирайтесь четырьмя нажатиями E. Товарищу со свободными руками
+достаточно подойти и нажать E один раз.
+
+Территория кота      Унесите чип из логова кота и доставьте в ящик.
+Контакт с гигантом   Сдайте батарейку, пока хозяин в комнате.
+Большая уборка       Сдайте две гайки во время уборки. Можно по одной.
+Шквал                Сдайте чип, пока вентилятор работает.
+Без света            Включите фонарик и нажмите E у метки в темноте.
+
+Если у ящика просят подождать, держите груз при себе. Повторите сдачу,
+когда хозяин вернётся или нужное событие начнётся снова.
+
 ENGLISH
 
 Extract all files and run TinyDisaster.exe. Keep Engine and TinyDisaster beside it.
 If the Visual C++ runtime is missing, run Engine\Extras\Redist\en-us\vc_redist.x64.exe.
-Choose EN in the menu, select a route, then play solo or host a room on a trusted LAN.
+Choose EN, click Route to cycle through ten contracts, then play solo or host on a trusted LAN.
 Join the host's local IPv4 address on UDP 7777 with the same game version.
 The host starts the expedition. The network game stays live in menus and ends if the host leaves.
 
@@ -54,5 +72,22 @@ Open the six-slot 1,500 g backpack with I or B. Drag or press 1–6 to move item
 Enter to use, F to give, X to drop. In the world 1–6 use the corresponding slots.
 Default order is grapple, light, parachute, first aid, rope, empty. Face a ledge
 to climb, deploy the canopy while falling or stand facing out at the edge to rappel.
+
+THE GIANT   /   Hazards and new contracts
+
+When you hear heavy footsteps, take cover under furniture. Move away from
+the danger marker if an object falls. Crouch with Ctrl to resist gusts or hide
+from the cat. Hold and release G to throw a decoy before the cat pounces.
+If pinned, tap E four times. A teammate with empty hands can approach you
+and press E once to pull you free.
+
+Cat Territory   Bring the marked chip from the cat's den to the bin.
+Giant Contact   Deliver the battery while the owner is in the room.
+Cleaning Day    Deliver two nuts during cleaning. One at a time works.
+Windstorm       Deliver the chip while the fan runs.
+Blackout        Use the flashlight and press E at the marker while the lights are out.
+
+If the bin prompts you to wait, keep your cargo. Try again when the owner
+returns or the event starts again.
 
 https://github.com/ivchenkoilya/TinyDisaster

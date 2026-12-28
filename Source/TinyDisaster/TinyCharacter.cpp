@@ -242,7 +242,7 @@ void ATinyCharacter::Tick(float Dt)
     if(IsValid(Carry) && Carry->Holder==this)Carry->Follow();
     if(IsLocallyControlled())
     {
-        if(VacuumSlot!=INDEX_NONE)
+        if(VacuumSlot>=0)
         {
             if(auto* Robot=ADisasterManager::Find(GetWorld()))
             {

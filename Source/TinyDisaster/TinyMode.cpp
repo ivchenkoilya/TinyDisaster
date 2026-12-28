@@ -1,4 +1,5 @@
 #include "TinyMode.h"
+#include "HouseLife.h"
 #include "FieldPack.h"
 #include "EngineUtils.h"
 #include "TinyController.h"
@@ -26,15 +27,15 @@ void ATinyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 }
 const TCHAR* ATinyState::Title(int Index,bool English)
 {
-    static const TCHAR* Ru[]={TEXT("Первый контакт"),TEXT("Тяжёлый груз"),TEXT("На высоте"),TEXT("Запас прочности"),TEXT("До конца уборки")};
-    static const TCHAR* En[]={TEXT("First Contact"),TEXT("Heavy Load"),TEXT("High Ground"),TEXT("Spare Parts"),TEXT("Cleaning Rush")};
-    return (English?En:Ru)[FMath::Clamp(Index,0,4)];
+    static const TCHAR* Ru[]={TEXT("Первый контакт"),TEXT("Тяжёлый груз"),TEXT("На высоте"),TEXT("Запас прочности"),TEXT("До конца уборки"),TEXT("Территория кота"),TEXT("Контакт с гигантом"),TEXT("Большая уборка"),TEXT("Шквал"),TEXT("Без света")};
+    static const TCHAR* En[]={TEXT("First Contact"),TEXT("Heavy Load"),TEXT("High Ground"),TEXT("Spare Parts"),TEXT("Cleaning Rush"),TEXT("Cat Territory"),TEXT("Giant Contact"),TEXT("Cleaning Day"),TEXT("Windstorm"),TEXT("Blackout")};
+    return (English?En:Ru)[FMath::Clamp(Index,0,MissionCount-1)];
 }
 const TCHAR* ATinyState::Task(bool English) const
 {
-    static const TCHAR* Ru[]={TEXT("Доставить компоненты"),TEXT("Доставить тяжёлую батарейку"),TEXT("Исследовать высоту"),TEXT("Сдать гайки из рюкзака"),TEXT("Сдать батарейку во время уборки")};
-    static const TCHAR* En[]={TEXT("Deliver parts"),TEXT("Deliver the heavy battery"),TEXT("Survey the high ground"),TEXT("Deliver nuts from your pack"),TEXT("Deliver a battery while cleaning")};
-    return (English?En:Ru)[FMath::Min<int32>(Mission,4)];
+    static const TCHAR* Ru[]={TEXT("Доставить компоненты"),TEXT("Доставить тяжёлую батарейку"),TEXT("Исследовать высоту"),TEXT("Сдать гайки из рюкзака"),TEXT("Сдать батарейку во время уборки"),TEXT("Унести чип из логова кота"),TEXT("Сдать груз при хозяине"),TEXT("Сдать гайки при уборке"),TEXT("Доставить чип при ветре"),TEXT("Осмотреть метку в темноте")};
+    static const TCHAR* En[]={TEXT("Deliver parts"),TEXT("Deliver the heavy battery"),TEXT("Survey the high ground"),TEXT("Deliver nuts from your pack"),TEXT("Deliver a battery while cleaning"),TEXT("Retrieve the chip from the cat"),TEXT("Deliver while the owner is home"),TEXT("Deliver nuts during cleaning"),TEXT("Deliver the chip in the wind"),TEXT("Survey the marker in the dark")};
+    return (English?En:Ru)[FMath::Min<int32>(Mission,MissionCount-1)];
 }
 ATinyMode::ATinyMode()
 {
@@ -52,7 +53,7 @@ void ATinyMode::InitGameState()
 {
     Super::InitGameState();
     if(auto* BP=LoadClass<ATinyCharacter>(nullptr,TEXT("/Game/Room/BP_Explorer.BP_Explorer_C")))DefaultPawnClass=BP;
-    GetGameState<ATinyState>()->Mission=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Mission"),0),0,4);
+    GetGameState<ATinyState>()->Mission=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("Mission"),0),0,ATinyState::MissionCount-1);
     GetGameState<ATinyState>()->bLobby=UGameplayStatics::HasOption(OptionsString,TEXT("Room"));
 }
 void ATinyMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& Id,FString& Error)
@@ -175,7 +176,14 @@ void ATinyMode::StartExpedition()
         const int Index=FMath::RandRange(0,1);
         State->Survey=FVector::Dist2D(State->Survey,High[Index])<10.?High[1-Index]:High[Index];
     }
-    if(State->Mission==3)
+    if(State->Mission==9)
+    {
+        const FVector Spots[]={{-7010,-1370,92},{-12740,890,92},{-5350,3230,92}};
+        int I=FMath::RandHelper(3);
+        if(FVector::Dist2D(State->Survey,Spots[I])<100.)I=(I+1)%3;
+        State->Survey=Spots[I];
+    }
+    if(State->Mission==3||State->Mission==7)
     {
         for(TActorIterator<AFieldDrop> It(GetWorld());It;++It)if(It->Kind==7)It->Destroy();
         for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)It->Pack->ResetCargo();
@@ -197,7 +205,7 @@ void ATinyMode::StartExpedition()
     static const TCHAR* Names[]={TEXT("Батарейка"),TEXT("Микрочип"),TEXT("Шестерня")};
     static const float Weights[]={9.5f,2.f,6.f};
     static const float Raise[]={31,20,25};
-    const int Num=State->Mission==0?3:((State->Mission==1||State->Mission==4)?1:0);
+    const int Num=State->Mission==0?3:((State->Mission==1||State->Mission==4||State->Mission==5||State->Mission==6||State->Mission==8)?1:0);
     for(int32 I=0;I<Num;++I)
     {
         int32 Slot=FMath::RandRange(0,2);
@@ -207,6 +215,15 @@ void ATinyMode::StartExpedition()
         Spec.Label=Names[I];
         Spec.Mass=Weights[I];
         Spec.Center=Pools[I][Slot]+FVector(0,0,Raise[I]);
+        if(State->Mission==5||State->Mission==8)
+        {
+            const FVector CatSpots[]={{-7080,-1610,20},{-5540,1250,20},{-8310,430,20}};
+            const FVector WindSpots[]={{-5430,1640,20},{-4370,740,20},{-6570,2640,20}};
+            const auto* Options=State->Mission==5?CatSpots:WindSpots;
+            if(State->Round>1&&FVector::Dist2D(Options[Slot],Homes[I].GetLocation())<16.)Slot=(Slot+1)%3;
+            Spec.Center=Options[Slot];
+            Spec.Model=Models[1];Spec.Label=Names[1];Spec.Mass=Weights[1];
+        }
         Homes[I]=FTransform(FRotator(0,FMath::RandRange(30.f,150.f),0),Spec.Center);
         ATinyItem* NewPart=GetWorld()->SpawnActor<ATinyItem>(ATinyItem::StaticClass(),Homes[I]);
         if(!NewPart)continue;
@@ -219,7 +236,7 @@ void ATinyMode::StartExpedition()
         }
         NewPart->Setup(Spec);
         Parts[I]=NewPart;
-        UE_LOG(LogTemp,Display,TEXT("TD component %d %s at %s"),I+1,Models[I],*Spec.Center.ToString());
+        UE_LOG(LogTemp,Display,TEXT("TD component %d %s at %s"),I+1,*NewPart->Model,*Spec.Center.ToString());
     }
     State->ForceNetUpdate();
     UE_LOG(LogTemp,Display,TEXT("TD expedition round=%d"),State->Round);
@@ -245,14 +262,21 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
 {
     auto* State=GetGameState<ATinyState>();
     if(!Hero||!State||!Hero->CanAct()||State->bLobby||State->DeliveredMask==7)return false;
+    if(State->Mission>=6)
+    {
+        const auto* Hazard=ADisasterManager::Find(GetWorld());
+        if(!Hazard||!Hazard->Life->Window(State->Mission))
+            return State->NearSurvey(Hero->GetActorLocation())||
+                (ATinyState::AtCrate(Hero->GetActorLocation())&&(Hero->Carry||Hero->Pack->Has(7)));
+    }
     if(State->NearSurvey(Hero->GetActorLocation())&&Hero->GetCharacterMovement()->IsMovingOnGround())
     {
         Mark(7,Hero);
         return true;
     }
-    if(State->Mission==3&&ATinyState::AtCrate(Hero->GetActorLocation())&&Hero->Pack->SubmitNut())
+    if((State->Mission==3||State->Mission==7)&&ATinyState::AtCrate(Hero->GetActorLocation())&&Hero->Pack->SubmitNut())
     {
-        Mark((State->DeliveredMask<<1)|1,Hero);
+        Mark(State->Progress()+1==State->Required()?7:(State->DeliveredMask<<1)|1,Hero);
         return true;
     }
     ATinyItem* Item=Hero->Carry.Get();

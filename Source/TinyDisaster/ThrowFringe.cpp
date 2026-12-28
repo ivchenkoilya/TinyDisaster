@@ -1,4 +1,6 @@
 #include "ThrowFringe.h"
+#include "HouseLife.h"
+#include "DisasterManager.h"
 #include "TinyCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
@@ -75,7 +77,7 @@ void AThrowFringe::Simulate(FThreadState& T, bool bNear)
         const FVector Current = T.Point[I];
         const FVector Velocity = ((Current - T.Last[I]) * .957).GetClampedToMaxSize(13.);
         // Gravity in the miniature world and a weak spring to the original curled shape.
-        const FVector Acceleration = FVector(0, 0, -2450.) + (T.Bind[I] - Current) * 51.;
+        const FVector Acceleration = FVector(0, 0, -2450.) + Air + (T.Bind[I] - Current) * 51.;
         T.Point[I] += Velocity + Acceleration * FMath::Square(TinyFringe::Step);
         T.Last[I] = Current;
     }
@@ -123,6 +125,9 @@ void AThrowFringe::Simulate(FThreadState& T, bool bNear)
 void AThrowFringe::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    const auto* Danger=ADisasterManager::Find(GetWorld());
+    const float Flow=Danger?Danger->Life->Breeze():0.f;
+    Air=UHouseLife::Gust()*Flow*(1750.+720.*FMath::Sin(GetWorld()->GetTimeSeconds()*4.1f));
     Bodies.Reset();
     const FTransform ToWorld = GetActorTransform();
     for (TActorIterator<ATinyCharacter> It(GetWorld()); It; ++It)
@@ -150,7 +155,7 @@ void AThrowFringe::Tick(float DeltaSeconds)
                 break;
             }
         }
-        if (!bNear && !T.bActive) continue;
+        if (!bNear && !T.bActive && Flow<=0) continue;
         for (int32 I = 0; I < Steps; ++I) Simulate(T, bNear);
         double SpeedSq = 0.;
         for (int32 I = 1; I <= T.Links; ++I)

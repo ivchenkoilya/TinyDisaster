@@ -29,6 +29,7 @@ class TINYDISASTER_API ADisasterManager : public AActor
     GENERATED_BODY()
 public:
     ADisasterManager();
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class UHouseLife> Life;
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;

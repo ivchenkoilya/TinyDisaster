@@ -1,0 +1,34 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class AActor;
+class USceneComponent;
+class UPoseableMeshComponent;
+
+/** A render-only skin for a server-authored resident trip. The parent owns collision and movement. */
+class FResidentVisual
+{
+public:
+    void Setup(AActor* Owner,USceneComponent* Root);
+    // Speed is in UE units/s. Walking phases 0 and .5 are right and left heel strikes.
+    void Animate(float Delta,float Time,float Speed,int32 Pose,float Phase);
+private:
+    TWeakObjectPtr<UPoseableMeshComponent> Body;
+    TArray<FTransform> Rest;
+    TArray<int32> Joints;
+    TArray<FQuat> Current, Previous;
+    FVector Pelvis=FVector::ZeroVector, PreviousPelvis=FVector::ZeroVector;
+    FVector Origin=FVector::ZeroVector;
+    FQuat Basis=FQuat::Identity;
+    double Scale=1.;
+    int32 LastPose=INDEX_NONE;
+    float Transition=1.f, Duration=.25f, HemSwing=0.f;
+    struct FLeg
+    {
+        FVector Hip, Thigh, Calf;
+        double AnkleHeight=0.;
+    };
+    FLeg Legs[2];
+    double SoleHeight(const FVector& Position,const TArray<FQuat>& Rotation) const;
+};

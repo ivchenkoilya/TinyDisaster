@@ -238,12 +238,13 @@ if stage in ['all','mesh','room','models']:
         if f.stem!='Neighbourhood':mesh(f,True)
 if stage in ['all','props','models']:
     for f in sorted((root/'Props').glob('*.fbx')):mesh(f,False)
-if stage in ['all','audio','models','domestic','foley']:
+if stage in ['all','audio','models','domestic','foley','houseaudio']:
     for f in sorted((root/'Audio').glob('*.wav')):
+        if stage=='houseaudio' and f.stem not in ['HouseStep1','HouseStep2','DoorOpen','HouseCloth','SeatCreak','CatCall','CatPurr','FanLoop','HouseFall','HouseRumble']:continue
         if stage=='foley' and f.stem not in ['Grapnel','Tension','Canopy','SwitchOn','Satchel','Bandage','Coil','Tumble']:continue
         if stage=='domestic' and f.stem not in ['Vacuum','VacuumAlert','VacuumCatch','Climb','Confirm']:continue
         snd=ingest(f,'/Game/Audio')
-        if f.stem in ['Room','Vacuum']:
+        if f.stem in ['Room','Vacuum','CatPurr','FanLoop']:
             setp(snd,looping=True)
             lib.save_loaded_asset(snd,False)
 if stage in ['all','explorer']:

@@ -43,6 +43,7 @@ private:
         double Radius;
     };
 
+    FVector Air=FVector::ZeroVector;
     TArray<FThreadState> Threads;
     TArray<FBody> Bodies;
     TArray<FVector> Positions;
