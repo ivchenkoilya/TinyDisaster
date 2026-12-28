@@ -4,12 +4,12 @@
 
 Grab3D provides the following source files under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The originals in Sources retain their license and author metadata in GLB node extras. build_props.py extracts a single item per set in Blender and fits it to the existing collision bounds.
 
-- [Dice](https://grab3d.com/models/toys/dice/) – isolated ivory die with recessed pips.
+- [Dice](https://grab3d.com/models/toys/dice/) – historical 0.3 source. POP replaces the cropped mesh with one manifold cube and 21 recessed pips. Opposite sides total seven. Run the script below with `-- --die-only` to replace just Dice.fbx.
 - [Eraser](https://grab3d.com/models/props/eraser/) – rounded eraser with a separate paper sleeve.
 - [Pencil](https://grab3d.com/models/props/pencil/) – shortened lacquered shaft with the point and ferrule retained.
 - [Spool of thread](https://grab3d.com/models/props/spool-of-thread/) – isolated spool with winding and central bore.
 
-The game uses the base color, green roughness and converted tangent-space normal channels of these atlases at 1024 px. The scalar metallic setting approximates the mixed surfaces of the pencil.
+For the eraser, pencil and spool, the game uses the base color, green roughness and converted tangent-space normal channels of these atlases at 1024 px. The scalar metallic setting approximates the mixed surfaces of the pencil.
 
 ## Surface scans
 

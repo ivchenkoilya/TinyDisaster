@@ -1,4 +1,5 @@
 #include "HouseLife.h"
+#include "PopDevices.h"
 #include "ResidentVisual.h"
 #include "CatVisual.h"
 #include "TinyMode.h"
@@ -26,7 +27,7 @@ namespace HouseArt
     const FVector Home[]={{-7930,-3700,0},{1270,-1900,1354},{-3010,-5370,1640}};
     const FVector Away[]={{-6660,-2880,0},{2380,-1810,1354},{-600,-5360,1640}};
     const FVector TV(299,7365,3654);
-    const FVector Laptop(-18345,6690,3220);
+    const FVector Laptop(-18355,5960,3500);
 }
 void UHouseLife::SetupRoom()
 {
@@ -76,7 +77,39 @@ void UHouseLife::SetupRoom()
     Rotor=Part(TEXT("Impeller"),Fan()+FVector(0,0,1050),Gust().Rotation().Yaw);
     Rotor->SetCastShadow(false);
     Leaf=Part(TEXT("DoorLeaf"),FVector(-33495,6055,0));
-    Part(TEXT("Threshold"),FVector(-33590,4500,0));
+    if(GetOwner()->HasAuthority())Devices=GetWorld()->SpawnActor<APopDevices>();
+    const bool bVisual=GetNetMode()!=NM_DedicatedServer;
+    if(bVisual)
+    {
+        auto Instance=[this](const TCHAR* Path) -> UMaterialInstanceDynamic*
+        {
+            auto* Mat=LoadObject<UMaterialInterface>(nullptr,Path);
+            return Mat?UMaterialInstanceDynamic::Create(Mat,this):nullptr;
+        };
+        Drape=Instance(TEXT("/Game/House/M_Drape.M_Drape"));
+        Veil=Instance(TEXT("/Game/House/M_Breeze.M_Breeze"));
+        Outside=Instance(TEXT("/Game/House/M_WindowHour.M_WindowHour"));
+        Lamp=Instance(TEXT("/Game/House/M_SwitchedLamp.M_SwitchedLamp"));
+        Contacts.Init(FVector(0,0,-40000),4);
+    }
+    for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
+    {
+        auto* C=It->GetStaticMeshComponent();
+        if(!C->GetStaticMesh())continue;
+        const FName Key=C->GetStaticMesh()->GetFName();
+        if(Key==TEXT("Voile"))
+        {
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            if(Veil)
+            {
+                C->SetEvaluateWorldPositionOffset(true);
+                C->SetBoundsScale(1.06f);
+                C->SetMaterial(0,Veil);
+            }
+        }
+        else if(Key==TEXT("Park")&&Outside)C->SetMaterial(0,Outside);
+        else if(Key==TEXT("LivingShell")&&bVisual)DressWindow(C);
+    }
     if(GetNetMode()==NM_DedicatedServer)return;
     Person=NewObject<USceneComponent>(GetOwner());
     Bengal=NewObject<USceneComponent>(GetOwner());
@@ -104,20 +137,19 @@ void UHouseLife::SetupRoom()
     for(TActorIterator<ALight> It(GetWorld());It;++It)
     {
         auto* L=It->GetLightComponent();
-        if(L&&L->Mobility==EComponentMobility::Movable&&!ATinyState::AtBase(L->GetComponentLocation()))
-            Lights.Add(L,L->Intensity);
+        if(!L||L->Mobility!=EComponentMobility::Movable)continue;
+        if(ATinyState::AtBase(L->GetComponentLocation()))
+        {
+            // Two tiny omnidirectional desk lights were inside the bounds of
+            // every section of the den. Keep sunlight shadows, use these as fill.
+            if(L->IsA<UPointLightComponent>())L->SetCastShadows(false);
+            continue;
+        }
+        Lights.Add(L,FDaylight{L->Intensity,L->GetLightColor()});
     }
     for(TActorIterator<ASkyLight> It(GetWorld());It;++It)
     {
         Sky=*It;SkyLevel=It->GetLightComponent()->Intensity;break;
-    }
-    for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
-    {
-        auto* C=It->GetStaticMeshComponent();
-        if(!C->GetStaticMesh()||C->GetStaticMesh()->GetFName()!=TEXT("Voile"))continue;
-        auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/House/M_Breeze.M_Breeze"));
-        if(Base)Veil=C->CreateDynamicMaterialInstance(0,Base);
-        break;
     }
     auto Loop=[&](const TCHAR* Key,FVector P,float Radius)
     {
@@ -134,21 +166,83 @@ void UHouseLife::SetupRoom()
     FanSound=Loop(TEXT("FanLoop"),Rotor->GetComponentLocation(),16700);
     Purr=Loop(TEXT("CatPurr"),Bengal->GetComponentLocation(),5400);
 }
-void UHouseLife::SetLights(float Amount)
+void UHouseLife::DressWindow(UStaticMeshComponent* Surface)
 {
+    for(int32 I=0;I<Surface->GetNumMaterials();++I)
+    {
+        auto* Mat=Surface->GetMaterial(I);
+        if(!Mat)continue;
+        if(Drape&&Mat->GetFName()==TEXT("M_Curtain"))
+        {
+            Surface->SetMaterial(I,Drape);
+            Surface->SetEvaluateWorldPositionOffset(true);
+        }
+        if(Lamp&&Mat->GetFName()==TEXT("M_Bulb"))Surface->SetMaterial(I,Lamp);
+    }
+}
+void UHouseLife::TouchCurtain(float Dt)
+{
+    CheckCloth-=Dt;
+    if(CheckCloth>0.f||Contacts.Num()!=4)return;
+    CheckCloth=1.f/30.f;
+    const FVector Off(0,0,-40000);
+    FVector Positions[4]={Off,Off,Off,Off};
+    for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
+    {
+        if(It->Seat>=4||It->IsDead())continue;
+        const FVector P=It->GetActorLocation();
+        const double End=FMath::Abs(P.Y);
+        const double Side=FMath::Abs(P.X+18360.);
+        if((P.X>5030.&&P.X<6800.&&End>1100.&&End<6220.) ||
+           (P.Y< -6590.&&P.Y> -8310.&&Side>1100.&&Side<6220.))
+            Positions[It->Seat]=P;
+    }
+    static const FName Keys[]={TEXT("Contact0"),TEXT("Contact1"),TEXT("Contact2"),TEXT("Contact3")};
+    for(int32 I=0;I<4;++I)
+    {
+        const FVector& P=Positions[I];
+        if(Contacts[I].Equals(P,2.))continue;
+        Contacts[I]=P;
+        const FLinearColor Center(P.X,P.Y,P.Z,1.f);
+        if(Veil)Veil->SetVectorParameterValue(Keys[I],Center);
+        if(Drape)Drape->SetVectorParameterValue(Keys[I],Center);
+    }
+}
+void UHouseLife::SetLights(float Amount,float Dusk,bool bPower)
+{
+    // Window light survives a mains outage. Only the warm lamps respond to
+    // the wall switch, and the battery-powered workbench is independent.
+    const float Mains=bPower?1.f-Amount:0.f;
+    const float Moon=FMath::Max(.064f,(1.f-.743f*Dusk)*(1.f-.65f*Amount));
     for(const auto& Entry:Lights)
         if(auto* C=Entry.Key.Get())
         {
-            const bool Daylight=C->IsA<UDirectionalLightComponent>();
-            C->SetIntensity(Entry.Value*(1.f-Amount*(Daylight?.948f:1.f)));
+            const bool Sun=C->IsA<UDirectionalLightComponent>();
+            const bool RoomLight=C->IsA<UPointLightComponent>();
+            const float Factor=RoomLight?Mains:Moon*(Sun?1.f-.48f*Dusk:1.f);
+            C->SetIntensity(Entry.Value.Strength*Factor);
+            if(!RoomLight)
+                C->SetLightColor(FMath::Lerp(Entry.Value.Color,FLinearColor(.36f,.55f,1.f),Dusk));
         }
-    if(Sky.IsValid())Sky->GetLightComponent()->SetIntensity(SkyLevel*(1.f-.90f*Amount));
+    if(Sky.IsValid())Sky->GetLightComponent()->SetIntensity(SkyLevel*Moon);
+    if(Lamp)Lamp->SetVectorParameterValue(TEXT("Glow"),FLinearColor(22.f,14.f,7.6f)*Mains);
+    if(Outside)
+    {
+        Outside->SetVectorParameterValue(TEXT("SkyTint"),FMath::Lerp(
+            FLinearColor(2.85f,2.85f,2.85f),FLinearColor(.041f,.104f,.25f),Dusk));
+        Outside->SetVectorParameterValue(TEXT("Haze"),FMath::Lerp(
+            FLinearColor(.08f,.08f,.08f),FLinearColor(.008f,.022f,.055f),Dusk));
+    }
+    if(Veil)Veil->SetVectorParameterValue(TEXT("Sheen"),FLinearColor(.40f,.41f,.43f)*Moon);
     ShadeApplied=Amount;
+    LastNight=Dusk;
+    bLamps=bPower;
 }
 void UHouseLife::EndPlay(const EEndPlayReason::Type Reason)
 {
-    if(ShadeApplied>0.f)SetLights(0);
+    if(ShadeApplied>0.f||LastNight>0.f||!bLamps)SetLights(0.f,0.f,true);
     if(Veil)Veil->SetScalarParameterValue(TEXT("Breeze"),0);
+    if(Drape)Drape->SetScalarParameterValue(TEXT("Breeze"),0);
     if(Purr)Purr->Stop();
     if(FanSound)FanSound->Stop();
     Super::EndPlay(Reason);
@@ -156,6 +250,7 @@ void UHouseLife::EndPlay(const EEndPlayReason::Type Reason)
 void UHouseLife::Visuals(float Dt,double T)
 {
     if(!Rotor)return;
+    if(!Devices.IsValid())Devices=APopDevices::Find(GetWorld());
     for(int I=0;I<HouseArt::Count;++I)
     {
         const float Target=(Moved&(1<<I))?1.f:0.f;
@@ -170,6 +265,12 @@ void UHouseLife::Visuals(float Dt,double T)
         if(I==0)for(int J=3;J<=6;++J)Blocks[J]->AddWorldOffset(Delta);
     }
     if(GetNetMode()==NM_DedicatedServer)return;
+    if(Devices.IsValid()&&Devices->Portal&&DressedShell.Get()!=Devices->Portal.Get())
+    {
+        DressedShell=Devices->Portal.Get();
+        DressWindow(DressedShell.Get());
+    }
+    TouchCurtain(Dt);
     const float Open=T<DoorUntil?1.f:0.f;
     if(Door!=Open)
     {
@@ -183,6 +284,7 @@ void UHouseLife::Visuals(float Dt,double T)
         Angle=FMath::Fmod(Angle+Dt*FanPower*936.f,360.f);
         Rotor->SetWorldRotation(FRotator(0,Gust().Rotation().Yaw,Angle));
         if(Veil)Veil->SetScalarParameterValue(TEXT("Breeze"),FanPower);
+        if(Drape)Drape->SetScalarParameterValue(TEXT("Breeze"),FanPower);
     }
     if((Power>0)!=bFanAudio)
     {
@@ -190,14 +292,20 @@ void UHouseLife::Visuals(float Dt,double T)
         if(bFanAudio)FanSound->FadeIn(.55f,.47f);else FanSound->FadeOut(1.15f,0);
     }
     const float Dark=Active(EHouseEvent::Blackout)?1.f:0.f;
-    if(Darkness!=Dark)
+    Darkness=FMath::FInterpConstantTo(Darkness,Dark,Dt,Dark>0?4.1f:1.25f);
+    const float Dusk=bPreviewNight?1.f:Night();
+    const bool bPower=!Devices.IsValid()||Devices->LightOn;
+    if(bPower!=bLamps||FMath::Abs(Darkness-ShadeApplied)>.045f||
+        (Darkness==Dark&&Darkness!=ShadeApplied)||FMath::Abs(Dusk-LastNight)>.004f||
+        ((Dusk==0.f||Dusk==1.f)&&Dusk!=LastNight))SetLights(Darkness,Dusk,bPower);
+    auto Place=[this,Dt,T](USceneComponent* Root,const FHomeTrip& V)
     {
-        Darkness=FMath::FInterpConstantTo(Darkness,Dark,Dt,Dark>0?4.1f:1.25f);
-        if(FMath::Abs(Darkness-ShadeApplied)>.095f||Darkness==Dark)SetLights(Darkness);
-    }
-    auto Place=[Dt,T](USceneComponent* Root,const FHomeTrip& V)
-    {
-        const FVector P=V.Point(T);
+        FVector P=V.Point(T);
+        if(Root==Bengal&&V.Pose==5&&V.Seconds<.7f)
+        {
+            const float Leap=V.Alpha(T);
+            P.Z+=4.*268.*Leap*(1.-Leap);
+        }
         const bool Snap=Root->bHiddenInGame||FVector::DistSquared(Root->GetComponentLocation(),P)>FMath::Square(4900.);
         if(Root->bHiddenInGame!=(V.Pose==255))Root->SetHiddenInGame(V.Pose==255,true);
         if(V.Pose==255)return;
@@ -211,6 +319,10 @@ void UHouseLife::Visuals(float Dt,double T)
     const float A=OwnerTrip.Alpha(T);
     const bool Walking=OwnerTrip.Pose==1||OwnerTrip.Pose==9;
     const float Gait=FMath::Fmod(float(OwnerTrip.Gait+FVector::Dist2D(OwnerTrip.From,OwnerTrip.Point(T)))/5315.f,1.f);
+    FVector Left=FVector::ZeroVector,Right=FVector::ZeroVector;
+    float Weight=0;
+    if(Devices.IsValid())Devices->Goals(Left,Right,Weight,OwnerTrip.Pose,T);
+    ResidentArt->SetHands(Left,Right,Weight);
     ResidentArt->Animate(Dt,float(T),Walking?OwnerTrip.Speed():0.f,OwnerTrip.Pose,Walking?Gait:A);
     if(Cat.Pose!=255)CatArt->Animate(Dt,float(T),Cat.Speed(),Cat.Pose,Cat.Alpha(T));
     const bool Rumble=(Cat.Pose==2||Cat.Pose==3)&&!bInMenu;
@@ -220,14 +332,14 @@ void UHouseLife::Visuals(float Dt,double T)
         if(Rumble)Purr->FadeIn(.8f,.33f);else Purr->FadeOut(.38f,0);
     }
     if(bPurring)Purr->SetWorldLocation(Bengal->GetComponentLocation()+FVector(0,0,335));
-    const bool TV=OwnerTrip.Pose==3&&!Dark;
-    const bool PC=OwnerTrip.Pose==4&&!Dark;
+    const bool TV=Devices.IsValid()&&Devices->TVOn&&!Dark;
+    const bool PC=Devices.IsValid()&&Devices->Monitor(T)&&!Dark;
     if(Screen->IsVisible()!=TV)Screen->SetVisibility(TV);
     if(PC||TV)
     {
         DeviceLight->SetWorldLocation(PC?HouseArt::Laptop:HouseArt::TV-FVector(0,485,0));
         DeviceLight->SetAttenuationRadius(PC?3350.f:9900.f);
-        DeviceLight->SetIntensity((PC?121.f:2020.f)*(1.f+.072f*FMath::Sin(T*4.)));
+        DeviceLight->SetIntensity((PC?580.f:2020.f)*(1.f+.072f*FMath::Sin(T*4.)));
     }
     else if(DeviceLight->Intensity>0)DeviceLight->SetIntensity(0);
 }

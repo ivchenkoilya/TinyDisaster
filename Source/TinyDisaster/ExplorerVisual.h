@@ -32,6 +32,7 @@ private:
     int32 UpperArms[2] = {INDEX_NONE, INDEX_NONE};
     int32 Forearms[2] = {INDEX_NONE, INDEX_NONE};
     int32 Wrists[2] = {INDEX_NONE, INDEX_NONE};
+    int32 GripShapes[2] = {INDEX_NONE, INDEX_NONE};
     FVector GripPosition = FVector::ZeroVector;
     FVector GripRadius = FVector::ZeroVector;
     FQuat MeshBasis = FQuat::Identity;
@@ -55,6 +56,9 @@ private:
     int32 Style = 0;
     bool bFirstPerson = false;
     bool bCarrying = false;
+    float PinWeight=0.f,PainWeight=0.f;
+    float LastStepTime=-1.f;
+    bool bPinned=false;
     float Phase = 0.f;
     float Motion = 0.f;
     float Run = 0.f;

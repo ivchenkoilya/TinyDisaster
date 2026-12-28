@@ -23,6 +23,7 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual FRotator GetBaseAimRotation() const override;
     virtual void Landed(const FHitResult& Hit) override;
     virtual void OnJumped_Implementation() override;
     virtual bool CanJumpInternal_Implementation() const override;
@@ -46,6 +47,11 @@ public:
     UPROPERTY(Replicated) TObjectPtr<ATinyCharacter> Casualty;
     UPROPERTY(ReplicatedUsing=OnRep_Carrier) TObjectPtr<ATinyCharacter> Carrier;
     UPROPERTY(Replicated) double AssistUntil=0.;
+    UPROPERTY(Replicated) double RespawnAt=0.;
+    bool IsDead() const {return RespawnAt>0.;}
+    bool CanDeployGlider() const;
+    FVector GliderHandle(int32 Arm) const;
+    float GliderOpen() const {return GliderSpread;}
     bool IsDown() const {return WakeAt>0.;}
     bool IsStunned() const {return StunUntil>0.;}
     bool CanAct() const;
@@ -79,7 +85,18 @@ private:
     UFUNCTION() void Struck(UPrimitiveComponent* Body,AActor* Other,UPrimitiveComponent* OtherBody,FVector Impulse,const FHitResult& Hit);
     UFUNCTION(Client,Reliable) void ClientReseat(FVector Position);
     UFUNCTION(Server,Reliable) void ServerGetUp();
+    void Die();
     void Shoulder();
+    void StartOrbit();
+    void EndOrbit();
+    void LandFoot(bool bLeft,float Weight);
+    UFUNCTION(Server,Reliable) void ServerDismount();
+    bool bOrbit=false;
+    FRotator OrbitAngles=FRotator::ZeroRotator;
+    double CatchUntil=0.,NextAirProbe=0.,LastBreath=0.;
+    float InjuryBlend=0.f;
+    friend class UExplorerVisual;
+    friend class ATinyController;
     void TickSurvival(float Dt);
     void TickGlider(float Dt);
     void UpdatePace();
@@ -102,14 +119,14 @@ private:
     void BeginRelease();
     void DoJump();
     bool Playing() const;
-    float HeldTime=0, StepDistance=0;
+    float HeldTime=0;
     float Stride=0, Bob=0, Landing=0;
     float JumpBuffer=0;
     double LastHalf=0;
     bool bHiddenNearWall=false;
     double StableFloorZ=0;
     bool bOnProp=false;
-    bool bPressed=false,bAltStep=false;
+    bool bPressed=false;
     int32 LastSeat=-1;
     bool bLastCarry=false;
     double NextUse=0;

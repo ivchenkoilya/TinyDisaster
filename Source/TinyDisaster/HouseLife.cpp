@@ -36,6 +36,7 @@ void UHouseLife::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     DOREPLIFETIME(UHouseLife,Alert);
     DOREPLIFETIME(UHouseLife,Pinned);
     DOREPLIFETIME(UHouseLife,Escapes);
+    DOREPLIFETIME(UHouseLife,PawSeed);
     DOREPLIFETIME(UHouseLife,Moved);
     DOREPLIFETIME(UHouseLife,DoorUntil);
 }
@@ -67,9 +68,9 @@ bool UHouseLife::PermitVacuum() const
 {
     if(!bEnabled)return true;
     // Reserve the second hazard slot while weather, a blackout or a falling object is active.
-    return (Alert.Kind==EHouseEvent::Quiet||Alert.Kind==EHouseEvent::Cleaning)&&!Pinned;
+    return Now()>=QuietUntil&&!Present()&&Alert.Kind==EHouseEvent::Quiet&&!Pinned&&!Prey.IsValid();
 }
-FVector UHouseLife::Fan(){return {-9300,4250,0};}
+FVector UHouseLife::Fan(){return {-9530,3150,0};}
 FVector UHouseLife::Gust(){return FVector(.79,-.613,0).GetSafeNormal();}
 void UHouseLife::ResetRound(ATinyState* State,double T)
 {
@@ -86,10 +87,13 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     bLure=false;
     Moved=0;
     ReturnFurniture=0;
-    SafeUntil=T+5.;
-    NextVisit=T+FMath::FRandRange(3.5f,8.5f);
-    NextEvent=T+FMath::FRandRange(14.f,23.f);
-    FVector Nest(-7150,-1850,0);
+    // Draw independent intervals, then arbitrate overlapping threats.
+    const uint8 M=State->Mission;
+    QuietUntil=T+FMath::FRandRange(47.f,72.f);
+    SafeUntil=QuietUntil;
+    NextVisit=T+FMath::FRandRange(66.f,143.f);
+    NextEvent=T+FMath::FRandRange(83.f,168.f);
+    FVector Nest(-13690,1940,0);
     if(State->Mission==5)
     {
         for(TActorIterator<ATinyItem> It(GetWorld());It;++It)
@@ -97,15 +101,25 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     }
     Cat=FHomeTrip();
     Cat.From=Cat.To=Nest;
-    SetCat(2,Nest,FMath::FRandRange(7.f,12.f),-16.f);
-    if(State->Mission==6)NextVisit=T+.7;
-    if(State->Mission>=7||State->Mission==5)NextEvent=T+2.;
+    SetCat(2,Nest,FMath::FRandRange(37.f,64.f),-16.f);
+    if(M==6){NextVisit=T+FMath::FRandRange(18.f,32.f);QuietUntil=NextVisit;}
+    if(M>=7&&M<=9)NextEvent=T+FMath::FRandRange(23.f,37.f);
+    if(M==5)NextEvent=SafeUntil=T+FMath::FRandRange(18.f,28.f);
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDRoutine")))
+    {
+        QuietUntil=T;NextVisit=T+5.;NextEvent=T+2.;
+        SetCat(2,{-7150,-1850,0},7,-16);
+    }
+#endif
     Sync();
 }
 bool UHouseLife::Announce(EHouseEvent Kind,float Delay,float Length)
 {
     if(!GetOwner()->HasAuthority()||Alert.Kind!=EHouseEvent::Quiet||Pinned||Prey.IsValid())return false;
-    if(Kind!=EHouseEvent::Cleaning&&Robot()->Phase!=EDisasterPhase::Docked)return false;
+    if(Robot()->Phase!=EDisasterPhase::Docked)return false;
+    const auto* Match=GetWorld()->GetGameState<ATinyState>();
+    if(!bForced&&Now()<QuietUntil&&Match&&Match->Mission!=5&&(Match->Mission<7||Match->Mission>9))return false;
     Alert.Kind=Kind;
     Alert.Start=Now()+Delay;
     Alert.End=Alert.Start+Length;
@@ -114,16 +128,30 @@ bool UHouseLife::Announce(EHouseEvent Kind,float Delay,float Length)
     if(Kind==EHouseEvent::Cleaning)Robot()->StartWarning(Delay);
     if(Kind==EHouseEvent::Falling)
     {
-        // Reuse a non-contract object, never a duplicate. The landing lane is clear of the base.
-        Alert.Focus=FMath::RandBool()?FVector(-2210,15,33):FVector(-16360,3070,0);
+        // Find a real tabletop edge below an existing loose object. A desk
+        // knock can send it over the edge; there is no spawn or relocation.
         Falling.Reset();
+        double Shortest=1900.;
+        const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
         for(TActorIterator<ATinyItem> It(GetWorld());It;++It)
-            if(!It->MissionPart&&!It->Holder&&It->Mass<=5&&It->Body->IsSimulatingPhysics()&&
-                !ATinyState::AtBase(It->GetActorLocation())&&It->GetActorLocation().Z<300.&&
-                (It->Model==TEXT("Dice")||It->Model==TEXT("Cork")||It->Model==TEXT("Eraser")))
-            {Falling=*It;break;}
+        {
+            const FVector P=It->GetActorLocation();
+            if(It->Holder||It->MissionPart||It->Mass>5||P.Z<1000.||!It->Body->IsSimulatingPhysics())continue;
+            const bool Desk=P.X<-13000&&P.X>-21600&&P.Y>3500;
+            if(!Desk&&(P.X<-2000||P.X>3500||P.Y>1300||P.Y<-3300))continue;
+            const FVector Direction=Desk?FVector(0,-1,0):FVector(-1,0,0);
+            for(double D=110.;D<Shortest;D+=110.)
+            {
+                const FVector Probe=P+Direction*D;
+                if(GetWorld()->LineTraceTestByObjectType(Probe+FVector(0,0,70),Probe-FVector(0,0,200),Fixed))continue;
+                Shortest=D;Falling=*It;
+                Alert.Focus=Probe+Direction*1190.;
+                Alert.Focus.Z=Desk?0.:33.;
+                break;
+            }
+        }
         if(!Falling.IsValid()){Alert=FHomeAlert();NextEvent=Now()+8.;return false;}
-        Cue(4,Alert.Focus);
+        Cue(4,Falling->GetActorLocation());
     }
     if(Kind==EHouseEvent::Wind)Cue(3,Fan()+FVector(0,0,480));
     if(Kind==EHouseEvent::Alert)Cue(5,Cat.Point(Now()));
@@ -152,13 +180,19 @@ void UHouseLife::Schedule(ATinyState* State,double T)
         if(T>=Alert.End||(Alert.Kind==EHouseEvent::Cleaning&&T>=Alert.Start+1.))
         {
             Alert=FHomeAlert();
-            NextEvent=T+(State->Mission>=7?9.:FMath::FRandRange(14.f,27.f));
+            QuietUntil=T+FMath::FRandRange(46.f,86.f);
+            SafeUntil=FMath::Max(SafeUntil,T+12.);
+            const bool WindowEvent=State->Mission>=7&&State->Mission<=9;
+            NextEvent=T+(WindowEvent?FMath::FRandRange(21.f,36.f):FMath::FRandRange(94.f,193.f));
             Sync();
         }
         return;
     }
     if(T<NextEvent||Pinned||Prey.IsValid()||Robot()->Phase!=EDisasterPhase::Docked||State->Mission==4)return;
+    const bool Mandatory=State->Mission>=7&&State->Mission<=9;
+    if(!Mandatory&&(T<QuietUntil||Present()))return;
     EHouseEvent Mode=EHouseEvent(FMath::RandRange(1,5));
+    if(Mode==PreviousEvent)Mode=EHouseEvent(1+int(Mode)%5);
     switch(State->Mission)
     {
     case 5:Mode=EHouseEvent::Alert;break;
@@ -167,19 +201,21 @@ void UHouseLife::Schedule(ATinyState* State,double T)
     case 9:Mode=EHouseEvent::Blackout;break;
     }
     const float Durations[]={0,30,6,54,25,29};
-    Announce(Mode,Mode==EHouseEvent::Falling?3.5f:4.f,Durations[int(Mode)]);
+    if(Announce(Mode,Mode==EHouseEvent::Falling?3.5f:4.f,Durations[int(Mode)]))PreviousEvent=Mode;
 }
 void UHouseLife::Fall()
 {
     auto* Item=Falling.Get();
-    if(!Item||Item->Holder||Item->MissionPart)return;
-    const bool Table=Alert.Focus.X>-6000.;
-    const FVector Drop=Table?FVector(-816,-440,1460):FVector(-16420,4400,2970);
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(TDFalling),false,Item);
-    if(GetWorld()->OverlapBlockingTestByChannel(Drop,FQuat::Identity,ECC_PhysicsBody,FCollisionShape::MakeSphere(56),Q))return;
-    Item->SetActorLocation(Drop,false,nullptr,ETeleportType::TeleportPhysics);
-    Item->Body->SetPhysicsLinearVelocity(Table?FVector(-846,271,0):FVector(45,-645,0));
-    Item->Body->SetPhysicsAngularVelocityInDegrees(FVector(141,73,42));
+    if(!Item||Item->Holder||Item->MissionPart||!Item->Body->IsSimulatingPhysics())return;
+    const FVector Drop=Item->GetActorLocation(),Delta=Alert.Focus-Drop;
+    if(Drop.Z<1000.||Delta.Size2D()>3250.||Delta.Size2D()<1000.)return;
+    // A short lateral jolt. Chaos resolves friction, rolling and contact with
+    // other props before gravity takes over. A player may catch or block it.
+    const double Travel=FMath::Max(110.,Delta.Size2D()-1190.);
+    const double Speed=FMath::Sqrt(520.*520.+2.*Travel*775.)+.18*Travel;
+    Cue(9,Drop);
+    Item->Body->AddImpulse(Delta.GetSafeNormal2D()*Speed+FVector(0,0,64),NAME_None,true);
+    Item->Body->AddAngularImpulseInDegrees(FVector(117,57,24),NAME_None,true);
     Item->ForceNetUpdate();
     Cue(6,Drop);
     UE_LOG(LogTemp,Display,TEXT("TD home falling %s from %s"),*Item->Model,*Drop.ToString());
@@ -263,25 +299,32 @@ void UHouseLife::Advance(float Dt)
     Visuals(Dt,T);
 }
 
+bool UHouseLife::Disturbance() const
+{
+    return Pinned||Cat.Pose==5||Cat.Pose==6||Active(EHouseEvent::Wind)||Active(EHouseEvent::Falling);
+}
+
+float UHouseLife::Night() const
+{
+    if(bInMenu)return 0.f;
+    const float Hour=FMath::Fmod(float(Now()),900.f);
+    return FMath::SmoothStep(415.f,505.f,Hour)*(1.f-FMath::SmoothStep(815.f,900.f,Hour));
+}
+
 FString UHouseLife::Warning(const FVector& P,bool English,bool& Urgent) const
 {
     Urgent=false;
     const double T=Now();
     const bool NearCat=Cat.Pose!=255&&FVector::Dist2D(P,Cat.Point(T))<5800.;
     auto L=[&](const TCHAR* RU,const TCHAR* EN){return FString(English?EN:RU);};
-    if(Pinned)return L(TEXT("Кот поймал игрока"),TEXT("Teammate pinned"));
+    if(Pinned)return L(TEXT("Товарищ под лапой"),TEXT("Teammate pinned"));
     if(NearCat&&(Cat.Pose==4||Cat.Pose==5||Cat.Pose==6))
     {
         Urgent=Cat.Pose!=4;
-        return L(TEXT("Кот заметил движение   ·   Ctrl"),TEXT("Cat watching   ·   Ctrl"));
+        return L(TEXT("Кот насторожился"),TEXT("Cat watching"));
     }
-    if(Alert.Kind!=EHouseEvent::Quiet&&T<Alert.Start&&Alert.Kind!=EHouseEvent::Cleaning)
-    {
-        const TCHAR* RU[]={TEXT(""),TEXT("Вентилятор"),TEXT("Падение предмета"),TEXT("Уборка"),TEXT("Кот настороже"),TEXT("Свет погаснет")};
-        const TCHAR* EN[]={TEXT(""),TEXT("Fan starting"),TEXT("Falling object"),TEXT("Cleaning"),TEXT("Cat alert"),TEXT("Lights out")};
-        Urgent=true;
-        return FString::Printf(TEXT("%s   ·   %d"),English?EN[int(Alert.Kind)]:RU[int(Alert.Kind)],int32(FMath::CeilToInt(Alert.Start-T)));
-    }
+    if(Alert.Kind==EHouseEvent::Falling&&FVector::Dist2D(P,Alert.Focus)<2950.)
+    {Urgent=true;return L(TEXT("Берегись сверху"),TEXT("Look up"));}
     if(DoorUntil>T&&!Present())return L(TEXT("Открывается дверь"),TEXT("Door opening"));
     if(Present()&&(OwnerTrip.Pose==1||OwnerTrip.Pose==9))
     {
@@ -294,9 +337,9 @@ FString UHouseLife::Warning(const FVector& P,bool English,bool& Urgent) const
     }
     if(Active(EHouseEvent::Falling)&&FVector::Dist2D(P,Alert.Focus)<2550.)
     {Urgent=true;return L(TEXT("Берегитесь сверху"),TEXT("Look out above"));}
-    if(Active(EHouseEvent::Wind))return L(TEXT("Шквал   ·   Присядьте  Ctrl"),TEXT("Wind   ·   Crouch  Ctrl"));
-    if(Active(EHouseEvent::Blackout))return L(TEXT("Темнота   ·   Фонарик"),TEXT("Blackout   ·   Use flashlight"));
+    if(Active(EHouseEvent::Wind)&&FVector::Dist2D(P,Fan())<11000&&!Sheltered(P))return L(TEXT("Шквал   ·   Присядьте  Ctrl"),TEXT("Wind   ·   Crouch  Ctrl"));
+    if(Active(EHouseEvent::Blackout))return L(TEXT("F    Фонарик"),TEXT("F    Flashlight"));
     if(Active(EHouseEvent::Alert)&&NearCat)return L(TEXT("Кот рядом   ·   Бросьте вещь"),TEXT("Cat nearby   ·   Throw an item"));
-    if(Present()&&GetWorld()->GetGameState<ATinyState>()->Mission==6)return L(TEXT("Хозяин дома"),TEXT("Owner at home"));
+
     return FString();
 }

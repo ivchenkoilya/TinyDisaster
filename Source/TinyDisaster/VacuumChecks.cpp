@@ -83,7 +83,7 @@ void ATinyController::CheckVacuum(float Dt)
             {
                 if(Samples>=6 && Manager->Phase==EDisasterPhase::Cleaning)
                 {
-                    UE_LOG(LogTemp,Display,TEXT("TD vacuum escaped via E presses=%d"),Samples);
+                    UE_LOG(LogTemp,Display,TEXT("TD vacuum escaped via latch presses=%d"),Samples);
                     ++TestStep;
                 }
                 else
@@ -94,7 +94,7 @@ void ATinyController::CheckVacuum(float Dt)
             }
             else if(TimeInGame>=Duration)
             {
-                Hero->Interact();
+                ServerStruggle(Manager->EscapeKey(Hero));
                 ++Samples;
                 Duration=TimeInGame+.21f;
             }
@@ -114,6 +114,15 @@ void ATinyController::CheckVacuum(float Dt)
             break;
         case 7:
             if(Manager->Phase==EDisasterPhase::Docked)
+            {
+                // A returning robot can carry the explorer all the way to the dock.
+                // Check grounded state after the ejection has simulated a landing.
+                Duration=TimeInGame+.8f;
+                ++TestStep;
+            }
+            break;
+        case 8:
+            if(TimeInGame>=Duration&&Manager->Phase==EDisasterPhase::Docked)
             {
                 int32 Seen=0,Mask=0;
                 for(TActorIterator<ATinyItem> It(GetWorld());It;++It)

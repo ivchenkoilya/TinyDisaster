@@ -1,11 +1,14 @@
 #include "ExplorerVisual.h"
 #include "TinyCharacter.h"
 #include "TinyClimb.h"
+#include "DisasterManager.h"
+#include "HouseLife.h"
 #include "TinyItem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Animation/MorphTarget.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
@@ -89,7 +92,24 @@ void UExplorerVisual::BeginPlay()
         SetComponentTickEnabled(false);
         return;
     }
-    USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Explorer/SK_Explorer.SK_Explorer"));
+    USkeletalMesh* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Explorer/SK_ExplorerGrip.SK_ExplorerGrip"));
+    if(Mesh)
+    {
+        const auto& Shapes=Mesh->GetMorphTargets();
+        for(int32 I=0;I<Shapes.Num();++I)
+        {
+            if(!Shapes[I])continue;
+            const FString Label=Shapes[I]->GetName();
+            if(Label.Contains(TEXT("GripLeftHand")))GripShapes[0]=I;
+            if(Label.Contains(TEXT("GripRightHand")))GripShapes[1]=I;
+        }
+        UE_LOG(LogTemp,Display,TEXT("TD explorer grip shapes=%d left=%d right=%d"),Shapes.Num(),GripShapes[0],GripShapes[1]);
+    }
+    if(!Mesh||GripShapes[0]==INDEX_NONE||GripShapes[1]==INDEX_NONE)
+    {
+        GripShapes[0]=GripShapes[1]=INDEX_NONE;
+        Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Explorer/SK_Explorer.SK_Explorer"));
+    }
     if (!Mesh)
     {
         UE_LOG(LogTemp, Error, TEXT("Missing SK_Explorer. Run Art/Explorer/import_explorer.py."));
@@ -142,6 +162,7 @@ void UExplorerVisual::BeginPlay()
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Body->SetCanEverAffectNavigation(false);
     Body->SetSkinnedAssetAndUpdate(Mesh);
+    Body->MorphTargetWeights.SetNumZeroed(Mesh->GetMorphTargets().Num());
     Body->SetRelativeScale3D(FVector(ModelScale));
     Body->SetRelativeRotation(MeshBasis.Inverse());
     Body->SetCastShadow(true);
@@ -162,7 +183,7 @@ void UExplorerVisual::TickComponent(float Dt, ELevelTick TickType, FActorCompone
 void UExplorerVisual::EvaluatePose(float Dt)
 {
     using namespace TDExplorer;
-    const ATinyCharacter* Hero = Cast<ATinyCharacter>(GetOwner());
+    ATinyCharacter* Hero = Cast<ATinyCharacter>(GetOwner());
     if (!Body || !Hero || Body->BoneSpaceTransforms.Num() != RestPose.Num())
     {
         return;
@@ -177,7 +198,15 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const auto* Climber=Hero->Climb.Get();
     const auto* State=GetWorld()->GetGameState();
     const double Now=State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds();
-    GlideWeight=FMath::FInterpConstantTo(GlideWeight,Hero->bGliding?1.f:0.f,Dt,4.f);
+    bPinned=false;
+    if(Hero->GetCharacterMovement()->MovementMode==MOVE_None&&!Hero->IsDown()&&!Climber->IsClimbing())
+    {
+        const auto* Hazard=ADisasterManager::Find(GetWorld());
+        bPinned=Hazard&&Hazard->Life&&Hazard->Life->Pinned==Hero;
+    }
+    PinWeight=FMath::FInterpConstantTo(PinWeight,bPinned?1.f:0.f,Dt,6.f);
+    PainWeight=FMath::FInterpTo(PainWeight,FMath::Clamp((40.f-Hero->Health)*.025f,0.f,1.f),Dt,4.f);
+    GlideWeight=FMath::SmoothStep(0.f,.53f,Hero->GliderOpen());
     BalanceWeight=FMath::FInterpConstantTo(BalanceWeight,Hero->bBalancing?1.f:0.f,Dt,4.f);
     AssistWeight=FMath::FInterpConstantTo(AssistWeight,Hero->AssistUntil>Now?1.f:0.f,Dt,6.f);
     LiftWeight=FMath::FInterpConstantTo(LiftWeight,Hero->Casualty?1.f:0.f,Dt,4.f);
@@ -219,7 +248,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Hold = FMath::FInterpConstantTo(Hold, bGripping ? 1.f : 0.f, Dt, bGripping ? 6.f : 4.5f);
     const float GripWeight = FMath::SmoothStep(0.f, 1.f, Hold);
     const float Bend = GripWeight * (1.f - FMath::SmoothStep(30.f, 98.f, float(GripPosition.Z)));
-    const float TargetLow = FMath::Max3(Bend,AssistWeight, FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f));
+    const float TargetLow = FMath::Max3(Bend,FMath::Max(AssistWeight,PinWeight), FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f));
     LowWeight = Dt > 0.f ? FMath::FInterpTo(LowWeight, TargetLow, Dt, 17.f) : TargetLow;
     Motion = FMath::FInterpTo(Motion, FMath::Clamp(Speed / 110.f, 0.f, 1.f), Dt, 13.f);
     Run = FMath::FInterpTo(Run, FMath::Clamp((Speed - 340.f) / 320.f, 0.f, 1.f), Dt, 9.f);
@@ -233,8 +262,15 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Rest = FMath::Fmod(Rest + Dt * 2.8f, 2.f * UE_PI);
     const bool bReverse = FVector::DotProduct(Velocity, Hero->GetActorForwardVector()) < -.3 * Speed;
     const float Stride = FMath::Lerp(FMath::Lerp(205.f, 340.f, Run), 94.f, LowWeight);
+    const float OldPhase=Phase;
     Phase += (bReverse ? -1.f : 1.f) * Dt * (1.f - Air) * Speed / Stride;
     Phase -= FMath::FloorToFloat(Phase);
+    if((OldPhase<.5f)!=(Phase<.5f)&&Hero->GetCharacterMovement()->IsMovingOnGround()&&
+        Speed>22.f&&Now-LastStepTime>.105)
+    {
+        LastStepTime=float(Now);
+        Hero->LandFoot((Phase<.5f)!=bReverse,.53f+.45f*Motion+.32f*Run);
+    }
 
     const FCycle Walking = SampleAt(Walk, Phase);
     const FCycle Running = SampleAt(TDExplorer::Run, Phase);
@@ -247,7 +283,11 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Center.Z += (1.f-Air) * LowWeight * (1.f-LowWeight) * 42.f;
     Center.Z += .4 * (1.f - Motion) * FMath::Sin(Rest) - StandHeight;
     Center.Z-=Cling*(8.f+Push*15.f+2.7f*FMath::Cos(Cycle*2.f));
-    Center.X+=Cling*3.f;
+    Center.X+=Cling*(Climber->IsOnLine()?3.:12.);
+    Center.X+=PinWeight*4.*FMath::Sin(Rest*2.8f);
+    Center.Y+=PinWeight*5.*FMath::Sin(Rest*4.f);
+    Center.Z+=PinWeight*2.*FMath::Cos(Rest*5.f)-PainWeight*Motion*1.8*FMath::Sin(Phase*UE_PI);
+    Center.Z+=GlideWeight*2.*FMath::Sin(Rest);
     Center.Z-=LandWeight*3.5f;
     Center.Y+=Bank*1.85f;
     Body->SetRelativeLocation(Center - Origin);
@@ -277,13 +317,26 @@ void UExplorerVisual::EvaluatePose(float Dt)
         static const FName HeadName(TEXT("Head"));
         if (TorsoMask[I])
         {
-            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f)-4.f*LandWeight-LiftWeight*13.f-AssistWeight*14.f,
+            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f)-4.f*LandWeight-LiftWeight*13.f-AssistWeight*14.f-PinWeight*12.f-PainWeight*6.f,
                 0,Bank*3.2f+BalanceWeight*4.f*FMath::Sin(Rest*1.7f)).Quaternion() * Delta;
         }
         if (Joints[Joint] == HeadName)
         {
             const float Pitch = FMath::Clamp(FRotator::NormalizeAxis(Hero->GetBaseAimRotation().Pitch), -45.f, 45.f);
-            Delta = FRotator(Pitch * .50f - Bend * 17.f, 0, 0).Quaternion() * Delta;
+            Delta = FRotator(Pitch * .50f - Bend * 17.f+PinWeight*26.f+Cling*10.f, PinWeight*10.f*FMath::Sin(Rest*3.f), 0).Quaternion() * Delta;
+        }
+        if(GlideWeight>.001f)
+        {
+            const FName Name=Joints[Joint];
+            static const FName LThigh(TEXT("LeftUpLeg")),RThigh(TEXT("RightUpLeg"));
+            static const FName LCalf(TEXT("LeftLeg")),RCalf(TEXT("RightLeg"));
+            const float Swing=FMath::Sin(Rest*1.3f)*(Name==LThigh||Name==LCalf?-1.f:1.f);
+            const bool Thigh=Name==LThigh||Name==RThigh;
+            if(Thigh||Name==LCalf||Name==RCalf||TorsoMask[I])
+            {
+                const double Pitch=TorsoMask[I]?7.:Thigh?13.+Swing*8.:-32.+Swing*9.;
+                Delta=FQuat::Slerp(Delta,FRotator(Pitch,0.,-Bank*6.).Quaternion()*Decode(Idle,Joint),GlideWeight);
+            }
         }
         if(Cling>0)
         {
@@ -307,9 +360,13 @@ void UExplorerVisual::EvaluatePose(float Dt)
         Absolute.Add(GlobalQ);
         Body->BoneSpaceTransforms[I].SetRotation((ParentQ.Inverse() * GlobalQ).GetNormalized());
     }
+    // UPoseableMeshComponent has no animation instance. Supply its active
+    // shape map independently on every peer, after ordinary pose blending.
+    Body->ActiveMorphTargets.Reset();
+    for(float& Weight:Body->MorphTargetWeights)Weight=0.f;
     // Two-bone solve with outward elbows. Never scale bones to reach a
     // distant item. Preserve the previous contact briefly on release.
-    const float Special=FMath::Max(FMath::Max3(GlideWeight,AssistWeight,LiftWeight),BalanceWeight*(1.f-GripWeight));
+    const float Special=FMath::Max(FMath::Max3(FMath::Max(GlideWeight,PinWeight),AssistWeight,LiftWeight),BalanceWeight*(1.f-GripWeight));
     for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f || Special>0.f) && Arm < 2; ++Arm)
     {
         const int32 U = UpperArms[Arm], F = Forearms[Arm], W = Wrists[Arm];
@@ -335,17 +392,70 @@ void UExplorerVisual::EvaluatePose(float Dt)
         const float Hand=Cling*(Arm==1?1.f-GripWeight:1.f);
         const float Influence=FMath::Max3(Grip,Hand,Special);
         if(Influence<.0001f)continue;
-        const float Stroke=Side*FMath::Cos(Cycle);
-        const FVector Rung=ClimbMantle?FVector(46.+Push*7.,Side*21.,161.-Push*42.):
-            FVector(44.+4.*FMath::Sin(Cycle)*Side,Side*22.,151.+25.*Stroke);
-        FVector Contact=FMath::Lerp(GripTarget,Rung,double(FMath::Clamp(Hand/Influence,0.f,1.f)));
-        if(Climber&&Climber->IsOnLine())Contact.Y=Side*5.;
-        if(Special>0.f)
+        // The runtime rig ends at the wrist. Offset the wrist by the measured
+        // palm center on SK_Explorer before solving, then rotate that same
+        // vector into the strap/line. This keeps the grip when the dome banks.
+        const FVector Fingers(4.53,Side*3.,-14.27);
+        const FVector FootOffset(0.,0.,StandHeight);
+        FVector Palm=FVector(1.,-Side*.26,.18-.45*Bend).GetSafeNormal();
+        FVector Rung(45.+Push*7.,Side*21.,154.-Push*46.);
+        const bool OnLine=Ascending&&Climber->IsOnLine();
+        const bool OnLadder=Ascending&&Climber->IsOnLadder();
+        const float Wrap=FMath::Max(OnLine||OnLadder?Hand:0.f,GlideWeight);
+        FQuat Wrapped=FQuat::Identity;
+        FVector ClosedOffset=FVector::ZeroVector;
+        const int32 Shape=GripShapes[Arm];
+        const bool Grasp=Wrap>.001f&&Body->MorphTargetWeights.IsValidIndex(Shape);
+        if(Grasp)
         {
-            const FVector Pose=GlideWeight>0.f?FVector(16.,Side*44.,186.):
-                LiftWeight>0.f?FVector(27.,Side*35.,138.):
+            const auto& Shapes=Body->GetSkinnedAsset()->GetMorphTargets();
+            // A bent hand encloses a cylinder along bind-pose X. Rotate the
+            // cylinder onto the actual cable, toggle or ladder rung, then
+            // place the wrist one grip-radius behind that contact.
+            FVector Axis=-FVector::ForwardVector;
+            FVector Radial(0.,Side*.35,.94);
+            float Curl=1.f;
+            if(OnLine)
+            {
+                Axis=Hero->GetActorRotation().UnrotateVector(Climber->AnchorPoint()-Hero->GetActorLocation());
+                Axis.Z=FMath::Max(Axis.Z,75.);
+                Axis.X-=30.;
+                Radial=FVector(.88,-Side*.5,0.);
+                Curl-=.45f*Climber->ReleaseWeight(Arm);
+            }
+            else if(OnLadder)
+            {
+                Axis=FVector(0.,-Side,0.);
+                Radial=FVector(.85,0,.53);
+                Curl=.78f;
+            }
+            Wrapped=FRotationMatrix::MakeFromXZ(Axis,-Radial).ToQuat();
+            ClosedOffset=Wrapped.RotateVector(Arm?FVector(3.55,.3,-9.65):FVector(4.3,-1.44,-10.83));
+            Body->MorphTargetWeights[Shape]=Wrap*Curl;
+            Body->ActiveMorphTargets.Add(Shapes[Shape].Get(),Shape);
+        }
+        if(Ascending&&!ClimbMantle)
+        {
+            Rung=Climber->Handhold(Arm)+FootOffset;
+            Palm=(OnLine?FVector(.57,-Side*.78,.33):FVector(.81,-Side*.33,.54)).GetSafeNormal();
+            Rung-=Grasp?ClosedOffset:Palm*Fingers.Size();
+        }
+        FVector Contact=FMath::Lerp(GripTarget,Rung,double(FMath::Clamp(Hand/Influence,0.f,1.f)));
+        if(Special>.0001f)
+        {
+            FVector Pose=LiftWeight>0.f?FVector(27.,Side*35.,138.):
                 AssistWeight>0.f?FVector(77.,Side*12.,57.):
                 FVector(8.,Side*85.,137.+Side*9.*FMath::Cos(Rest*1.7f));
+            if(GlideWeight>.0001f)
+            {
+                Palm=FVector(.37,Side*.27,.89).GetSafeNormal();
+                Pose=Hero->GliderHandle(Arm)+FootOffset-(Grasp?ClosedOffset:Palm*Fingers.Size());
+            }
+            if(PinWeight>.0001f)
+            {
+                Palm=FVector(.7,-Side*.38,.7).GetSafeNormal();
+                Pose=FVector(39.,Side*29.,102.+8.*Side*FMath::Cos(Rest*4.f));
+            }
             Contact=FMath::Lerp(Contact,Pose,double(Special/Influence));
         }
         const FVector Reach = Contact - Shoulder;
@@ -358,9 +468,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         const FVector Fore = Distance * Direction - Elbow;
         const FQuat UpperQ = FQuat::FindBetweenVectors(Upper, Elbow);
         const FQuat ForeQ = FQuat::FindBetweenVectors(Lower, Fore);
-        const FVector Fingers(.38, Side*.23, -.90);
-        const FVector Palm(1., -Side*.26, .18 - .45*Bend);
-        const FQuat HandQ = FQuat::FindBetweenVectors(ForeQ.RotateVector(Fingers), Palm) * ForeQ;
+        const FQuat HandQ=Grasp?Wrapped:FQuat::FindBetweenVectors(ForeQ.RotateVector(Fingers),Palm)*ForeQ;
         auto SetReach = [&](int32 Bone, const FQuat& Q)
         {
             const FQuat TargetQ = MeshBasis * Q * MeshBasis.Inverse() * RestPose[Bone].GetRotation();

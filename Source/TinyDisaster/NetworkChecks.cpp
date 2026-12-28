@@ -74,7 +74,8 @@ void ATinyController::CheckNetwork(float Dt)
             ++Calls;
             LastAction=Now;
             UE_LOG(LogTemp,Display,TEXT("TD guest E #%d action=%s at=%s"),Calls,Purpose,*Point.ToString());
-            LocalHero->Interact();
+            if(Manager->IsTrapped(LocalHero))ServerStruggle(Manager->EscapeKey(LocalHero));
+            else LocalHero->Interact();
         };
         if(TestStep>0 && Elapsed>19.)
         {
@@ -454,7 +455,7 @@ void ATinyController::CheckNetwork(float Dt)
             if(Elapsed<1.4)return;
         const FVector Lip=Leader->GetActorLocation();
         const FVector Out=(Lip-Manager->GetActorLocation()).GetSafeNormal2D();
-        Stage(Team[1],Lip+Out*270.,(-Out).Rotation().Yaw);
+        Stage(Team[1],Lip+Out*550.,(-Out).Rotation().Yaw);
         if(!Manager->IsTrapped(Leader) || !Manager->CanRescue(Team[1]) ||
             !Manager->Intervene(Team[1]) || Manager->IsTrapped(Leader))
         {

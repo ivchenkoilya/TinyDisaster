@@ -199,7 +199,7 @@ void ATinyController::CheckHouse(float Dt)
         Shot(TEXT("Paw.png"));
         Next();break;
     case 6:
-        if(Count==1&&Life->Pinned&&T-Life->LastEscape>.22)H->Interact();
+        if(Count==1&&Life->Pinned&&T-Life->LastEscape>.22)ServerStruggle(Life->NextGrip());
         if(Duration>3.5f){Fail(TEXT("rescue failed"));return;}
         if(Life->Pinned)return;
         if(H->Health>93.f||Life->Protection.FindRef(H)<=T){Fail(TEXT("damage or grace"));return;}

@@ -76,7 +76,8 @@ void ATinyItem::Setup(const FLooseItem& Item)
 void ATinyItem::InitializeBody()
 {
     if(Model.IsEmpty())return;
-    const FString Path=FString::Printf(TEXT("/Game/Props/%s.%s"),*Model,*Model);
+    const FString Path=Model==TEXT("Dice") ? TEXT("/Game/Pop/Dice.Dice") :
+        FString::Printf(TEXT("/Game/Props/%s.%s"),*Model,*Model);
     if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path))
     {
         Body->SetStaticMesh(Mesh);

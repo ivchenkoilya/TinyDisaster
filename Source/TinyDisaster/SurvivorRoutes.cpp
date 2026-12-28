@@ -46,7 +46,7 @@ bool UTinyClimb::PrepareLine(bool bDown,FTinyTraversal& Out) const
         if(!GetWorld()->LineTraceSingleByObjectType(Floor,P+Up*(bDown?40.:Limit+2.),P-Up*(bDown?3200.:-100.),Solid,Params))continue;
         if(Floor.bStartPenetrating||!Move->IsWalkable(Floor))continue;
         const double Rise=FMath::Abs(Floor.ImpactPoint.Z-Foot.Z);
-        if(Rise<120.||Rise>Limit)continue;
+        if(Rise<220.||Rise>Limit)continue;
         const FVector High=bDown?Foot:Floor.ImpactPoint;
         const FVector Low=bDown?Floor.ImpactPoint:Foot;
         // Locate the outer edge instead of anchoring to a point far inside
@@ -61,7 +61,7 @@ bool UTinyClimb::PrepareLine(bool bDown,FTinyTraversal& Out) const
         }
         const FVector Lip=High-In*Left;
         if(FVector::Dist2D(Lip,Low)<R+5.)continue;
-        const FVector Stance=Lip-In*78.;
+        const FVector Stance=Lip-In*62.;
         const FVector Crest=Stance+Up*(H+35.);
         FVector Bottom=Low+Up*(H+5.);
         if(!bDown)
@@ -81,7 +81,8 @@ bool UTinyClimb::PrepareLine(bool bDown,FTinyTraversal& Out) const
         Out.Crest=bDown?Bottom:Crest;
         Out.Exit=bDown?Low+Look*16.+Up*(H+4.):Landing;
         if(!Clear(Out.Origin,Out.Align)||!Clear(Out.Align,Out.Crest)||!Clear(Out.Crest,Out.Exit))continue;
-        Out.Anchor=Lip-In*8.+Up*20.;
+        // The inner tine of SM_Hook ends 4.2 cm above its origin.
+        Out.Anchor=Lip-In*7.-Up*4.2;
         Out.Yaw=In.Rotation().Yaw;
         Out.Mode=bDown?5:4;
         Out.Duration=float(1.25+Rise/(bDown?590.:420.));
@@ -147,6 +148,120 @@ bool UTinyClimb::TryPull(const ATinyCharacter* Helper)
     return false;
 }
 
+FVector UTinyClimb::HookEye() const
+{
+    return Route.Anchor-FVector(0.,0.,22.);
+}
+
+FVector UTinyClimb::Harness() const
+{
+    return GetOwner()->GetActorLocation()+FRotator(0.,Route.Yaw,0.).RotateVector(FVector(30.,0.,7.));
+}
+
+void UTinyClimb::StartLine()
+{
+    const bool Down=Route.Mode==5;
+    const FVector Bottom=Down?Route.Crest:Route.Align;
+    FVector Top=Down?Route.Align:Route.Crest;
+    Top.Z=FMath::Max(Bottom.Z+1.,HookEye().Z-92.);
+    const FVector Pivot=HookEye()-FRotator(0.,Route.Yaw,0.).RotateVector(FVector(30.,0.,7.));
+    LineBase=(Bottom-Pivot).Size();
+    LineTop=(Top-Pivot).Size();
+    SimAge=0.;
+    LinePoint=Down?Top:Bottom;
+    LineVelocity=FVector::ZeroVector;
+    LineLength=Down?LineTop:LineBase;
+}
+
+// Fixed-step winch. The cable can arrest a fall but cannot push the climber
+// down on rappel. Replicate the anchor, endpoints and clock once, then replay
+// the constraint locally. Only server sweeps may terminate a blocked route.
+FVector UTinyClimb::SolveLine(double Age)
+{
+    const double T=Age/Route.Duration;
+    const bool Down=Route.Mode==5;
+    const FVector Bottom=Down?Route.Crest:Route.Align;
+    const FVector Rail=Down?Route.Align:Route.Crest;
+    FVector Top=Rail;
+    Top.Z=FMath::Max(Bottom.Z+1.,HookEye().Z-92.);
+    if(T<.16)
+    {
+        if(!Down)return FMath::Lerp(Route.Origin,Bottom,FMath::SmoothStep(.085,.16,T));
+        if(T<.075)return FMath::Lerp(Route.Origin,Rail,FMath::SmoothStep(0.,.075,T));
+        return FMath::Lerp(Rail,Top,FMath::SmoothStep(.075,.16,T));
+    }
+    if(T>=.8)
+    {
+        if(Down)return FMath::Lerp(Bottom,Route.Exit,FMath::SmoothStep(.8,1.,T));
+        if(T<.905)return FMath::Lerp(Top,Rail,FMath::SmoothStep(.8,.905,T));
+        return FMath::Lerp(Rail,Route.Exit,FMath::SmoothStep(.905,1.,T));
+    }
+    const FRotator Heading(0.,Route.Yaw,0.);
+    const FVector In=Heading.Vector();
+    const FVector Side=FVector::CrossProduct(FVector::UpVector,In);
+    const FVector Pivot=HookEye()-In*30.-FVector(0,0,7.);
+    const double Loaded=Age-.16*Route.Duration;
+    constexpr double Dt=1./120.;
+    if(Loaded+Dt<SimAge)StartLine();
+    while(SimAge+Dt<=Loaded)
+    {
+        SimAge+=Dt;
+        const double P=FMath::SmoothStep(0.,.64*Route.Duration,SimAge);
+        const double U=Down?1.-P:P;
+        const double Beat=U*(Top.Z-Bottom.Z)*UE_DOUBLE_PI/118.;
+        LineLength=FMath::Lerp(LineBase,LineTop,U);
+        const FVector Guide=FMath::Lerp(Bottom,Top,U);
+        const FVector Sway=Side*(4.*FMath::Sin(Beat*.5))-In*(3.*FMath::Sin(Beat));
+        FVector Force=(Guide+Sway-LinePoint)*136.-LineVelocity*16.;
+        Force.Z=-980.;
+        LineVelocity+=Force*Dt;
+        const FVector Previous=LinePoint;
+        LinePoint+=LineVelocity*Dt;
+        const FVector Span=LinePoint-Pivot;
+        if(Span.SizeSquared()>LineLength*LineLength)
+            LinePoint=Pivot+Span.GetSafeNormal()*LineLength;
+        LinePoint.Z=FMath::Max(Bottom.Z,LinePoint.Z);
+        LineVelocity=(LinePoint-Previous)/Dt;
+    }
+    const FVector Smoothed=LinePoint+LineVelocity*(Loaded-SimAge);
+    return FMath::Lerp(Smoothed,Down?Bottom:Top,FMath::SmoothStep(.755,.8,T));
+}
+
+// Only the advancing hand loosens. On rappel the hand moving down first
+// slides over the other grip, so the release phase has the opposite sign.
+float UTinyClimb::ReleaseWeight(int32 Arm) const
+{
+    const float Stroke=FMath::Sin(GetPhase()*2.f*UE_PI);
+    const float Advance=Stroke*(Arm?-1.f:1.f)*(Route.Mode==5?-1.f:1.f);
+    return FMath::SmoothStep(.46f,1.f,Advance);
+}
+
+// Hand targets are relative to the capsule center. Sliding one hand while
+// the other grips the moving cable keeps both palms on the rendered line.
+FVector UTinyClimb::Handhold(int32 Arm) const
+{
+    const double Side=Arm?1.:-1.;
+    const double Cycle=GetPhase()*2.*UE_DOUBLE_PI;
+    const FVector At=GetOwner()->GetActorLocation();
+    const FRotator Facing(0.,Route.Yaw,0.);
+    if(IsOnLine())
+    {
+        const FVector Cable=Facing.UnrotateVector(HookEye()-Harness());
+        const double Height=44.+Side*21.*FMath::Cos(Cycle);
+        const double Swap=ReleaseWeight(Arm);
+        const FVector Grip=FVector(30.,Side*(.3+7.2*Swap),7.)+Cable*FMath::Clamp(Height/FMath::Max(1.,Cable.Z),0.,.93);
+        const FVector Brace(48.,Side*19.,FMath::Clamp(Cable.Z+28.,-11.,58.));
+        const FVector Loaded=FMath::Lerp(Brace,Grip,FMath::SmoothStep(28.,78.,Cable.Z));
+        if(Route.Mode!=4)return Loaded;
+        const double T=Progress();
+        if(T>.16)return Loaded;
+        const FVector Release=Arm?FVector(28.,22.,81.):FVector(24.,-13.,17.);
+        return FMath::Lerp(Release,Loaded,FMath::SmoothStep(.06,.16,T));
+    }
+    if(IsHanging())return Facing.UnrotateVector(Route.Anchor-At)+FVector(3.,Side*19.,2.);
+    return FVector(54.+4.*Side*FMath::Cos(Cycle),Side*20.,52.+Side*23.*FMath::Cos(Cycle));
+}
+
 void UTinyClimb::UpdateRope(float T)
 {
     auto Part=[&](const TCHAR* Name)
@@ -162,23 +277,38 @@ void UTinyClimb::UpdateRope(float T)
         return Mesh;
     };
     if(!Cord)Cord=Part(TEXT("/Game/Gear/SM_Line.SM_Line"));
+    if(!Lead)Lead=Part(TEXT("/Game/Gear/SM_Line.SM_Line"));
+    if(!Tail)Tail=Part(TEXT("/Game/Gear/SM_Line.SM_Line"));
     if(!AnchorMesh)AnchorMesh=Part(TEXT("/Game/Gear/SM_Hook.SM_Hook"));
     if(!Reel)Reel=Part(TEXT("/Game/Gear/SM_Rope.SM_Rope"));
     const FVector In=FRotator(0,Route.Yaw,0).Vector();
-    const FVector Harness=GetOwner()->GetActorLocation()+In*43.+FVector(0,0,16.);
-    const float Travel=Route.Mode==4?FMath::SmoothStep(0.f,.11f,T):1.f;
-    const FVector Hook=FMath::Lerp(Harness,Route.Anchor,double(Travel))+FVector(0,0,75.*FMath::Sin(Travel*UE_PI));
-    const FRotator Angle(0,Route.Yaw,270.*(1.-Travel));
+    const FVector Start=Harness();
+    const float Travel=Route.Mode==4?FMath::SmoothStep(.035f,.125f,T):1.f;
+    const FVector Launch=Start+FRotator(0,Route.Yaw,0).RotateVector(FVector(-2.,22.,78.));
+    const FVector Hook=FMath::Lerp(Launch,Route.Anchor,double(Travel))+
+        FVector(0,0,104.*FMath::Sin(Travel*UE_PI));
+    const FRotator Angle(0,Route.Yaw,360.*Travel);
     AnchorMesh->SetWorldLocationAndRotation(Hook,Angle);
     AnchorMesh->SetVisibility(true);
-    const FVector Eye=Hook+Angle.RotateVector(FVector(0,0,-23));
-    const FVector Span=Eye-Harness;
-    // The spindle turns with the paid-out length. Its 12-unit radius
-    // keeps the string tangent to the winding at the harness.
+    const FVector Eye=Hook+Angle.RotateVector(FVector(0,0,-22));
+    const FVector Span=Eye-Start;
     const auto Spindle=FRotator(0,Route.Yaw,90).Quaternion()*FQuat(FVector::UpVector,Span.Size()/12.);
-    Reel->SetWorldLocationAndRotation(Harness-In*12.,Spindle);
+    Reel->SetWorldLocationAndRotation(Start-In*12.,Spindle);
     Reel->SetVisibility(true);
-    Cord->SetWorldLocationAndRotation((Eye+Harness)*.5,FRotationMatrix::MakeFromZ(Span.GetSafeNormal()).Rotator());
-    Cord->SetWorldScale3D(FVector(1.,1.,FMath::Max(.001,Span.Size()*.01)));
-    Cord->SetVisibility(Span.Size()>2.);
+    const double Slack=FMath::Sin(double(Travel)*UE_DOUBLE_PI);
+    const FVector Sag=FVector(0,0,-64.)*Slack-In*(29.*Slack);
+    const FVector A=Start+Span*.28+Sag;
+    const FVector B=Start+Span*.68+Sag*.85;
+    auto Segment=[&](UStaticMeshComponent* Mesh,FVector From,FVector To)
+    {
+        const FVector D=To-From;
+        const bool Draw=D.SizeSquared()>1.&&Span.Z>0.;
+        Mesh->SetVisibility(Draw);
+        if(!Draw)return;
+        Mesh->SetWorldLocationAndRotation((From+To)*.5,FRotationMatrix::MakeFromZ(D).Rotator());
+        Mesh->SetWorldScale3D(FVector(1.25,1.25,(D.Size()+.25)*.01));
+    };
+    Segment(Lead,Start,A);
+    Segment(Cord,A,B);
+    Segment(Tail,B,Eye);
 }

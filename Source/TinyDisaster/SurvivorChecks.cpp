@@ -46,6 +46,7 @@ void ATinyController::CheckSurvival(float Dt)
         SetControlRotation(FRotator(Pitch,Yaw,0));
         Move->SetMovementMode(MOVE_Falling);
     };
+    static FVector FirstAnchor;
     if(TestStep==0)
     {
         if(TimeInGame<(Render?3.f:.6f))return;
@@ -58,12 +59,14 @@ void ATinyController::CheckSurvival(float Dt)
         if(TimeInGame<.55f||!Move->IsMovingOnGround())return;
         Pack->ServerUse(0,1);
         if(!Hero->Climb->IsOnLine()||Hero->Stamina>76.f){Fail(TEXT("hook rejected"));return;}
+        FirstAnchor=Hero->Climb->AnchorPoint();
         SetControlRotation(FRotator(-12.,147.,0.));
         Advance();return;
     }
     if(TestStep==2)
     {
-        if(TimeInGame<3.53f)return;
+        if(TimeInGame>=1.8f&&TimeInGame-Dt<1.8f)Snap(TEXT("GrappleClose.png"));
+        if(TimeInGame<3.31f)return;
         if(!Hero->Climb->IsOnLine()){Fail(TEXT("hook interrupted"));return;}
         Snap(TEXT("Grapple.png"));Advance();return;
     }
@@ -114,7 +117,22 @@ void ATinyController::CheckSurvival(float Dt)
     }
     if(TestStep==8)
     {
-        if(TimeInGame<.8f)return;
+        // Capture a true side view through the same orbit as Alt. A render
+        // hitch after Glide.png must not skip the request on the next frame.
+        if(!Hero->bOrbit)
+        {
+            Hero->StartOrbit();
+            if(!Hero->bOrbit){Fail(TEXT("orbit rejected"));return;}
+            Hero->OrbitAngles=FRotator(-6.,-76.,0.);
+            TimeInGame=0.f;
+            return;
+        }
+        if(TimeInGame<.45f)return;
+        if(FMath::Abs(FRotator::NormalizeAxis(Hero->GetBaseAimRotation().Yaw+162.))>2.)
+        {Fail(TEXT("orbit changed aim"));return;}
+        if(TimeInGame-Dt<.45f){Snap(TEXT("GlideSide.png"));return;}
+        if(TimeInGame<.65f)return;
+        Hero->EndOrbit();
         Hero->ToggleView();
         Advance();return;
     }
@@ -170,8 +188,13 @@ void ATinyController::CheckSurvival(float Dt)
     if(TestStep==16)
     {
         if(TimeInGame<.35f)return;
-        if(Hero->IsDown()&&TimeInGame<.6f){Hero->Replay();return;}
-        if(TimeInGame<.6f)return;
+        if(TimeInGame-Dt<.35f)
+        {
+            Hero->Replay();
+            if(!Hero->IsDead()||!Hero->IsDown()){Fail(TEXT("death state"));return;}
+        }
+        if(TimeInGame>=1.f&&TimeInGame-Dt<1.f)Snap(TEXT("Death.png"));
+        if(TimeInGame<3.65f)return;
         if(!ATinyState::AtBase(Current)||Hero->IsDown()||Hero->Health<100.f||Pack->Has(4)){Fail(TEXT("respawn"));return;}
         Advance();return;
     }
@@ -256,7 +279,58 @@ void ATinyController::CheckSurvival(float Dt)
         Snap(TEXT("Impact.png"));
         Advance();return;
     }
-    UE_LOG(LogTemp,Display,TEXT("TD survivor PASS hook rappel canopy fall pose kit respawn bench lamp-table pull impact"));
+    if(TestStep==RescueStep+6)
+    {
+        if(Hero->IsStunned())return;
+        // Use the measured coffee-table edge. The jump interception itself
+        // must solve its own wall contact, walkable top and capsule sweeps.
+        Warp(FirstAnchor-FVector(0,46,69),90.,8.);
+        if(!Hero->Climb->TryCatch()||!Hero->Climb->IsHanging()){Fail(TEXT("ledge catch"));return;}
+        SetControlRotation(FRotator(-9.,145.,0.));
+        Advance();return;
+    }
+    if(TestStep==RescueStep+7)
+    {
+        if(TimeInGame<.6f)return;
+        if(!Hero->Climb->IsHanging()){Fail(TEXT("hold lost"));return;}
+        Snap(TEXT("Hang.png"));
+        Advance();return;
+    }
+    if(TestStep==RescueStep+8)
+    {
+        Hero->DoJump();
+        if(!Hero->Climb->IsMantling()){Fail(TEXT("pull up"));return;}
+        Advance();return;
+    }
+    if(TestStep==RescueStep+9)
+    {
+        if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
+        if(FMath::Abs(Current.Z-1442.)>15.){Fail(TEXT("ledge landing"));return;}
+        Warp({-1047.6,-1710,126.4},0.,15.);
+        Advance();return;
+    }
+    if(TestStep==RescueStep+10)
+    {
+        if(!Move->IsMovingOnGround()||TimeInGame<.35f)return;
+        Hero->DoJump();
+        Advance();return;
+    }
+    if(TestStep==RescueStep+11)
+    {
+        if(TimeInGame<.6f)return;
+        if(!Hero->Climb->IsOnLadder()){Fail(TEXT("ladder jump"));return;}
+        SetControlRotation(FRotator(-9.,56.,0.));
+        Hero->DoJump();
+        Advance();return;
+    }
+    if(TestStep==RescueStep+12)
+    {
+        if(TimeInGame<.23f)return;
+        if(!Move->IsFalling()||Hero->Climb->IsClimbing()||Hero->GetVelocity().X>=0.){Fail(TEXT("detach"));return;}
+        Snap(TEXT("JumpOff.png"));
+        Advance();return;
+    }
+    UE_LOG(LogTemp,Display,TEXT("TD survivor PASS hook rappel canopy fall pose kit respawn bench lamp-table pull impact death ledge ladder jump-off"));
     TestStep=-1;
     FPlatformMisc::RequestExit(false);
 #endif

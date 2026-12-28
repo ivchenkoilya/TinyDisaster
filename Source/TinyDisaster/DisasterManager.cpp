@@ -1,5 +1,6 @@
 #include "DisasterManager.h"
 #include "HouseLife.h"
+#include "PopSet.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
 #include "TinyMode.h"
@@ -31,6 +32,7 @@ namespace Vacuum
 
 ADisasterManager::ADisasterManager()
 {
+    SetDressing=CreateDefaultSubobject<UPopSet>(TEXT("SetDressing"));
     Life=CreateDefaultSubobject<UHouseLife>(TEXT("ApartmentLife"));
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.TickGroup=TG_PrePhysics;
@@ -141,7 +143,11 @@ void ADisasterManager::Enter(EDisasterPhase NewPhase,float Seconds)
     Deadline=Clock()+Seconds;
     Speed=0;
     BlockedAt=LastProbe=-1.;
-    if(Phase==EDisasterPhase::Docked){Trail.Reset();Path.Reset();Leg=0;}
+    if(Phase==EDisasterPhase::Docked)
+    {
+        while(!Passengers.IsEmpty())Release(Passengers.Num()-1);
+        Trail.Reset();Path.Reset();Leg=0;
+    }
     ForceNetUpdate();
     UE_LOG(LogTemp,Display,TEXT("TD disaster phase=%d duration=%.2f at=%s"),int(Phase),Seconds,*GetActorLocation().ToString());
 }
@@ -153,12 +159,31 @@ void ADisasterManager::StartWarning(float Duration)
     Enter(EDisasterPhase::Warning,FMath::Max(Duration,.1f));
 }
 
+// House collision belongs to the manager, which is ignored by its own
+// world sweep. Probe the furniture separately, including the moved ottoman.
+bool UHouseLife::FurnitureInWay(FVector From,FVector To,double Radius) const
+{
+    for(const auto& C:Blocks)
+    {
+        if(!C||!C->IsCollisionEnabled())continue;
+        const FBox Limits=C->Bounds.GetBox().ExpandBy(FVector(Radius,Radius,163.));
+        if(Limits.IsInsideOrOn(From))
+        {
+            if(FVector::DistSquared2D(To,Limits.GetCenter())<=FVector::DistSquared2D(From,Limits.GetCenter()))return true;
+            continue; // a stool moved towards us; allow backing out
+        }
+        if(FMath::LineBoxIntersection(Limits,From,To,To-From))return true;
+    }
+    return false;
+}
+
 bool ADisasterManager::Clear(const FVector& A,const FVector& B,double Margin) const
 {
     // Clearance under the skirt includes both floor mouldings and the rug.
     // WorldStatic avoids the characters and loose props influencing the route.
     FCollisionQueryParams Q(SCENE_QUERY_STAT(VacuumProbe),false,this);
     const FVector Offset(0,0,216);
+    if(Life->FurnitureInWay(FVector(A.X,A.Y,216),FVector(B.X,B.Y,216),Vacuum::Radius+Margin))return false;
     return !GetWorld()->SweepTestByObjectType(FVector(A.X,A.Y,0)+Offset,FVector(B.X,B.Y,0)+Offset,
         FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),
         FCollisionShape::MakeBox(FVector(Vacuum::Radius+Margin,Vacuum::Radius+Margin,163)),Q);
@@ -218,7 +243,7 @@ void ADisasterManager::ReturnToDock()
     while(!Passengers.IsEmpty())Release(Passengers.Num()-1);
     if(FVector::DistSquared2D(Destination,Vacuum::Bay)<4.)
     {
-        Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(55.f,96.f));
+        Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(163.f,255.f));
         return;
     }
     // Reverse only the segments actually traversed. Line-of-sight shortcuts
@@ -248,7 +273,7 @@ void ADisasterManager::Drive(float Dt)
         Destination=Vacuum::Bay;
         SetActorLocationAndRotation(Destination,FRotator(0,Heading,0));
         if(FMath::Abs(FMath::FindDeltaAngleDegrees(Heading,-90.f))<1.f)
-            Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(55.f,96.f));
+            Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(163.f,255.f));
         return;
     }
     FVector Delta=Path[Leg]-Destination;
@@ -270,6 +295,19 @@ void ADisasterManager::Drive(float Dt)
     FVector Target=Destination+Delta*(Travel/Distance);
     // Leave room for passengers' capsules on the outward sweep. The
     // unoccupied return trip uses a smaller margin, never a smaller bumper.
+    // Brake if the floor ahead is occupied. Never force a move through an animal or the owner's feet.
+    {
+        const double T=Clock();
+        const FVector C=Life->Cat.Point(T);
+        if(Life->Cat.Pose!=255&&FVector::Dist2D(C,Target)<1390.&&FVector::Dist2D(C,Target)<FVector::Dist2D(C,Destination))
+        {
+            Life->YieldToVacuum(Destination);
+            Speed=0;return;
+        }
+        const FVector Feet=Life->OwnerTrip.Point(T);
+        if(Life->Present()&&FVector::Dist2D(Feet,Target)<1340.&&FVector::Dist2D(Feet,Target)<FVector::Dist2D(Feet,Destination))
+        {Speed=0;return;}
+    }
     if(!Clear(Destination,Target,Home?10.:94.))
     {
         // When a lane is obstructed, seek a visible continuation; if none
@@ -286,13 +324,19 @@ void ADisasterManager::Drive(float Dt)
             }
             if(Now-BlockedAt>4.)
             {
-                // Last resort if a level edit has closed the sole route.
-                // Do not leave the event active or strand passengers.
-                UE_LOG(LogTemp,Warning,TEXT("TD disaster dock recovery at %s"),*Destination.ToString());
-                Destination=Vacuum::Bay;
-                Heading=-90;
-                SetActorLocationAndRotation(Destination,FRotator(0,Heading,0),false,nullptr,ETeleportType::TeleportPhysics);
-                Enter(EDisasterPhase::Docked,65.f);
+                // Probe a two-turn detour around furniture that moved after
+                // the outward trip. If all lanes are closed, wait here
+                // and retry rather than snapping across the room to the bay.
+                BlockedAt=Now;
+                const FVector Dir=(Path[Leg]-Destination).GetSafeNormal2D();
+                const FVector Side=FVector::CrossProduct(FVector::UpVector,Dir);
+                for(double Offset:{1320.,-1320.,2090.,-2090.,3220.,-3220.})
+                {
+                    const FVector A=Destination+Side*Offset,B=Path[Leg]+Side*Offset;
+                    if(!Clear(Destination,A,10.)||!Clear(A,B,10.)||!Clear(B,Path[Leg],10.))continue;
+                    Path.Insert(B,Leg);Path.Insert(A,Leg);
+                    break;
+                }
             }
         }
         else
@@ -323,7 +367,7 @@ int32 ADisasterManager::RescueIndex(const ATinyCharacter* Hero) const
 {
     if(!IsValid(Hero)||IsTrapped(Hero)||Hero->GetCharacterMovement()->MovementMode==MOVE_None
         || (Hero->Climb && Hero->Climb->IsClimbing()))return INDEX_NONE;
-    double Best=FMath::Square(560.);
+    double Best=FMath::Square(790.);
     int32 Chosen=INDEX_NONE;
     for(int32 I=0;I<Passengers.Num();++I)
     {
@@ -340,18 +384,7 @@ bool ADisasterManager::Intervene(ATinyCharacter* Hero)
 {
     if(!HasAuthority()||!IsValid(Hero))return false;
     if(Life->Rescue(Hero))return true;
-    for(int32 I=0;I<Passengers.Num();++I)
-    {
-        if(Passengers[I].Hero!=Hero)continue;
-        double& Last=LastPress.FindOrAdd(Hero);
-        if(Clock()-Last>.105)
-        {
-            Last=Clock();
-            if(++Passengers[I].Struggles>=Vacuum::EscapePresses)Release(I);
-            ForceNetUpdate();
-        }
-        return true;
-    }
+    if(IsTrapped(Hero)){Struggle(Hero,0);return true;}
     const int32 Found=RescueIndex(Hero);
     if(Found==INDEX_NONE)return false;
     Release(Found);
@@ -360,12 +393,54 @@ bool ADisasterManager::Intervene(ATinyCharacter* Hero)
     return true;
 }
 
+int ADisasterManager::EscapeKey(const ATinyCharacter* Hero) const
+{
+    if(Life->Pinned==Hero)return Life->NextGrip();
+    for(const auto& V:Passengers)if(V.Hero==Hero)
+    {
+        // Two directional catches and one release, repeated on the opposite side.
+        const int I=V.Struggles;
+        if(I%3==2)return 0;
+        return ((V.Pattern+I)&1)?1:-1;
+    }
+    return 0;
+}
+void ADisasterManager::Struggle(ATinyCharacter* Hero,int Key)
+{
+    if(!HasAuthority()||!Hero||FMath::Abs(Key)>1)return;
+    if(Life->Pinned==Hero){Life->BreakHold(Hero,Key);return;}
+    for(int32 I=0;I<Passengers.Num();++I)
+    {
+        auto& V=Passengers[I];
+        if(V.Hero!=Hero)continue;
+        double& Last=LastPress.FindOrAdd(Hero);
+        if(Clock()-Last<.11)return;
+        Last=Clock();
+        if(EscapeKey(Hero)==Key)
+        {
+            if(++V.Struggles>=Vacuum::EscapePresses)Release(I);
+        }
+        else if(V.Struggles%3>0)--V.Struggles;
+        ForceNetUpdate();return;
+    }
+}
+bool ADisasterManager::DrawingIn(const ATinyCharacter* Hero) const
+{
+    if(!Hero||(Phase!=EDisasterPhase::Cleaning&&Phase!=EDisasterPhase::Returning))return false;
+    const FVector P=Hero->GetActorLocation(),R=P-GetActorLocation();
+    return R.Size2D()<1730&&P.Z<=187&&!Vacuum::Safe(P)&&FVector::DotProduct(R.GetSafeNormal2D(),GetActorForwardVector())>.12&&
+        !Life->FurnitureInWay(GetActorLocation()+FVector(0,0,68),P,1.)&&
+        !GetWorld()->LineTraceTestByObjectType(GetActorLocation()+FVector(0,0,68),P,FCollisionObjectQueryParams(ECC_WorldStatic));
+}
+
 void ADisasterManager::Release(int32 Index)
 {
     auto* Hero=Passengers[Index].Hero.Get();
     Passengers.RemoveAt(Index);
     ForceNetUpdate();
     if(!IsValid(Hero))return;
+    Hero->SetActorEnableCollision(true);
+    Hero->SetActorHiddenInGame(false);
     // Prefer a clear spot beside the vacuum, outside its next sweep.
     const FCollisionQueryParams Params(SCENE_QUERY_STAT(VacuumRelease),false,Hero);
     // Floor clearance accounts for the rug under only one side of the body.
@@ -403,14 +478,15 @@ FVector ADisasterManager::PassengerPosition(int32 Slot) const
 {
     const double Yaw=HasAuthority()?Heading:GetActorRotation().Yaw;
     const FVector Front=Vacuum::Forward(Yaw+(Slot%2?-1.:1.)*(6+13*(Slot/2)));
-    return (HasAuthority()?Destination:GetActorLocation())+Front*619.+FVector(0,0,94);
+    return (HasAuthority()?Destination:GetActorLocation())+Front*335.+FVector(0,0,136);
 }
 void ADisasterManager::Suction(float Dt)
 {
     const FVector Front=Vacuum::Forward(Heading);
     auto Visible=[this](const FVector& P)
     {
-        return !GetWorld()->LineTraceTestByObjectType(Destination+FVector(0,0,68),P,FCollisionObjectQueryParams(ECC_WorldStatic));
+        return !Life->FurnitureInWay(Destination+FVector(0,0,68),P,1.)&&
+            !GetWorld()->LineTraceTestByObjectType(Destination+FVector(0,0,68),P,FCollisionObjectQueryParams(ECC_WorldStatic));
     };
     for(TActorIterator<ATinyItem> It(GetWorld());It;++It)
     {
@@ -435,15 +511,19 @@ void ADisasterManager::Suction(float Dt)
         if(Life->Pinned==Hero||IsTrapped(Hero)||Grace.FindRef(Hero)>Clock()||!Hero->GetController()||Hero->IsDown()||Hero->IsStunned())continue;
         const FVector P=Hero->GetActorLocation(),R=P-Destination;
         const double D=R.Size2D();
-        if(D>1290||P.Z>187||Vacuum::Safe(P)||(Hero->Climb&&Hero->Climb->IsClimbing()))continue;
+        if(D>1730||P.Z>187||Vacuum::Safe(P)||(Hero->Climb&&Hero->Climb->IsClimbing()))continue;
         const FVector Out=R.GetSafeNormal2D();
         if(FVector::DotProduct(Out,Front)<.12||!Visible(P))continue;
         auto* Move=Hero->GetCharacterMovement();
         if(Move->MovementMode==MOVE_None)continue;
         if(D>706.)
         {
-            const double Strength=FMath::Clamp((1290.-D)/580.,0.,1.);
-            Move->AddImpulse(-Out*(Strength*4400.*Dt),true);
+            const double Strength=FMath::Clamp((1730.-D)/1024.,0.,1.);
+            const bool Resist=Hero->bIsCrouched||FVector::DotProduct(Move->GetCurrentAcceleration().GetSafeNormal2D(),Out)>.6;
+            if(Resist)Hero->WindEffort(float(Dt*Strength*8.));
+            const double Scale=Resist&&Hero->Stamina>0?.18:1.;
+            if(FVector::DotProduct(Move->Velocity,-Out)<580.)
+                Move->AddImpulse(-Out*(Strength*5950.*Scale*Dt),true);
             continue;
         }
         if(Passengers.Num()>=4)continue;
@@ -453,7 +533,9 @@ void ADisasterManager::Suction(float Dt)
         int32 Slot=0;
         while(Passengers.ContainsByPredicate([Slot](const FVacuumPassenger& V){return V.Position==Slot;}))++Slot;
         auto& V=Passengers.AddDefaulted_GetRef();
-        V.Hero=Hero; V.Position=Slot;
+        V.Hero=Hero; V.Position=Slot;V.Pattern=FMath::RandHelper(2);
+        Hero->SetActorEnableCollision(false);
+        Hero->SetActorHiddenInGame(true);
         Hero->Drop(false);
         if(!Hero->IsLocallyControlled())Hero->ClientVacuumSeat(Slot,PassengerPosition(Slot));
         Move->ClearAccumulatedForces();
@@ -518,7 +600,7 @@ void ADisasterManager::Tick(float Dt)
             const auto* Rules=GetWorld()->GetAuthGameMode<ATinyMode>();
             if(!Rules||Rules->IsTitle()||!State||State->bLobby)return;
             bActive=true;
-            Enter(EDisasterPhase::Docked,bQuick?2.f:FMath::FRandRange(35.f,68.f));
+            Enter(EDisasterPhase::Docked,bQuick?2.f:FMath::FRandRange(142.f,248.f));
         }
         if(Phase==EDisasterPhase::Docked&&Remaining()<=0.f&&Life->PermitVacuum()&&State&&State->Mission!=7&&State->Mission!=8&&State->Mission!=9)
             StartWarning(bQuick?3.f:5.f);
@@ -535,7 +617,7 @@ void ADisasterManager::Tick(float Dt)
         {
             const float Step=FMath::Min(Left,1.f/30.f);
             Drive(Step);
-            if(Phase==EDisasterPhase::Cleaning)Suction(Step);
+            if(Phase==EDisasterPhase::Cleaning||Phase==EDisasterPhase::Returning)Suction(Step);
             Left-=Step;
         }
     }

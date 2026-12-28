@@ -58,7 +58,13 @@ double UTinyClimb::Clock() const
 float UTinyClimb::GetPhase() const
 {
     if(!IsClimbing())return 0.f;
-    const float A=FMath::Clamp(float((Clock()-Route.Start)/FMath::Max(.01f,Route.Duration)),0.f,1.f);
+    const float A=Progress();
+    if(IsHanging())return 0.f;
+    if(IsOnLine())
+    {
+        const FVector Base=Route.Mode==4?Route.Align:Route.Crest;
+        return FMath::Max(0.f,float(GetOwner()->GetActorLocation().Z-Base.Z)/207.f);
+    }
     if(IsMantling())return A;
     const float Rungs=float(FMath::Abs(Route.Align.Z-Route.Crest.Z)/122.);
     const float T=FMath::Clamp((A-.12f)/.76f,0.f,1.f);
@@ -103,6 +109,11 @@ bool UTinyClimb::Prepare(bool bMantle,FTinyTraversal& Out) const
             Out.Yaw=Aim.Rotation().Yaw;
             if(!Clear(Start,Out.Align))continue;
             if(!Clear(Out.Align,Out.Crest)||!Clear(Out.Crest,Out.Exit))continue;
+            // Follow the incline inside the broad unoccupied path unless
+            // the inset would catch a shelf or the back of a rung.
+            const FVector A=Out.Align+Aim*31.;
+            const FVector B=Out.Crest+Aim*31.;
+            if(Clear(Start,A)&&Clear(A,B)&&Clear(B,Out.Exit)){Out.Align=A;Out.Crest=B;}
             return true;
         }
         return false;
@@ -124,6 +135,7 @@ bool UTinyClimb::Prepare(bool bMantle,FTinyTraversal& Out) const
         Out.Crest=Out.Align+Aim*Distance;
         Out.Exit=Hit.ImpactPoint+FVector(0,0,H+4.);
         if(!Clear(Start,Out.Align)||!Clear(Out.Align,Out.Crest)||!Clear(Out.Crest,Out.Exit))continue;
+        Out.Anchor=Hit.ImpactPoint;
         Out.Mode=3;
         Out.Duration=.36f+float(Rise)/850.f;
         Out.Yaw=Aim.Rotation().Yaw;
@@ -164,6 +176,7 @@ void UTinyClimb::OnRep_Route()
         Hero->StopJumping();
         Move->StopMovementImmediately();
         Move->DisableMovement();
+        if(IsOnLine())StartLine();
     }
     else if(bWasActive)
     {
@@ -176,6 +189,8 @@ void UTinyClimb::OnRep_Route()
         if(AnchorMesh)AnchorMesh->SetVisibility(false);
         if(Reel)Reel->SetVisibility(false);
         if(Cord)Cord->SetVisibility(false);
+        if(Lead)Lead->SetVisibility(false);
+        if(Tail)Tail->SetVisibility(false);
     }
     SetComponentTickEnabled(bWasActive);
 }
@@ -193,20 +208,148 @@ void UTinyClimb::TickComponent(float DeltaTime,ELevelTick TickType,FActorCompone
 {
     Super::TickComponent(DeltaTime,TickType,ThisTickFunction);
     if(!IsClimbing())return;
-    const float T=FMath::Clamp(float((Clock()-Route.Start)/Route.Duration),0.f,1.f);
+    const float T=Progress();
     AActor* Hero=GetOwner();
     const bool Authority=Hero->HasAuthority();
     FHitResult Hit;
-    Hero->SetActorLocationAndRotation(TinyTraversal::Position(Route,T),FRotator(0,Route.Yaw,0),Authority,&Hit,ETeleportType::TeleportPhysics);
+    Hero->SetActorLocationAndRotation(PathTarget(T),FRotator(0,Route.Yaw,0),Authority,&Hit,ETeleportType::TeleportPhysics);
     if(IsOnLine()&&Hero->GetNetMode()!=NM_DedicatedServer)UpdateRope(T);
     if(!Authority)return;
-    const int32 Beat=IsMantling()?0:FMath::FloorToInt(T*Route.Duration/.42f);
+    const int32 Beat=(IsHanging()||IsMantling())?0:FMath::FloorToInt(GetPhase());
     if(Beat!=LastBeat){LastBeat=Beat;RungSound();}
+    if(IsHanging())
+    {
+        auto* H=CastChecked<ATinyCharacter>(Hero);
+        H->WindEffort(DeltaTime*6.f);
+        if(H->Stamina<=0.f){Dismount();return;}
+    }
     if(T>=1.f||Hit.bBlockingHit)Cancel();
 }
 
 void UTinyClimb::RungSound_Implementation()
 {
-    TinyAudio::At(GetOwner(),TEXT("Climb"),.45f);
-    if(IsOnLine()&&FMath::FloorToInt(GetPhase())%3==0)TinyAudio::At(GetOwner(),TEXT("Tension"),.55f);
+    TinyAudio::At(GetOwner(),TEXT("Climb"),IsOnLine()?.16f:.26f);
+    if(IsOnLine()&&FMath::FloorToInt(GetPhase())%3==0)TinyAudio::At(GetOwner(),TEXT("Tension"),.31f);
+}
+
+float UTinyClimb::Progress() const
+{
+    return IsClimbing()?FMath::Clamp(float((Clock()-Route.Start)/FMath::Max(.01f,Route.Duration)),0.f,1.f):0.f;
+}
+
+FVector UTinyClimb::PathTarget(float T)
+{
+    if(IsOnLine())return SolveLine(T*Route.Duration);
+    if(IsHanging())return FMath::Lerp(Route.Origin,Route.Align,FMath::SmoothStep(0.f,.14f,T*Route.Duration));
+    return TinyTraversal::Position(Route,T);
+}
+
+bool UTinyClimb::Dismount()
+{
+    auto* Hero=CastChecked<ATinyCharacter>(GetOwner());
+    if(!Hero->HasAuthority()||(!IsOnLadder()&&!IsOnLine()&&!IsHanging()))return false;
+    const FVector Normal=-FRotator(0,Route.Yaw,0).Vector();
+    const FVector Kick=IsHanging()?Normal*75.:Normal*295.+FVector(0,0,328.);
+    NextCatchTime=float(Clock()+.55);
+    Cancel();
+    Hero->LaunchCharacter(Kick,true,true);
+    return true;
+}
+
+bool UTinyClimb::TryCatch()
+{
+    auto* H=CastChecked<ATinyCharacter>(GetOwner());
+    if(!H->HasAuthority()||!H->CanAct()||H->Casualty||H->bIsCrouched||H->Stamina<3.f||
+       H->bGliding||H->Carry||!H->GetCharacterMovement()->IsFalling()||Clock()<NextCatchTime)return false;
+    return TryAirLadder()||TryEdge();
+}
+
+bool UTinyClimb::TryAirLadder()
+{
+    auto* H=CastChecked<ATinyCharacter>(GetOwner());
+    const FVector Start=H->GetActorLocation();
+    const auto* Capsule=H->GetCapsuleComponent();
+    const double Height=Capsule->GetScaledCapsuleHalfHeight();
+    const double R=Capsule->GetScaledCapsuleRadius();
+    const auto Shape=FCollisionShape::MakeCapsule(R-.8,Height-1.);
+    const FCollisionQueryParams Q(SCENE_QUERY_STAT(JumpToRung),false,H);
+    for(const auto& L:TinyTraversal::Ladders)
+    {
+        const FVector In=(L.Edge-L.Base).GetSafeNormal2D();
+        const double Z=Start.Z-Height;
+        if(Z<L.Base.Z+8.||Z>L.Edge.Z-102.)continue;
+        const FVector Side=FVector::CrossProduct(FVector::UpVector,In);
+        const FVector Delta=Start-FMath::Lerp(L.Base,L.Edge,(Z-L.Base.Z)/(L.Edge.Z-L.Base.Z));
+        const double Front=-FVector::DotProduct(Delta,In);
+        if(Front<0.||Front>131.||FMath::Abs(FVector::DotProduct(Delta,Side))>88.)continue;
+        if(FVector::DotProduct(H->GetBaseAimRotation().Vector(),In)<.15&&FVector::DotProduct(H->GetVelocity(),In)<100.)continue;
+        auto Clear=[&](FVector A,FVector B){return !GetWorld()->SweepTestByChannel(A,B,FQuat::Identity,ECC_Pawn,Shape,Q);};
+        for(double Offset:{55.,86.})
+        {
+            FTinyTraversal Next;
+            Next.Mode=1;
+            Next.Yaw=In.Rotation().Yaw;
+            Next.Origin=Start;
+            Next.Align=Start-Delta-In*Offset+FVector(0,0,Height+6.);
+            Next.Crest=L.Edge-In*Offset+FVector(0,0,Height+52.);
+            Next.Exit=L.Landing+FVector(0,0,Height+5.);
+            Next.Duration=.65f+float(Next.Crest.Z-Next.Align.Z)/410.f;
+            if(Clear(Start,Next.Align)&&Clear(Next.Align,Next.Crest)&&Clear(Next.Crest,Next.Exit))
+                return Commit(Next);
+        }
+    }
+    return false;
+}
+
+bool UTinyClimb::ClearLedge(const FTinyTraversal& Next) const
+{
+    const auto* H=CastChecked<ATinyCharacter>(GetOwner());
+    const auto* Capsule=H->GetCapsuleComponent();
+    const auto Shape=FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius()-.8,Capsule->GetScaledCapsuleHalfHeight()-1.);
+    const FCollisionQueryParams Q(SCENE_QUERY_STAT(LedgeClear),false,H);
+    auto Clear=[&](FVector A,FVector B){return !GetWorld()->SweepTestByChannel(A,B,FQuat::Identity,ECC_Pawn,Shape,Q);};
+    return Clear(Next.Origin,Next.Align)&&Clear(Next.Align,Next.Crest)&&Clear(Next.Crest,Next.Exit);
+}
+
+bool UTinyClimb::TryEdge()
+{
+    auto* H=CastChecked<ATinyCharacter>(GetOwner());
+    if(H->GetVelocity().Z< -760.)return false;
+    const FVector Start=H->GetActorLocation();
+    const FVector Forward=FRotator(0,H->GetBaseAimRotation().Yaw,0).Vector();
+    const FVector Up=FVector::UpVector;
+    const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
+    const FCollisionQueryParams Q(SCENE_QUERY_STAT(LeapCatch),false,H);
+    const FVector Probe=Start+Up*29.;
+    FHitResult Wall,Top;
+    if(!GetWorld()->LineTraceSingleByObjectType(Wall,Probe,Probe+Forward*90.,Fixed,Q)||
+        FMath::Abs(Wall.ImpactNormal.Z)>.3)return false;
+    const FVector In=-Wall.ImpactNormal.GetSafeNormal2D();
+    const FVector P=Wall.ImpactPoint+In*44.;
+    if(!GetWorld()->LineTraceSingleByObjectType(Top,P+Up*77.,P,Fixed,Q)||
+        Top.bStartPenetrating||!H->GetCharacterMovement()->IsWalkable(Top))return false;
+    const FVector Lip=Top.ImpactPoint-In*44.;
+    const double Height=H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    FTinyTraversal Next;
+    Next.Mode=7;
+    Next.Origin=Start;
+    Next.Align=Lip-In*43.-Up*73.;
+    Next.Crest=Lip-In*43.+Up*(Height+23.);
+    Next.Exit=Top.ImpactPoint+Up*(Height+5.);
+    Next.Anchor=Lip;
+    Next.Yaw=In.Rotation().Yaw;
+    Next.Duration=8.f;
+    return ClearLedge(Next)&&Commit(Next);
+}
+
+bool UTinyClimb::PullUp()
+{
+    if(!GetOwner()->HasAuthority()||!IsHanging())return false;
+    FTinyTraversal Next=Route;
+    Next.Mode=3;
+    Next.Origin=GetOwner()->GetActorLocation();
+    Next.Align=Route.Crest;
+    Next.Crest=Route.Exit+FVector(0,0,18.);
+    Next.Duration=.71f;
+    return ClearLedge(Next)&&Commit(Next);
 }

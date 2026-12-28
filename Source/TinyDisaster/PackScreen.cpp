@@ -2,6 +2,11 @@
 #include "TinyCharacter.h"
 #include "TinyMode.h"
 #include "TinyItem.h"
+#include "TinyClimb.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "FieldPack.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
@@ -15,27 +20,50 @@ namespace
     // Shared Canvas coordinates for rendering and mouse hit testing.
     struct FPackLayout
     {
+        static constexpr float W=992.f,H=626.f;
+        static constexpr float Slot=164.f,ActionY=501.f,ActionH=55.f;
+        static float CellX(int I){return 34.f+176.f*(I%3);}
+        static float CellY(int I){return 126.f+176.f*(I/3);}
+        static float ActionX(int I){return I==0?614.f:I==1?34.f:298.f;}
+        static float ActionW(int I){return I==0?344.f:252.f;}
         float L,T,Scale;
-        FPackLayout(float W,float H,double Start)
+        FPackLayout(float Width,float Height,double Start)
         {
-            Scale=FMath::Min(W/1180.f,H/910.f);
-            const double Fade=FMath::Clamp((FPlatformTime::Seconds()-Start)/.18,0.,1.);
-            L=(W-1000*Scale)*.5f;
-            T=(H-650*Scale)*.5f+24*Scale*FMath::Square(1.-Fade);
+            Scale=FMath::Min(Width/(W+110.f),Height/(H+204.f));
+            const double Fade=FMath::Clamp((FPlatformTime::Seconds()-Start)/.21,0.,1.);
+            L=(Width-W*Scale)*.5f;
+            T=(Height-H*Scale)*.5f+17*Scale*FMath::Square(1.-Fade);
         }
         int32 Hit(float X,float Y) const
         {
             X=(X-L)/Scale;Y=(Y-T)/Scale;
-            if(X>=897&&Y>=15&&Y<75&&X<985)return 9;
+            if(X>=890&&Y>=23&&Y<63&&X<958)return 9;
             for(int I=0;I<6;I++)
             {
-                const float U=X-44-178*(I%3), V=Y-120-178*(I/3);
-                if(U>=0&&U<=162&&V>=0&&V<=162)return I;
+                const float U=X-CellX(I),V=Y-CellY(I);
+                if(U>=0&&U<Slot&&V>=0&&V<Slot)return I;
             }
-            if(Y>=519&&Y<574&&X>=43&&X<951)return 6+int((X-43)/303);
+            if(Y>=ActionY&&Y<ActionY+ActionH)
+                for(int I=0;I<3;I++)if(X>=ActionX(I)&&X<ActionX(I)+ActionW(I))return 6+I;
             return -1;
         }
     };
+
+    // Mirror the local preconditions for feedback. The server still checks
+    // each use, including the precise edge, cooldown and stamina at that time.
+    bool CanActivateTool(const ATinyCharacter* Hero,uint8 Id)
+    {
+        if(!Hero||!Hero->CanAct())return false;
+        switch(Id)
+        {
+        case 1:return Hero->Stamina>=24.f&&Hero->Climb->CanUseLine(false);
+        case 2:return true;
+        case 3:return Hero->CanDeployGlider();
+        case 4:return Hero->Health<100.f;
+        case 5:return Hero->Stamina>=12.f&&Hero->Climb->CanUseLine(true);
+        default:return false;
+        }
+    }
 }
 
 void ATinyController::Inventory()
@@ -43,12 +71,14 @@ void ATinyController::Inventory()
     if(Screen==4){ResumePlay();return;}
     const auto* Hero=Cast<ATinyCharacter>(GetPawn());
     const auto* Match=GetWorld()->GetGameState<ATinyState>();
-    if(Screen||!Hero||!Hero->CanAct()||!Match||Match->bLobby||Match->DeliveredMask==7)return;
+    if(InIntro()||Screen||!Hero||!Hero->CanAct()||!Match||Match->bLobby||Match->DeliveredMask==7)return;
     UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("Satchel")),.72f);
     ShowScreen(4);
 }
 void ATinyController::Quick(int Index)
 {
+    if(TryPulse(Index))return;
+    if(InIntro()||Index<0||Index>=UFieldPack::Slots)return;
     auto* Hero=Cast<ATinyCharacter>(GetPawn());
     if(!Hero||(Screen!=0&&Screen!=4))return;
     auto* Pack=Hero->Pack.Get();
@@ -94,9 +124,10 @@ void ATinyController::UseSelection()
 {
     if(Screen!=4)return;
     const auto* Hero=Cast<ATinyCharacter>(GetPawn());
-    if(!Hero||!Hero->Pack->At(Selection)||Hero->Pack->At(Selection)==7)return;
+    if(!Hero||!CanActivateTool(Hero,Hero->Pack->At(Selection)))return;
+    const uint8 Item=Hero->Pack->At(Selection);
     ResumePlay();
-    Quick(Selection);
+    Hero->Pack->ServerUse(Selection,Item);
 }
 void ATinyController::DropSelection()
 {
@@ -117,18 +148,21 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     const int Focus=PC->Selection, Hover=PC->Hover();
     const uint8 Id=Pack->At(Focus);
     const auto& Data=UFieldPack::Spec(Id);
-    const FLinearColor Milk(.99f,.89f,.72f),Honey(1.f,.58f,.145f),Pale(.78f,.71f,.63f),
-        Ink(.023f,.016f,.014f,.93f),Rail(.96f,.85f,.72f,.19f),Dim(.42f,.38f,.33f);
+    const FLinearColor Milk(.92f,.988f,.956f),Honey(1.f,.59f,.155f),Mint(.36f,.89f,.74f),
+        Pale(.52f,.72f,.69f),Ink(.006f,.024f,.024f),Rail(.56f,.84f,.78f,.18f),Dim(.31f,.42f,.4f);
     auto Tr=[&](const TCHAR* A,const TCHAR* B){return PC->L(A,B);};
     auto Box=[&](float X,float Y,float W,float H,FLinearColor Shade)
     {
         DrawRect(Shade,L+X*S,T+Y*S,W*S,H*S);
     };
+    auto FontAt=[&](float Size)
+    {
+        return FSlateFontInfo(GEngine->GetMediumFont(),FMath::Max(7,FMath::RoundToInt(Size*S)),
+            Size>=13.f?TEXT("Bold"):TEXT("Regular"));
+    };
     auto Text=[&](const FString& Str,float X,float Y,float Size,FLinearColor Tint,bool Center=false)
     {
-        // Canvas validates a UFont even when the requested size comes from Slate.
-        const FSlateFontInfo Font(GEngine->GetMediumFont(),FMath::Max(7,FMath::RoundToInt(Size*S*9.85f)),Size>1.5f?TEXT("Bold"):TEXT("Regular"));
-        FCanvasTextItem Line(FVector2D(FMath::RoundToInt(L+X*S),FMath::RoundToInt(T+Y*S)),FText::FromString(Str),Font,Tint);
+        FCanvasTextItem Line(FVector2D(FMath::RoundToInt(L+X*S),FMath::RoundToInt(T+Y*S)),FText::FromString(Str),FontAt(Size),Tint);
         Line.bCentreX=Center;
         Canvas->DrawItem(Line);
     };
@@ -142,60 +176,112 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         Box(X,Y,W,B,Tint); Box(X,Y+H-B,W,B,Tint);
         Box(X,Y+B,B,H-2*B,Tint); Box(X+W-B,Y+B,B,H-2*B,Tint);
     };
-    DrawRect(FLinearColor(.014f,.008f,.004f,.17f),0,0,Canvas->SizeX,Canvas->SizeY);
-    Box(0,4,1000,650,FLinearColor(0,0,0,.3f));
-    Box(0,0,1000,650,Ink);
-    Frame(0,0,1000,650,1.5f,Rail);
-    Icon(6,32,10,69);
-    Text(Tr(TEXT("Рюкзак"),TEXT("Backpack")),115,21,2.56f,Milk);
-    Text(FString::Printf(TEXT("%d / %d %s"),Pack->Weight(),UFieldPack::Capacity,PC->bEnglish?TEXT("g"):TEXT("г")),673,24,1.22f,Pale);
-    Box(674,58,175,5,Rail);Box(674,58,175.f*Pack->Weight()/float(UFieldPack::Capacity),5,Honey);
-    Frame(906,25,53,36,1.5f,Hover==9?Honey:Rail);
-    Text(TEXT("Esc"),932,32,1.03f,Milk,true);
-    Box(42,88,916,1,Rail);
+    using Grid=FPackLayout;
+    const bool CanUse=CanActivateTool(Hero,Id);
+    const bool CanDrop=Id&&Hero->CanAct()&&!Hero->bGliding&&Hero->GetCharacterMovement()->IsMovingOnGround();
+    const auto* Mate=CanDrop?Pack->Neighbor():nullptr;
+    const float Load=float(Pack->Weight())/float(UFieldPack::Capacity);
+    const FString Units=PC->bEnglish?TEXT("g"):TEXT("г");
+    DrawRect(FLinearColor(.001f,.007f,.009f,.34f),0,0,Canvas->SizeX,Canvas->SizeY);
+    Box(3,7,Grid::W,Grid::H,FLinearColor(0,0,0,.29f));
+    Box(0,0,Grid::W,Grid::H,FLinearColor(.004f,.018f,.022f,.94f));
+    Box(581,0,411,Grid::H,FLinearColor(.018f,.063f,.063f,.45f));
+    Frame(0,0,Grid::W,Grid::H,1,Rail);
+    Icon(6,25,10,68);
+    Text(Tr(TEXT("Рюкзак"),TEXT("Backpack")),105,21,25,Milk);
+    Text(FString::Printf(TEXT("%d  /  %d %s"),Pack->Weight(),UFieldPack::Capacity,*Units),376,26,12,Pale);
+    Box(376,54,174,4,Rail);
+    Box(376,54,174.f*FMath::Min(1.f,Load),4,Load>.85f?Honey:Mint);
+    Box(34,85,516,1,Rail);
+    Text(Tr(TEXT("БЫСТРЫЙ ДОСТУП"),TEXT("QUICK SLOTS")),34,95,10.5f,Mint);
+    int Occupied=0;
     for(int I=0;I<6;I++)
     {
-        const float X=44+178*(I%3),Y=120+178*(I/3);
-        const bool Active=I==Focus;
-        Box(X,Y,162,162,Active?FLinearColor(.45f,.235f,.06f,.22f):FLinearColor(.01f,.009f,.008f,.39f));
-        Frame(X,Y,162,162,Active?3:1.5,Active||I==Hover?Honey:Rail);
-        Icon(Pack->At(I),X+11,Y+11,140);
-        Text(FString::FromInt(I+1),X+12,Y+8,1.12f,Active?Honey:Pale);
-        if(Pack->At(I)==2&&Pack->bLight)Box(X+135,Y+13,12,12,Honey);
+        const float X=Grid::CellX(I),Y=Grid::CellY(I);
+        const bool Active=I==Focus,Over=I==Hover;
+        const auto Item=Pack->At(I);
+        const auto& Tool=UFieldPack::Spec(Item);
+        if(Item)++Occupied;
+        Box(X,Y,Grid::Slot,Grid::Slot,Active?FLinearColor(.32f,.17f,.046f,.4f):
+            Over?FLinearColor(.12f,.34f,.29f,.53f):FLinearColor(.07f,.15f,.15f,Item?.31f:.12f));
+        if(Active||Over||!Item)Frame(X,Y,Grid::Slot,Grid::Slot,Active?2.f:1.f,Active?Honey:Over?Mint:Rail);
+        if(Item)
+        {
+            Icon(Item,X+23,Y+5,118);
+            Text(Tr(Tool.Ru,Tool.En),X+82,Y+130,11.5f,Active?Honey:Milk,true);
+            if(Item==2&&Pack->bLight)Text(Tr(TEXT("ВКЛ"),TEXT("ON")),X+142,Y+10,9.5f,Mint,true);
+        }
+        else
+        {
+            Box(X+72,Y+81,20,2,Rail);
+            Box(X+81,Y+72,2,20,Rail);
+        }
+        Box(X+9,Y+9,23,23,Active?Honey:Ink);
+        Text(FString::FromInt(I+1),X+20.5f,Y+11,11.5f,Active?Ink:Pale,true);
     }
-    Box(593,116,1,350,Rail);
-    Text(Tr(Data.Ru,Data.En),624,115,1.98f,Milk);
-    Box(624,164,334,1,Rail);
-    Icon(Id,681,166,207);
-    if(Id)Text(FString::Printf(TEXT("%d %s"),Data.Grams,PC->bEnglish?TEXT("g"):TEXT("г")),884,336,1.09f,Honey);
+    Text(FString::Printf(TEXT("%d  /  6"),Occupied),525,95,10.5f,Pale,true);
+    Text(Tr(TEXT("ПРЕДМЕТ"),TEXT("ITEM")),614,34,10.5f,Mint);
+    Frame(890,23,68,40,1,Hover==9?Honey:Rail);
+    Text(TEXT("Tab"),924,33,11.5f,Hover==9?Honey:Milk,true);
+    if(Id)
+    {
+        Icon(Id,672,74,228);
+        Text(FString::Printf(TEXT("%d %s"),Data.Grams,*Units),926,286,11.5f,Mint,true);
+    }
+    else Icon(6,706,115,158);
+    Text(Tr(Data.Ru,Data.En),614,306,20,Milk);
+    Box(614,353,344,1,Rail);
     TArray<FString> Words;
     Tr(Data.UseRu,Data.UseEn).ParseIntoArrayWS(Words);
     FString Row;
-    float Base=376;
-    for(auto& Word:Words)
+    float Base=368;
+    const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+    const FSlateFontInfo Info=FontAt(12.f);
+    for(const auto& Word:Words)
     {
-        FString Next=Row.IsEmpty()?Word:Row+TEXT(" ")+Word;
-        float TW,TH;
-        GetTextSize(Next,TW,TH,GEngine->GetMediumFont(),1.15f*S);
-        if(!Row.IsEmpty()&&TW>310*S){Text(Row,624,Base,1.15f,Pale);Base+=25;Row=Word;}
+        const FString Next=Row.IsEmpty()?Word:Row+TEXT(" ")+Word;
+        if(!Row.IsEmpty()&&Measure->Measure(Next,Info).X>344.f*S)
+        {
+            Text(Row,614,Base,12,Pale);
+            Base+=24;
+            Row=Word;
+        }
         else Row=Next;
     }
-    Text(Row,624,Base,1.15f,Pale);
-    Box(42,489,916,1,Rail);
-    const auto* Mate=Pack->Neighbor();
-    FString Actions[]={Tr(TEXT("Enter    Применить"),TEXT("Enter    Use")),Tr(TEXT("F    Передать"),TEXT("F    Give")),Tr(TEXT("X    Выбросить"),TEXT("X    Drop"))};
-    if(Mate&&Mate->GetPlayerState())Actions[1]+=TEXT("  ·  ")+Mate->GetPlayerState()->GetPlayerName();
+    Text(Row,614,Base,12,Pale);
+    FString Action=Tr(TEXT("Применить"),TEXT("Use"));
+    switch(Id)
+    {
+    case 1: Action=Tr(TEXT("Подняться"),TEXT("Climb"));break;
+    case 2: Action=Pack->bLight?Tr(TEXT("Выключить"),TEXT("Switch off")):Tr(TEXT("Включить"),TEXT("Switch on"));break;
+    case 3: Action=Hero->bGliding?Tr(TEXT("Сложить купол"),TEXT("Fold canopy")):Tr(TEXT("Раскрыть купол"),TEXT("Deploy canopy"));break;
+    case 4: Action=Tr(TEXT("Лечиться"),TEXT("Heal"));break;
+    case 5: Action=Tr(TEXT("Спуститься"),TEXT("Descend"));break;
+    }
+    const TCHAR* Key[]={TEXT("Enter"),TEXT("Q"),TEXT("X")};
+    FString Actions[]={Action,Tr(TEXT("Передать"),TEXT("Give")),Tr(TEXT("Выбросить"),TEXT("Drop"))};
+    if(Mate&&Mate->GetPlayerState())
+    {
+        const auto MateName=Mate->GetPlayerState()->GetPlayerName();
+        if(Measure->Measure(Actions[1]+TEXT("  ·  ")+MateName,FontAt(12.5f)).X<181.f*S)Actions[1]+=TEXT("  ·  ")+MateName;
+    }
     for(int I=0;I<3;I++)
     {
-        const bool Possible=Id&&(I!=1||Mate)&&(I!=0||Id!=7);
-        const bool Active=Possible&&(I+6==Hover||(Hover<6&&!I));
-        const float X=43+303*I;
-        Box(X,519,289,55,Active?Honey:FLinearColor(.2f,.16f,.13f,.27f));
-        Frame(X,519,289,55,1,Rail);
-        Text(Actions[I],X+144,534,1.2f,Active?Ink:(Possible?Milk:Dim),true);
+        const bool Possible=I==0?CanUse:I==1?Mate!=nullptr:CanDrop;
+        const bool Active=Possible&&(I+6==Hover||I==0);
+        const float X=Grid::ActionX(I),Y=Grid::ActionY,W=Grid::ActionW(I);
+        const auto Shade=Active?Ink:(Possible?Milk:Dim);
+        Box(X,Y,W,Grid::ActionH,Active?(I==0?Honey:Mint):FLinearColor(.12f,.27f,.25f,Possible?.53f:.15f));
+        const float KeyWidth=I==0?58.f:30.f;
+        Frame(X+14,Y+13,KeyWidth,29,1,Active?Ink:Possible?Pale:Rail);
+        Text(Key[I],X+14+KeyWidth*.5f,Y+18,11.f,Shade,true);
+        Text(Actions[I],X+KeyWidth+29,Y+16,12.5f,Shade);
     }
-    Text(Tr(TEXT("Быстрый доступ    •    Перетащите предмет или нажмите 1–6"),TEXT("Quick slots    •    Drag an item or press 1–6")),44,599,1.07f,Pale);
-    Text(PC->bSaveError?Tr(TEXT("Ошибка записи"),TEXT("Save failed")):(PC->GetNetMode()==NM_Standalone?Tr(TEXT("Пауза"),TEXT("Paused")):Tr(TEXT("Игра продолжается"),TEXT("Game in progress"))),843,599,1.07f,Honey,true);
+    Box(34,577,516,1,Rail);
+    Text(Tr(TEXT("Перетащите предмет или нажмите 1–6"),TEXT("Drag an item or press 1–6 to reassign")),34,589,11,Pale);
+    Text(PC->bSaveError?Tr(TEXT("Ошибка записи"),TEXT("Save failed")):
+        PC->GetNetMode()==NM_Standalone?Tr(TEXT("Игра на паузе"),TEXT("Paused")):
+        Tr(TEXT("Игра продолжается"),TEXT("Game in progress")),786,589,11,PC->bSaveError?Honey:Mint,true);
     if(PC->Drag>=0&&Id&&Hover!=PC->Drag)
     {
         float X,Y;

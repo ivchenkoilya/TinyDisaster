@@ -20,10 +20,11 @@
 
 namespace TDMenu
 {
-    const FLinearColor Paper(.99f,.948f,.83f);
-    const FLinearColor Muted(.69f,.65f,.55f);
-    const FLinearColor Honey(1.f,.546f,.088f);
-    const FLinearColor Ink(.022f,.017f,.009f);
+    const FLinearColor Paper(.92f,.988f,.956f);
+    const FLinearColor Muted(.52f,.72f,.69f);
+    const FLinearColor Mint(.36f,.89f,.74f);
+    const FLinearColor Honey(1.f,.59f,.155f);
+    const FLinearColor Ink(.006f,.024f,.024f);
     constexpr float PanelWidth = 470.f;
 
     static FSlateFontInfo Font(float Size,const TCHAR* Face=TEXT("Regular"),int32 Tracking=0)
@@ -47,9 +48,9 @@ namespace TDMenu
             .SetPressed(FSlateColorBrush(FLinearColor(.85f,.40f,.04f)))
             .SetPressedPadding(FMargin(0,2,0,0));
         static const FButtonStyle Quiet = FButtonStyle()
-            .SetNormal(FSlateColorBrush(FLinearColor(.71f,.62f,.46f,.065f)))
-            .SetHovered(FSlateColorBrush(FLinearColor(1.f,.60f,.17f,.25f)))
-            .SetPressed(FSlateColorBrush(FLinearColor(1.f,.57f,.19f,.13f)))
+            .SetNormal(FSlateColorBrush(FLinearColor(.23f,.53f,.49f,.116f)))
+            .SetHovered(FSlateColorBrush(FLinearColor(.32f,.82f,.68f,.23f)))
+            .SetPressed(FSlateColorBrush(FLinearColor(.12f,.54f,.41f,.24f)))
             .SetPressedPadding(FMargin(0,2,0,0));
         return Primary ? &Solid : &Quiet;
     }
@@ -68,11 +69,11 @@ namespace TDMenu
             const float Width=Geo.GetLocalSize().X, Height=Geo.GetLocalSize().Y;
             const float Edge=FMath::Min(Width*.88f,558.f*FMath::Min(1.f,Height/840.f));
             TArray<FSlateGradientStop> Stops;
-            Stops.Emplace(FVector2f(0,0),FLinearColor(.009f,.012f,.012f,.98f));
-            Stops.Emplace(FVector2f(Edge*.64f,0),FLinearColor(.009f,.012f,.012f,.93f));
-            Stops.Emplace(FVector2f(Edge,0),FLinearColor(.012f,.015f,.016f,.82f));
-            Stops.Emplace(FVector2f(FMath::Min(Width,Edge*1.58f),0),FLinearColor(.012f,.015f,.016f,.20f));
-            Stops.Emplace(FVector2f(Width,0),FLinearColor(.012f,.015f,.016f,.0f));
+            Stops.Emplace(FVector2f(0,0),FLinearColor(.003f,.019f,.021f,.98f));
+            Stops.Emplace(FVector2f(Edge*.64f,0),FLinearColor(.003f,.019f,.021f,.93f));
+            Stops.Emplace(FVector2f(Edge,0),FLinearColor(.006f,.028f,.031f,.82f));
+            Stops.Emplace(FVector2f(FMath::Min(Width,Edge*1.58f),0),FLinearColor(.006f,.028f,.031f,.20f));
+            Stops.Emplace(FVector2f(Width,0),FLinearColor(.006f,.028f,.031f,.0f));
             FSlateDrawElement::MakeGradient(Out,Layer,Geo.ToPaintGeometry(),MoveTemp(Stops),Orient_Vertical);
             return Layer;
         }
@@ -285,7 +286,7 @@ namespace TDMenu
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                        [ SNew(SSketch).Symbol(Symbol).Color(Primary?Ink:Honey) ]
+                        [ SNew(SSketch).Symbol(Symbol).Color(Primary?Ink:Mint) ]
                         + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
                         [ Label(Text,Primary?18:16,Primary?Ink:Paper,Primary?TEXT("Bold"):TEXT("Medium")) ]
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -299,7 +300,7 @@ namespace TDMenu
             Header->ClearChildren();
             Header->AddSlot().AutoWidth().VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Compass) ];
             Header->AddSlot().FillWidth(1).VAlign(VAlign_Center).Padding(13,0)
-                [ Label(L(TEXT("ПОЛЕВОЙ ЖУРНАЛ"),TEXT("FIELD JOURNAL")),11,Paper,TEXT("Bold"),145) ];
+                [ Label(L(TEXT("ПОЛЕВОЙ ЖУРНАЛ"),TEXT("FIELD JOURNAL")),11,Mint,TEXT("Bold"),145) ];
             for(bool English : {false,true})
             {
                 const bool Active=C.bEnglish==English;
@@ -339,7 +340,7 @@ namespace TDMenu
                 + SHorizontalBox::Slot().FillWidth(1)
                 [ Label(L(TEXT("ЗАВЕРШЕНО ЭКСПЕДИЦИЙ  "),TEXT("EXPEDITIONS COMPLETED  "))+FString::Printf(TEXT("%02d"),Count),
                         10,Muted,TEXT("Bold"),80) ]
-                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.3.0"),10,Muted,TEXT("Bold"),90) ]
+                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.4.0"),10,Muted,TEXT("Bold"),90) ]
             ];
         }
 
@@ -347,7 +348,7 @@ namespace TDMenu
         {
             Row(SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                [ Label(Full?TEXT("THE GIANT"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
+                [ Label(Full?TEXT("POP"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Scale) ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
                 [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Honey,TEXT("Bold"),60) ],Full?9:0);
@@ -456,28 +457,38 @@ namespace TDMenu
             Heading(L(TEXT("Управление"),TEXT("Controls")));
             const FString Rows[][2]={
                 {TEXT("W A S D"),L(TEXT("Движение"),TEXT("Move"))},
-                {L(TEXT("Мышь"),TEXT("Mouse")),L(TEXT("Обзор"),TEXT("Look around"))},
                 {TEXT("Shift"),L(TEXT("Бег"),TEXT("Sprint"))},
-                {L(TEXT("Пробел"),TEXT("Space")),L(TEXT("Прыгнуть или залезть"),TEXT("Jump or mantle"))},
-                {TEXT("Ctrl"),L(TEXT("Присесть"),TEXT("Crouch"))},
+                {TEXT("Space"),L(TEXT("Прыжок или отрыв от лестницы"),TEXT("Jump or leave a ladder"))},
+                {TEXT("Ctrl"),L(TEXT("Присесть или отпустить край"),TEXT("Crouch or let go of a ledge"))},
+                {TEXT("Alt"),L(TEXT("Удерживать для обзора"),TEXT("Hold to look around"))},
                 {TEXT("V"),L(TEXT("Сменить камеру"),TEXT("Switch camera"))},
-                {TEXT("E"),L(TEXT("Взять / лестница / спасти"),TEXT("Pick up / ladder / rescue"))},
-                {TEXT("G"),L(TEXT("Положить / держать для броска"),TEXT("Drop / hold to throw"))},
+                {TEXT("E"),L(TEXT("Действие, подъём или помощь"),TEXT("Interact, climb or help"))},
+                {TEXT("G"),L(TEXT("Положить. Удерживать для броска"),TEXT("Set down. Hold to throw"))},
                 {TEXT("H"),L(TEXT("Нести товарища"),TEXT("Carry teammate"))},
-                {TEXT("I    /    B"),L(TEXT("Рюкзак"),TEXT("Backpack"))},
-                {TEXT("1 – 6"),L(TEXT("Быстрые слоты"),TEXT("Quick slots"))},
-                {TEXT("T    /    F6"),L(TEXT("Говорить / голосовой чат"),TEXT("Talk / voice options"))},
-                {L(TEXT("Удерживать Tab"),TEXT("Hold Tab")),L(TEXT("Задание и ориентиры"),TEXT("Objective and landmarks"))},
-                {TEXT("R"),L(TEXT("Возродиться / повторить"),TEXT("Respawn / replay"))},
-                {TEXT("Esc"),L(TEXT("Открыть или закрыть меню"),TEXT("Open or close menu"))}
+                {TEXT("F"),L(TEXT("Фонарик"),TEXT("Flashlight"))},
+                {TEXT("Tab"),L(TEXT("Открыть рюкзак"),TEXT("Open backpack"))},
+                {TEXT("1 – 6"),L(TEXT("Быстрый доступ"),TEXT("Quick slots"))},
+                {TEXT("Q   /   X"),L(TEXT("В рюкзаке передать или выбросить"),TEXT("Give or drop a backpack item"))},
+                {TEXT("Caps Lock"),L(TEXT("Задание и ориентиры"),TEXT("Objective and landmarks"))},
+                {TEXT("T   /   F6"),L(TEXT("Говорить или настроить голос"),TEXT("Talk or change voice settings"))},
+                {TEXT("R"),L(TEXT("Сдаться или повторить экспедицию"),TEXT("Give up or replay expedition"))},
+                {TEXT("Esc"),L(TEXT("Меню игры"),TEXT("Game menu"))}
             };
+            int32 N=0;
             for(const auto& Entry:Rows)
             {
-                Row(SNew(SHorizontalBox)
-                    + SHorizontalBox::Slot().FillWidth(.4f)[ Label(Entry[0],14,Honey,TEXT("Bold")) ]
-                    + SHorizontalBox::Slot().FillWidth(.6f)[ Label(Entry[1],13) ],9);
+                const bool Divider=N==6||N==10||N==14;
+                ++N;
+                Row(SNew(SBox).HeightOverride(26).VAlign(VAlign_Center)
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(.30f).VAlign(VAlign_Center)
+                            [Label(Entry[0],12,Mint,TEXT("Bold"),24)]
+                        + SHorizontalBox::Slot().FillWidth(.70f).VAlign(VAlign_Center)
+                            [Label(Entry[1],12,Paper)]
+                    ],Divider?12.f:1.f);
             }
-            Row(SNew(SBox).HeightOverride(21));
+            Row(SNew(SBox).HeightOverride(15));
             Back();
         }
 

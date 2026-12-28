@@ -48,11 +48,17 @@ class TINYDISASTER_API ATinyState : public AGameStateBase
     GENERATED_BODY()
 public:
     // Original routes 0..4, Cat Territory, Giant Contact, Cleaning Day, Windstorm, Blackout.
-    static constexpr int MissionCount=10;
+    static constexpr int MissionCount=11;
+    UPROPERTY(Replicated) uint8 Fitted=0;
+    UPROPERTY(Replicated) FString Order;
+    UPROPERTY(Replicated) uint8 Tuned=0;
+    UPROPERTY(Replicated) uint8 ReadyBits=0;
+    bool Calibrating() const {return Mission==10&&Fitted==7&&DeliveredMask!=7;}
+    bool Armed() const {return Calibrating()&&Order.Len()>0&&Tuned==Order.Len();}
     UPROPERTY(Replicated) uint8 Mission=0;
     UPROPERTY(Replicated) FVector Survey=FVector::ZeroVector;
-    int32 Required() const {return Mission==0||Mission==3?3:(Mission==7?2:1);}
-    int32 Progress() const {return DeliveredMask==7?Required():FMath::CountBits(uint32(DeliveredMask));}
+    int32 Required() const {return Mission==0||Mission==3||Mission==10?3:(Mission==7?2:1);}
+    int32 Progress() const {return DeliveredMask==7?Required():FMath::CountBits(uint32(Mission==10?Fitted:DeliveredMask));}
     static const TCHAR* Title(int Index,bool English);
     const TCHAR* Task(bool English) const;
     bool NearSurvey(const FVector& P) const {return (Mission==2||Mission==9)&&FVector::Dist2D(P,Survey)<380.&&FMath::Abs(P.Z-Survey.Z)<140.;}
@@ -86,6 +92,9 @@ public:
     void StartExpedition();
     bool Deposit(ATinyCharacter* Hero);
     void CheckParts();
+    void InputPulse(ATinyCharacter* Hero,int Key);
+    void NewOrder();
+    double WaitUntil=0;
 private:
     TMap<int32,TArray<uint8>> Issued;
     void Mark(uint8 Bits, ATinyCharacter* Hero);

@@ -74,6 +74,13 @@ void FResidentVisual::Setup(AActor* Owner,USceneComponent* Root)
         return Basis.UnrotateVector(Rest[Index[Joint]].GetTranslation())*Unit;
     };
     Origin=Point(Hip)*Magnification;
+    for(int32 I=0;I<Count;++I)
+    {
+        Anchors[I]=Point(I);
+        int32 Parent=Ref.GetParentIndex(Index[I]);
+        while(Parent!=INDEX_NONE&&Joints[Parent]==INDEX_NONE)Parent=Ref.GetParentIndex(Parent);
+        Parents[I]=Parent==INDEX_NONE?INDEX_NONE:Joints[Parent];
+    }
     for(int32 K=0;K<2;++K)
     {
         const int32 Leg=K==0?LThigh:RThigh;
@@ -219,6 +226,49 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         for(int32 I=0;I<Count;++I)Current[I]=FQuat::Slerp(Previous[I],Current[I],Blend);
         Pelvis=FMath::Lerp(PreviousPelvis,Destination,double(Blend));
         Pelvis.Z+=Contact-SoleHeight(Pelvis,Current);
+    }
+    // Work in the same centred centimetres as the captured poses. Pose rotations
+    // are component-space deltas, so no child inherits the wrist correction twice.
+    if(Grip>0.f&&Skin->GetAttachParent())for(int32 K=0;K<2;++K)
+    {
+        if(Targets[K].IsZero())continue;
+        const int32 Arm=K?RArm:LArm,Elbow=Arm+1,Wrist=Arm+2;
+        FVector Shoulder=Pelvis;
+        for(int32 I=Arm;Parents[I]!=INDEX_NONE;I=Parents[I])
+            Shoulder+=Current[Parents[I]].RotateVector(Anchors[I]-Anchors[Parents[I]]);
+        const FVector Tip=Skin->GetAttachParent()->GetComponentTransform().InverseTransformPosition(Targets[K])*(178./6480.);
+        // Measurements from the weighted SK_Resident hand vertices. Use
+        // the fingertip for keys and the rocker, the palm for a held object.
+        const bool Finger=Pose==4||Pose==10;
+        const FVector Hand=Finger?(K?FVector(.37,5.18,-19.72):FVector(.16,-5.58,-19.73)):
+            (K?FVector(.73,4.28,-12.4):FVector(.91,-4.68,-12.4));
+        const FVector Palm=(Pose==4?FVector(1.,K?-.10:.10,-.34):FVector::ForwardVector).GetSafeNormal()*Hand.Size();
+        const FVector Upper=Anchors[Elbow]-Anchors[Arm],Lower=Anchors[Wrist]-Anchors[Elbow];
+        const double U=Upper.Size(),L=Lower.Size();
+        const FVector Aim=Tip-Palm-Shoulder;
+        const double Dist=FMath::Clamp(Aim.Size(),FMath::Abs(U-L)+.05,U+L-.05);
+        const FVector Axis=Aim.GetSafeNormal(UE_SMALL_NUMBER,FVector::ForwardVector);
+        const FVector Pole(-.68,K?.75:-.75,-1.);
+        const FVector Out=(Pole-Axis*FVector::DotProduct(Axis,Pole)).GetSafeNormal();
+        const double Along=(Dist*Dist+U*U-L*L)/(2.*Dist);
+        const FVector Bent=Axis*Along+Out*FMath::Sqrt(FMath::Max(0.,U*U-Along*Along));
+        auto Solve=[&](int32 Joint,FVector From,FVector To)
+        {
+            const FQuat Goal=FQuat::FindBetweenNormals(From.GetSafeNormal(),To.GetSafeNormal());
+            Current[Joint]=FQuat::Slerp(Current[Joint],Goal,Grip*Blend);
+        };
+        Solve(Arm,Upper,Bent);
+        Solve(Elbow,Lower,Axis*Dist-Bent);
+        if(Pose==4)
+        {
+            // A direction alone leaves the hand resting on its edge. Align
+            // the measured thumb axis towards the centre of the keyboard.
+            const FVector Across=K?FVector(-.97,.24,.05):FVector(.97,.22,-.05);
+            const FQuat RestHand=FRotationMatrix::MakeFromXY(Hand,Across).ToQuat();
+            const FQuat Flat=FRotationMatrix::MakeFromXZ(Palm,FVector::UpVector).ToQuat()*RestHand.Inverse();
+            Current[Wrist]=FQuat::Slerp(Current[Wrist],Flat,Grip*Blend);
+        }
+        else Solve(Wrist,Hand,Palm);
     }
     Skin->SetRelativeLocation(Pelvis*(6480./178.)-Origin);
     const FReferenceSkeleton& Ref=Skin->GetSkinnedAsset()->GetRefSkeleton();

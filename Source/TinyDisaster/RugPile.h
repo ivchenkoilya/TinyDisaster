@@ -11,5 +11,6 @@ class TINYDISASTER_API ARugPile : public AActor
     GENERATED_BODY()
 public:
     ARugPile();
+    virtual void BeginPlay() override;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> Loops;
 };

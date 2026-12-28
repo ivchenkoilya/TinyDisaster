@@ -42,7 +42,9 @@ bool UHouseLife::Suspect(const ATinyCharacter* Hero,bool bWatch) const
 }
 void UHouseLife::Hear(const FVector& Where,bool bThrown)
 {
-    if(!bEnabled||!GetOwner()->HasAuthority()||Pinned||ATinyState::AtBase(Where))return;
+    if(!bEnabled||!GetOwner()->HasAuthority()||ATinyState::AtBase(Where))return;
+    if(!bForced)ResidentNoise(Where);
+    if(Pinned)return;
     const double T=Now();
     if(FVector::Dist2D(Where,Cat.Point(T))>(bThrown?7100.:3800.)||(!bThrown&&NoiseUntil>T&&bLure))return;
     Noise=Where;Noise.Z=0;
@@ -84,7 +86,7 @@ void UHouseLife::FreeCat(double T)
         Pinned->ForceNetUpdate();
     }
     Pinned=nullptr;Escapes=0;Prey.Reset();
-    SafeUntil=T+12.;
+    SafeUntil=T+FMath::FRandRange(32.f,53.f);
     SetCat(9,Cat.Point(T),3.4f,Cat.Yaw+34);
 }
 bool UHouseLife::Rescue(ATinyCharacter* Hero)
@@ -97,13 +99,39 @@ bool UHouseLife::Rescue(ATinyCharacter* Hero)
         return true;
     }
     if(Pinned!=Hero)return false;
-    if(Now()-LastEscape>=.13)
-    {
-        LastEscape=Now();
-        if(++Escapes>=4)FreeCat(Now());
-        Sync();
-    }
+    BreakHold(Hero,0);
     return true;
+}
+int UHouseLife::NextGrip() const
+{
+    if(Escapes==3)return 0;
+    return ((Escapes+PawSeed)&1)?1:-1;
+}
+void UHouseLife::BreakHold(ATinyCharacter* Hero,int Key)
+{
+    if(!GetOwner()->HasAuthority()||!Hero||Pinned!=Hero||Now()-LastEscape<.13)return;
+    LastEscape=Now();
+    if(Key==NextGrip())
+    {
+        Hero->Tremor(4);
+        if(++Escapes>=4)FreeCat(Now());
+    }
+    else if(Escapes>0)--Escapes;
+    Sync();
+}
+void UHouseLife::YieldToVacuum(FVector Center)
+{
+    const double T=Now();
+    if(Pinned||(T<Cat.End()&&Cat.Pose==1))return;
+    const FVector P=Cat.Point(T);
+    const FVector R=(P-Center).GetSafeNormal2D();
+    for(float A:{0.f,50.f,-50.f,95.f,-95.f,130.f,-130.f})
+    {
+        const FVector Dest=P+R.RotateAngleAxis(A,FVector::UpVector)*1970.;
+        if(!CatPath(P,Dest))continue;
+        Prey.Reset();SafeUntil=T+8.;
+        SetCat(1,Dest,1.04f,(Dest-P).Rotation().Yaw);return;
+    }
 }
 void UHouseLife::Animal(double T)
 {
@@ -127,14 +155,14 @@ void UHouseLife::Animal(double T)
             {
                 auto* Move=Hero->GetCharacterMovement();
                 Move->StopMovementImmediately();Move->DisableMovement();Move->ClearAccumulatedForces();
-                Pinned=Hero;Escapes=0;LastEscape=T;
+                Pinned=Hero;Escapes=0;LastEscape=T;PawSeed=FMath::RandHelper(2);
                 const FVector Spot=Paw(Cat);
                 if(!GetWorld()->SweepTestByChannel(Hero->GetActorLocation(),Spot,FQuat::Identity,ECC_Pawn,
                     FCollisionShape::MakeCapsule(33,87),FCollisionQueryParams(SCENE_QUERY_STAT(PawHold),false,Hero)))
                     Hero->SetActorLocation(Spot,false,nullptr,ETeleportType::TeleportPhysics);
                 if(!Hero->IsLocallyControlled())Hero->ClientVacuumSeat(-2,Hero->GetActorLocation());
                 Hero->ForceNetUpdate();
-                SetCat(7,P,5.8f,Cat.Yaw);
+                SetCat(7,P,9.f,Cat.Yaw);
                 Cue(5,P);
                 return;
             }
@@ -163,6 +191,16 @@ void UHouseLife::Animal(double T)
         const FVector D=Hero->GetActorLocation()-P;
         const float Yaw=D.Rotation().Yaw;
         if(T<Cat.End())return;
+        if(D.Size2D()>1450.&&D.Size2D()<2600.&&Cat.Pose==4)
+        {
+            FVector Land=Hero->GetActorLocation()-D.GetSafeNormal2D()*970.;
+            Land.Z=0;
+            if(CatPath(P,Land))
+            {
+                SetCat(5,Land,.58f,Yaw);
+                Cue(3,P);return;
+            }
+        }
         if(D.Size2D()<1240.&&D.Size2D()>610.)
         {
             SetCat(6,P,1.04f,Yaw);
@@ -176,7 +214,7 @@ void UHouseLife::Animal(double T)
         SetCat(5,B,FMath::Max(.28f,float(FVector::Dist2D(P,B)/2300.)),Yaw);
         return;
     }
-    if(T>=SafeUntil&&Cat.Pose!=2&&Cat.Pose!=9&&Robot()->Phase!=EDisasterPhase::Cleaning&&
+    if(T>=SafeUntil&&(bForced||Alerted||(T>=QuietUntil&&!Present()))&&Cat.Pose!=2&&Cat.Pose!=9&&Robot()->Phase!=EDisasterPhase::Cleaning&&
        (Alert.Kind==EHouseEvent::Quiet||Alerted))
     {
         double Best=DBL_MAX;
@@ -211,6 +249,8 @@ void UHouseLife::Animal(double T)
         const auto& B=Spots[(First+I)%UE_ARRAY_COUNT(Spots)];
         const double D=FVector::Dist2D(B,P);
         if(D<1100||D>10200||!CatPath(P,B))continue;
+        if(Present()&&FMath::PointDistToSegment(OwnerTrip.Point(T),P,B)<1870.)continue;
+        if(Robot()->Phase!=EDisasterPhase::Docked&&FMath::PointDistToSegment(Robot()->GetActorLocation(),P,B)<1480.)continue;
         SetCat(1,B,float(D/(Alerted?1640.:1120.)),(B-P).Rotation().Yaw);return;
     }
     SetCat(0,P,2.5f,Cat.Yaw+30);

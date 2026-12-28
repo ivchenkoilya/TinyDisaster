@@ -20,10 +20,29 @@ public:
     UPROPERTY() TObjectPtr<UExpeditionProfile> Profile;
     UFUNCTION(Client,Reliable) void ClientReward(int32 Seconds);
     UFUNCTION(Client,Reliable) void ClientStore(const TArray<uint8>& Items);
-    uint8 SelectedMission=0;
+    uint8 SelectedMission=10;
     int32 Selection=0;
     bool bSaveError=false;
     void Inventory();
+    bool InIntro() const {return IntroLeft>0.f;}
+    bool SkipIntro();
+    float IntroLeft=-1.f;
+    bool bGuideOpen=false;
+    void GuideToggle();
+    void Torch();
+    void StruggleLeft();
+    void StruggleRight();
+    UFUNCTION(Server,Reliable) void ServerStruggle(int32 Key);
+    void UpdatePresentation(float Dt);
+    UPROPERTY() TObjectPtr<class ACameraActor> FilmCamera;
+    UPROPERTY() TObjectPtr<class UAudioComponent> Theme;
+    UPROPERTY() TObjectPtr<class UAudioComponent> Pulse;
+    int MusicState=-1;
+    bool bFilm=false;
+    double NextBeat=0,NextInput=0,MusicUntil=0;
+    float Risk=0.f;
+    bool bHasPlayedIntro=false;
+    void CheckPop(float Dt);
     void Slot1(){Quick(0);}
     void Slot2(){Quick(1);}
     void Slot3(){Quick(2);}
@@ -31,6 +50,8 @@ public:
     void Slot5(){Quick(4);}
     void Slot6(){Quick(5);}
     void Quick(int Index);
+    bool TryPulse(int Index);
+    UFUNCTION(Server,Reliable) void ServerPulse(uint8 Key);
     void CursorDown();
     void CursorUp();
     void UseSelection();

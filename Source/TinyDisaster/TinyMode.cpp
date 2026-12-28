@@ -1,5 +1,6 @@
 #include "TinyMode.h"
 #include "HouseLife.h"
+#include "PopDevices.h"
 #include "FieldPack.h"
 #include "EngineUtils.h"
 #include "TinyController.h"
@@ -18,6 +19,10 @@ void ATinyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATinyState,Mission);
+    DOREPLIFETIME(ATinyState,Fitted);
+    DOREPLIFETIME(ATinyState,Order);
+    DOREPLIFETIME(ATinyState,Tuned);
+    DOREPLIFETIME(ATinyState,ReadyBits);
     DOREPLIFETIME(ATinyState,Survey);
     DOREPLIFETIME(ATinyState,bLobby);
     DOREPLIFETIME(ATinyState,DeliveredMask);
@@ -27,14 +32,14 @@ void ATinyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 }
 const TCHAR* ATinyState::Title(int Index,bool English)
 {
-    static const TCHAR* Ru[]={TEXT("Первый контакт"),TEXT("Тяжёлый груз"),TEXT("На высоте"),TEXT("Запас прочности"),TEXT("До конца уборки"),TEXT("Территория кота"),TEXT("Контакт с гигантом"),TEXT("Большая уборка"),TEXT("Шквал"),TEXT("Без света")};
-    static const TCHAR* En[]={TEXT("First Contact"),TEXT("Heavy Load"),TEXT("High Ground"),TEXT("Spare Parts"),TEXT("Cleaning Rush"),TEXT("Cat Territory"),TEXT("Giant Contact"),TEXT("Cleaning Day"),TEXT("Windstorm"),TEXT("Blackout")};
+    static const TCHAR* Ru[]={TEXT("Первый контакт"),TEXT("Тяжёлый груз"),TEXT("На высоте"),TEXT("Запас прочности"),TEXT("До конца уборки"),TEXT("Территория кота"),TEXT("Контакт с гигантом"),TEXT("Большая уборка"),TEXT("Шквал"),TEXT("Без света"),TEXT("Обратный импульс")};
+    static const TCHAR* En[]={TEXT("First Contact"),TEXT("Heavy Load"),TEXT("High Ground"),TEXT("Spare Parts"),TEXT("Cleaning Rush"),TEXT("Cat Territory"),TEXT("Giant Contact"),TEXT("Cleaning Day"),TEXT("Windstorm"),TEXT("Blackout"),TEXT("Return Pulse")};
     return (English?En:Ru)[FMath::Clamp(Index,0,MissionCount-1)];
 }
 const TCHAR* ATinyState::Task(bool English) const
 {
-    static const TCHAR* Ru[]={TEXT("Доставить компоненты"),TEXT("Доставить тяжёлую батарейку"),TEXT("Исследовать высоту"),TEXT("Сдать гайки из рюкзака"),TEXT("Сдать батарейку во время уборки"),TEXT("Унести чип из логова кота"),TEXT("Сдать груз при хозяине"),TEXT("Сдать гайки при уборке"),TEXT("Доставить чип при ветре"),TEXT("Осмотреть метку в темноте")};
-    static const TCHAR* En[]={TEXT("Deliver parts"),TEXT("Deliver the heavy battery"),TEXT("Survey the high ground"),TEXT("Deliver nuts from your pack"),TEXT("Deliver a battery while cleaning"),TEXT("Retrieve the chip from the cat"),TEXT("Deliver while the owner is home"),TEXT("Deliver nuts during cleaning"),TEXT("Deliver the chip in the wind"),TEXT("Survey the marker in the dark")};
+    static const TCHAR* Ru[]={TEXT("Доставить компоненты"),TEXT("Доставить тяжёлую батарейку"),TEXT("Исследовать высоту"),TEXT("Сдать гайки из рюкзака"),TEXT("Сдать батарейку во время уборки"),TEXT("Унести чип из логова кота"),TEXT("Сдать груз при хозяине"),TEXT("Сдать гайки при уборке"),TEXT("Доставить чип при ветре"),TEXT("Осмотреть метку в темноте"),TEXT("Собрать преобразователь")};
+    static const TCHAR* En[]={TEXT("Deliver parts"),TEXT("Deliver the heavy battery"),TEXT("Survey the high ground"),TEXT("Deliver nuts from your pack"),TEXT("Deliver a battery while cleaning"),TEXT("Retrieve the chip from the cat"),TEXT("Deliver while the owner is home"),TEXT("Deliver nuts during cleaning"),TEXT("Deliver the chip in the wind"),TEXT("Survey the marker in the dark"),TEXT("Assemble the converter")};
     return (English?En:Ru)[FMath::Min<int32>(Mission,MissionCount-1)];
 }
 ATinyMode::ATinyMode()
@@ -123,12 +128,14 @@ void ATinyMode::Logout(AController* Exiting)
         Hero->Drop(false);
         ReturnPack(Hero);
     }
+    if(auto* State=GetGameState<ATinyState>())State->ReadyBits&=~(1<<Seats.FindRef(Exiting));
     Seats.Remove(Exiting);
     Super::Logout(Exiting);
     UE_LOG(LogTemp,Display,TEXT("TD logout players=%d"),Seats.Num());
 }
 void ATinyMode::Launch()
 {
+    NewOrder();
     GetGameState<ATinyState>()->bLobby=false;
     GetGameState<ATinyState>()->StartedAt=GetWorld()->GetTimeSeconds();
     for(const auto& Pair:Seats)
@@ -169,6 +176,8 @@ void ATinyMode::StartExpedition()
     State->FinishSeconds=0;
     State->StartedAt=GetWorld()->GetTimeSeconds();
     ++State->Round;
+    State->Fitted=0;
+    NewOrder();
     if(State->Mission==2)
     {
         // Verified flat furniture tops. Use an independent vertical check to prevent credit from the floor.
@@ -205,7 +214,7 @@ void ATinyMode::StartExpedition()
     static const TCHAR* Names[]={TEXT("Батарейка"),TEXT("Микрочип"),TEXT("Шестерня")};
     static const float Weights[]={9.5f,2.f,6.f};
     static const float Raise[]={31,20,25};
-    const int Num=State->Mission==0?3:((State->Mission==1||State->Mission==4||State->Mission==5||State->Mission==6||State->Mission==8)?1:0);
+    const int Num=(State->Mission==0||State->Mission==10)?3:((State->Mission==1||State->Mission==4||State->Mission==5||State->Mission==6||State->Mission==8)?1:0);
     for(int32 I=0;I<Num;++I)
     {
         int32 Slot=FMath::RandRange(0,2);
@@ -244,6 +253,12 @@ void ATinyMode::StartExpedition()
 void ATinyMode::CheckParts()
 {
     auto* State=GetGameState<ATinyState>();
+    if(State->Calibrating())
+    {
+        if(GetWorld()->GetTimeSeconds()>WaitUntil)State->ReadyBits=0;
+        if(auto* Device=APopDevices::Find(GetWorld());Device&&!State->Armed()&&!State->Order.IsEmpty()&&Device->Code.EndsWith(State->Order))
+            State->Tuned=State->Order.Len();
+    }
     if(State->Mission==4&&!State->bLobby&&State->DeliveredMask!=7)
         if(auto* Hazard=ADisasterManager::Find(GetWorld()))Hazard->StartWarning(4.f);
     for(int32 I=0;I<3;++I)
@@ -262,7 +277,21 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
 {
     auto* State=GetGameState<ATinyState>();
     if(!Hero||!State||!Hero->CanAct()||State->bLobby||State->DeliveredMask==7)return false;
-    if(State->Mission>=6)
+    if(State->Armed()&&ATinyState::AtCrate(Hero->GetActorLocation())&&!Hero->Carry)
+    {
+        const double Time=GetWorld()->GetTimeSeconds();
+        if(Time>WaitUntil)State->ReadyBits=0;
+        WaitUntil=Time+8.;
+        State->ReadyBits|=1<<Hero->Seat;
+        int Ready=0;
+        for(const auto& Pair:Seats)
+            if(Pair.Key.IsValid()&&(State->ReadyBits&(1<<Pair.Value)))
+                if(auto* Other=Cast<ATinyCharacter>(Pair.Key->GetPawn());Other&&Other->CanAct()&&!Other->Carry&&ATinyState::AtCrate(Other->GetActorLocation()))++Ready;
+        if(Ready>=FMath::Min(2,Seats.Num()))Mark(7,Hero);
+        State->ForceNetUpdate();
+        return true;
+    }
+    if(State->Mission>=6&&State->Mission<=9)
     {
         const auto* Hazard=ADisasterManager::Find(GetWorld());
         if(!Hazard||!Hazard->Life->Window(State->Mission))
@@ -293,8 +322,44 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
     Hero->ForceNetUpdate();
     Parts[I].Reset();
     Item->Destroy();
+    if(State->Mission==10)
+    {
+        State->Fitted|=1<<I;
+        if(State->Fitted==7)
+        {
+            if(auto* Devices=APopDevices::Find(GetWorld()))Devices->Code.Reset();
+            State->ForceNetUpdate();
+            return true;
+        }
+    }
     Mark(State->Required()==1?7:1<<I,Hero);
     return true;
+}
+void ATinyMode::NewOrder()
+{
+    auto* State=GetGameState<ATinyState>();
+    if(State->Mission!=10)return;
+    State->Tuned=State->ReadyBits=0;
+    State->Order.Empty();
+    for(int Pass=0;Pass<2;++Pass)
+    {
+        FString Bank=TEXT("123");
+        while(!Bank.IsEmpty()&&State->Order.Len()<2+FMath::Clamp(Seats.Num(),1,4))
+        {
+            int I=FMath::RandHelper(Bank.Len());
+            if(!State->Order.IsEmpty()&&Bank[I]==State->Order[State->Order.Len()-1])I=(I+1)%Bank.Len();
+            State->Order.AppendChar(Bank[I]);
+            Bank.RemoveAt(I,1);
+        }
+    }
+}
+void ATinyMode::InputPulse(ATinyCharacter* Hero,int Key)
+{
+    auto* State=GetGameState<ATinyState>();
+    if(!State||State->bLobby||!State->Calibrating()||!State->Order.IsValidIndex(State->Tuned)||
+       !Hero||!Hero->CanAct()||Hero->Carry||!State->AtCrate(Hero->GetActorLocation())||Key<1||Key>3)return;
+    State->Tuned=State->Order[State->Tuned]=='0'+Key?State->Tuned+1:0;
+    State->ForceNetUpdate();
 }
 void ATinyMode::Mark(uint8 Bits,ATinyCharacter* Hero)
 {

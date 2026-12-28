@@ -13,7 +13,11 @@ public:
     void Setup(AActor* Owner,USceneComponent* Root);
     // Speed is in UE units/s. Walking phases 0 and .5 are right and left heel strikes.
     void Animate(float Delta,float Time,float Speed,int32 Pose,float Phase);
+    void SetHands(FVector Left,FVector Right,float Weight){Targets[0]=Left;Targets[1]=Right;Grip=Weight;}
 private:
+    FVector Targets[2]={FVector::ZeroVector,FVector::ZeroVector},Anchors[24];
+    int32 Parents[24];
+    float Grip=0.f;
     TWeakObjectPtr<UPoseableMeshComponent> Body;
     TArray<FTransform> Rest;
     TArray<int32> Joints;

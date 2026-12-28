@@ -54,6 +54,14 @@ class TINYDISASTER_API UHouseLife final : public UActorComponent
     GENERATED_BODY()
 public:
     UHouseLife();
+    double QuietUntil=0.;
+    bool Disturbance() const;
+    int NextGrip() const;
+    void YieldToVacuum(FVector Center);
+    void BreakHold(ATinyCharacter* Hero,int Key);
+    UPROPERTY(Replicated) uint8 PawSeed=0;
+    float Night() const;
+    bool bPreviewNight=false;
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -71,8 +79,10 @@ public:
     bool Sheltered(const FVector& Foot) const;
     bool Help(const ATinyCharacter* Hero) const;
     bool Rescue(ATinyCharacter* Hero);
+    void ResidentNoise(const FVector& P);
     void Hear(const FVector& Where,bool bThrown);
     bool PermitVacuum() const;
+    bool FurnitureInWay(FVector From,FVector To,double Radius) const;
     FString Warning(const FVector& P,bool English,bool& Urgent) const;
     float Breeze() const {return FanPower;}
     double Now() const;
@@ -86,7 +96,9 @@ private:
     ADisasterManager* Robot() const;
     void SetupRoom();
     void Visuals(float Dt,double T);
-    void SetLights(float Amount);
+    void SetLights(float Amount,float Dusk,bool bPower);
+    void DressWindow(UStaticMeshComponent* Surface);
+    void TouchCurtain(float Dt);
     void ResetRound(ATinyState* State,double T);
     void Schedule(ATinyState* State,double T);
     bool Announce(EHouseEvent Kind,float Delay,float Length);
@@ -103,6 +115,9 @@ private:
     void Fall();
     void Sync();
     TArray<FVisit> Visits;
+    TWeakObjectPtr<class APopDevices> Devices;
+    FVector LastSignal=FVector::ZeroVector;
+    double AttentionUntil=0.,NextLook=0.,NextScan=0.;
     TWeakObjectPtr<ATinyCharacter> Prey;
     TMap<TWeakObjectPtr<ATinyCharacter>,double> Protection;
     TMap<TWeakObjectPtr<ATinyCharacter>,double> StepGrace;
@@ -111,6 +126,7 @@ private:
     double NoiseUntil=0,NextSense=0,SafeUntil=0,LastEscape=0,NextVisit=0,NextEvent=0,LastBeat=0;
     double NextWind=0,ReturnFurniture=0,PressTime=0;
     int32 CurrentRound=0;
+    EHouseEvent PreviousEvent=EHouseEvent::Quiet;
     uint8 LastRoutine=255;
     bool bActivated=false,bEnabled=true,bMoved=false,bInMenu=false,bForced=false,bLure=false;
     float FanPower=0,Angle=0,Door=0,Darkness=0,ShadeApplied=0;
@@ -128,7 +144,15 @@ private:
     UPROPERTY(Transient) TObjectPtr<UAudioComponent> FanSound;
     UPROPERTY(Transient) TObjectPtr<UAudioComponent> Purr;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Veil;
-    TMap<TWeakObjectPtr<ULightComponent>,float> Lights;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Drape;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Outside;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Lamp;
+    TWeakObjectPtr<UStaticMeshComponent> DressedShell;
+    struct FDaylight {float Strength; FLinearColor Color;};
+    TMap<TWeakObjectPtr<ULightComponent>,FDaylight> Lights;
+    TArray<FVector> Contacts;
+    float CheckCloth=0.f,LastNight=0.f;
+    bool bLamps=true;
     TWeakObjectPtr<class ASkyLight> Sky;
     float SkyLevel=1.f;
     bool bFanAudio=false,bPurring=false;

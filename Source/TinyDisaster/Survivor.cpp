@@ -41,7 +41,6 @@ bool ATinyCharacter::UseGear(uint8 Id)
     const auto* State=GetWorld()->GetGameState<ATinyState>();
     if(!HasAuthority()||!State||State->bLobby||State->DeliveredMask==7||Now<NextGear||
        !CanAct()||Casualty||!Pack->Has(Id))return false;
-    auto* Move=GetCharacterMovement();
     switch(Id)
     {
     case 1:
@@ -54,9 +53,9 @@ bool ATinyCharacter::UseGear(uint8 Id)
         break;
     }
     case 3:
-        if(!Move->IsFalling()||Move->Velocity.Z>=-45.||(Carry&&Carry->IsHeavy()))return false;
+        if(!CanDeployGlider())return false;
         bGliding=!bGliding;
-        if(bGliding)Move->Velocity.Z=FMath::Max(Move->Velocity.Z,-285.);
+        CatchUntil=0.;
         break;
     case 4:
         if(Health>=100.f)return false;
@@ -70,6 +69,30 @@ bool ATinyCharacter::UseGear(uint8 Id)
     return true;
 }
 
+bool ATinyCharacter::CanDeployGlider() const
+{
+    if(!Pack||!Pack->Has(3)||!CanAct()||Casualty||(Carry&&Carry->IsHeavy()))return false;
+    const auto* Move=GetCharacterMovement();
+    if(!Move->IsFalling())return false;
+    if(bGliding)return true;
+    if(Move->Velocity.Z>=-45.)return false;
+    // Clearance for both deployment and the full dome. A short hop, a low
+    // shelf or a jump under a chair must not create a canopy through wood.
+    const FVector P=GetActorLocation();
+    const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+    if(GetWorld()->LineTraceTestByObjectType(P,P-FVector(0,0,242.),Solid))return false;
+    return !GetWorld()->SweepTestByObjectType(P+FVector(0,0,210),P+FVector(0,0,276),
+        FQuat::Identity,Solid,FCollisionShape::MakeBox(FVector(116,116,46)));
+}
+
+FVector ATinyCharacter::GliderHandle(int32 Arm) const
+{
+    // These are the two leather toggles in Art/Gear/gear.py, in cm. The
+    // transform already includes deployment, air banking and suspension sway.
+    if(!Canopy)return FVector(16.,Arm?44.:-44.,93.);
+    return Canopy->GetRelativeTransform().TransformPosition(FVector(0.,Arm?44.:-44.,1.33));
+}
+
 void ATinyCharacter::TickGlider(float Dt)
 {
     auto* Move=GetCharacterMovement();
@@ -78,9 +101,17 @@ void ATinyCharacter::TickGlider(float Dt)
         bGliding=false;
         ForceNetUpdate();
     }
-    Move->GravityScale=bGliding?.16f:1.f;
-    Move->AirControl=bGliding?.88f:.46f;
-    if(bGliding&&Move->IsFalling())Move->Velocity.Z=FMath::Max(Move->Velocity.Z,-245.);
+    GliderSpread=FMath::FInterpConstantTo(GliderSpread,bGliding?1.f:0.f,Dt,bGliding?2.45f:4.8f);
+    const float Open=FMath::SmoothStep(0.f,1.f,GliderSpread);
+    const float Area=bGliding?Open*Open:0.f;
+    Move->AirControl=FMath::Lerp(.46f,.87f,Area);
+    if(Area>0.f&&Move->IsFalling()&&Move->Velocity.Z<0.)
+    {
+        // Exact drag-only integration for dv/dt = -k v². Gravity remains on
+        // CharacterMovement; the opening shock depends on speed and cloth area.
+        const double Rate=FMath::Abs(Move->GetGravityZ())*Area/(252.*252.);
+        Move->Velocity.Z/=1.+Rate*FMath::Abs(Move->Velocity.Z)*Dt;
+    }
     if(GetNetMode()==NM_DedicatedServer||(!Canopy&&!bGliding))return;
     if(!Canopy)
     {
@@ -92,14 +123,17 @@ void ATinyCharacter::TickGlider(float Dt)
         Canopy->SetCanEverAffectNavigation(false);
         Canopy->RegisterComponent();
     }
-    GliderSpread=FMath::FInterpConstantTo(GliderSpread,bGliding?1.f:0.f,Dt,3.3f);
     Canopy->SetVisibility(GliderSpread>.01f);
     if(GliderSpread<.01f)return;
-    const float Open=FMath::SmoothStep(0.f,1.f,GliderSpread);
     const float Sway=FMath::Sin(GetWorld()->GetTimeSeconds()*2.6);
     const float Roll=FMath::Clamp(float(FVector::DotProduct(GetActorRightVector(),GetVelocity())*.018),-8.f,8.f);
-    Canopy->SetRelativeLocationAndRotation(FVector(16,0,56.+40.*Open),FRotator(3.+Sway,0,Roll+Sway*2.5));
-    Canopy->SetRelativeScale3D(FVector(.1+.9*Open,.1+.9*Open,.28+.72*Open));
+    const float Stretch=FMath::SmoothStep(0.f,.62f,GliderSpread);
+    const float Fill=FMath::SmoothStep(.21f,1.f,GliderSpread);
+    // Pull the folded risers over the hat before they separate laterally.
+    const float Lift=31.f*FMath::Sin(Stretch*UE_PI);
+    Canopy->SetRelativeLocationAndRotation(FVector(-30.+47.*Stretch,0,42.+46.*Stretch+Lift),
+        FRotator(2.+Sway,0,(Roll+Sway*2.)*Fill));
+    Canopy->SetRelativeScale3D(FVector(.10+.90*Fill,.12+.88*Fill,.27+.73*Stretch));
 }
 
 void ATinyCharacter::TickSurvival(float Dt)
@@ -128,10 +162,15 @@ void ATinyCharacter::TickSurvival(float Dt)
     const double Now=GetWorld()->GetTimeSeconds();
     if(StunUntil>0.&&Now>=StunUntil)StunUntil=0.;
     if(GetActorLocation().Z<-240.){Recover(true);return;}
+    if(IsDead())
+    {
+        if(Now>=RespawnAt)Recover(true);
+        return;
+    }
     if(IsDown())
     {
         if(Carrier&&ATinyState::AtBase(Carrier->GetActorLocation())&&Carrier->SetDown())Recover(false);
-        else if(Now>=WakeAt)Recover(true);
+        else if(Now>=WakeAt)Die();
         return;
     }
     if(Match->DeliveredMask==7)return;
@@ -222,12 +261,26 @@ void ATinyCharacter::ClientReseat_Implementation(FVector Position)
 
 void ATinyCharacter::ServerGetUp_Implementation()
 {
-    if(IsDown()&&GetWorld()->GetTimeSeconds()>=WakeAt-15.)Recover(true);
+    if(IsDown()&&!IsDead()&&!Carrier&&GetWorld()->GetTimeSeconds()>=WakeAt-15.)Die();
+}
+
+void ATinyCharacter::Die()
+{
+    if(!HasAuthority()||!IsDown()||IsDead())return;
+    if(IsValid(Carrier)&&!Carrier->SetDown())return;
+    SetDown(true);
+    Drop(false);
+    StopJumping();
+    GetCharacterMovement()->StopMovementImmediately();
+    RespawnAt=GetWorld()->GetTimeSeconds()+3.;
+    Health=Stamina=0.f;
+    ForceNetUpdate();
+    UE_LOG(LogTemp,Display,TEXT("TD death seat=%d"),Seat);
 }
 
 void ATinyCharacter::Recover(bool bRespawn)
 {
-    if(!HasAuthority())return;
+    if(!HasAuthority()||(IsDead()&&!bRespawn))return;
     // Fast recovery while being carried doesn't need space for a second
     // capsule next to the carrier. Avoid recursive SetDown/Recover calls
     // when both players are in a cramped space.
@@ -263,7 +316,7 @@ void ATinyCharacter::Recover(bool bRespawn)
     bBalancing=false;
     JumpBuffer=0.f;
     StopJumping();
-    WakeAt=StunUntil=0.;
+    WakeAt=StunUntil=RespawnAt=CatchUntil=0.;
     Health=bRespawn?100.f:45.f;
     Stamina=bRespawn?100.f:55.f;
     bExhausted=false;
@@ -280,7 +333,7 @@ ATinyCharacter* ATinyCharacter::RescueTarget() const
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
     {
         ATinyCharacter* Hero=*It;
-        if(Hero==this||Hero->Carrier||Hero->Casualty||Hero->Climb->IsClimbing())continue;
+        if(Hero==this||Hero->IsDead()||Hero->Carrier||Hero->Casualty||Hero->Climb->IsClimbing())continue;
         const FVector D=Hero->GetActorLocation()-GetActorLocation();
         if(D.SizeSquared2D()>345.*345.||D.Z< -440.||D.Z>105.)continue;
         const bool Injured=Hero->IsDown()||Hero->IsStunned();

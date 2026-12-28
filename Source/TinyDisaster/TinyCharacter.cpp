@@ -6,6 +6,7 @@
 #include "TinyClimb.h"
 #include "DisasterManager.h"
 #include "TinyController.h"
+#include "HouseLife.h"
 #include "ExplorerVisual.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -95,6 +96,7 @@ void ATinyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(ATinyCharacter,Health);
     DOREPLIFETIME(ATinyCharacter,Stamina);
     DOREPLIFETIME(ATinyCharacter,WakeAt);
+    DOREPLIFETIME(ATinyCharacter,RespawnAt);
     DOREPLIFETIME(ATinyCharacter,StunUntil);
     DOREPLIFETIME(ATinyCharacter,Knockback);
     DOREPLIFETIME(ATinyCharacter,bGliding);
@@ -108,7 +110,7 @@ bool ATinyCharacter::Playing() const
 {
     const ATinyController* C=Cast<ATinyController>(Controller);
     const ATinyState* State=GetWorld()->GetGameState<ATinyState>();
-    return C && C->Screen==0 && State && !State->bLobby && State->DeliveredMask!=7;
+    return C && !C->InIntro() && C->Screen==0 && State && !State->bLobby && State->DeliveredMask!=7;
 }
 void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
 {
@@ -146,6 +148,8 @@ void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
     Key(EKeys::LeftShift,&ATinyCharacter::StartRunning,&ATinyCharacter::StopRunning);
     Key(EKeys::LeftControl,&ATinyCharacter::Duck,&ATinyCharacter::Stand);
     Key(EKeys::SpaceBar,&ATinyCharacter::DoJump,&ATinyCharacter::StopJumping);
+    Key(EKeys::LeftAlt,&ATinyCharacter::StartOrbit,&ATinyCharacter::EndOrbit);
+    Key(EKeys::RightAlt,&ATinyCharacter::StartOrbit,&ATinyCharacter::EndOrbit);
     Key(EKeys::V,&ATinyCharacter::ToggleView);
     Key(EKeys::E,&ATinyCharacter::Interact);
     Key(EKeys::H,&ATinyCharacter::Shoulder);
@@ -161,24 +165,76 @@ void ATinyCharacter::Strafe(const FInputActionValue& V)
 {
     if(Playing()&&CanAct())AddMovementInput(FRotator(0,GetControlRotation().Yaw+90,0).Vector(),V.Get<float>());
 }
-void ATinyCharacter::Turn(const FInputActionValue& V){if(Playing())AddControllerYawInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
-void ATinyCharacter::Look(const FInputActionValue& V){if(Playing())AddControllerPitchInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
+// Orbit the boom independently. Aiming, movement and held items keep the
+// previous world-space heading. Neither the server nor a remote observer
+// sees the local camera turn, even while carrying a second character.
+FRotator ATinyCharacter::GetBaseAimRotation() const
+{
+    // APawn normally consumes the cached camera POV, which follows the Alt
+    // orbit and may lag behind a turn by one frame. Use the same aim on both
+    // authorities, preserving replicated pitch on proxies with no controller.
+    return GetController()?GetControlRotation():Super::GetBaseAimRotation();
+}
+void ATinyCharacter::StartOrbit()
+{
+    if(!Playing()||bOrbit)return;
+    OrbitAngles=Boom->GetComponentRotation();
+    if(Boom->bUsePawnControlRotation)OrbitAngles=GetControlRotation();
+    Boom->bUsePawnControlRotation=false;
+    bOrbit=true;
+}
+
+void ATinyCharacter::EndOrbit(){bOrbit=false;}
+
+void ATinyCharacter::Turn(const FInputActionValue& V)
+{
+    if(!Playing())return;
+    const float Input=CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>();
+    if(bOrbit)OrbitAngles.Yaw=FRotator::NormalizeAxis(OrbitAngles.Yaw+Input);
+    else AddControllerYawInput(Input);
+}
+
+void ATinyCharacter::Look(const FInputActionValue& V)
+{
+    if(!Playing())return;
+    const float Input=CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>();
+    if(bOrbit)OrbitAngles.Pitch=FMath::Clamp(FRotator::NormalizeAxis(OrbitAngles.Pitch)+Input,-80.,80.);
+    else AddControllerPitchInput(Input);
+}
+
 void ATinyCharacter::DoJump()
 {
-    if(!Playing()||!CanAct()||Casualty||bExhausted||(Carry&&Carry->IsHeavy()))return;
-    if(GetCharacterMovement()->IsFalling())
+    if(!Playing()||IsDown()||IsStunned())return;
+    if(Climb->IsClimbing())
     {
-        JumpBuffer=GetVelocity().Z<0?.115f:0.f;
+        if(Climb->IsHanging())ServerMantle();
+        else if(Climb->IsOnLadder()||Climb->IsOnLine())ServerDismount();
         return;
     }
-    if(Climb->CanMantle())ServerMantle();
-    else Jump();
+    if(!CanAct()||Casualty||bExhausted||(Carry&&Carry->IsHeavy()))return;
+    if(GetCharacterMovement()->IsFalling())
+    {
+        // A second press asks to catch the next lip, never adds speed in midair.
+        JumpBuffer=GetVelocity().Z<0?.115f:0.f;
+        ServerMantle();
+        return;
+    }
+    Jump();
 }
+void ATinyCharacter::ServerDismount_Implementation()
+{
+    if(IsDown()||IsStunned())return;
+    if(Climb->Dismount()){CatchUntil=0.;JumpBuffer=0.f;}
+}
+
 void ATinyCharacter::ServerMantle_Implementation()
 {
     const auto* State=GetWorld()->GetGameState<ATinyState>();
-    if(!State || State->bLobby || State->DeliveredMask==7 || !CanAct() || Casualty || bExhausted || (Carry&&Carry->IsHeavy()))return;
-    if(GetCharacterMovement()->IsMovingOnGround()&&!Climb->IsClimbing()&&!Climb->TryMantle())Jump();
+    if(!State||State->bLobby||State->DeliveredMask==7||IsDown()||IsStunned()||Casualty||bExhausted||(Carry&&Carry->IsHeavy()))return;
+    if(Climb->IsHanging()){Climb->PullUp();return;}
+    if(!CanAct())return;
+    if(GetCharacterMovement()->IsFalling())CatchUntil=GetWorld()->GetTimeSeconds()+.48;
+    else if(GetCharacterMovement()->IsMovingOnGround())Climb->TryMantle();
 }
 void ATinyCharacter::Replay()
 {
@@ -193,7 +249,12 @@ void ATinyCharacter::ServerReplay_Implementation()
     auto* State=GetWorld()->GetGameState<ATinyState>();
     if(Mode&&State&&Seat==0&&State->DeliveredMask==7)Mode->StartExpedition();
 }
-void ATinyCharacter::Duck(){if(Playing()&&CanAct()&&!Casualty)Crouch();}
+void ATinyCharacter::Duck()
+{
+    if(!Playing())return;
+    if(Climb->IsHanging()){ServerDismount();return;}
+    if(CanAct()&&!Casualty)Crouch();
+}
 void ATinyCharacter::Stand(){UnCrouch();}
 void ATinyCharacter::StartRunning(){if(Playing()) Sprint(true);}
 void ATinyCharacter::StopRunning(){Sprint(false);}
@@ -229,6 +290,17 @@ void ATinyCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
     TickSurvival(Dt);
+    if(HasAuthority()&&CatchUntil>0.)
+    {
+        auto* Move=GetCharacterMovement();
+        const double Now=GetWorld()->GetTimeSeconds();
+        if(Now>CatchUntil||!Move->IsFalling()||bGliding||!CanAct())CatchUntil=0.;
+        else if(Now>=NextAirProbe)
+        {
+            NextAirProbe=Now+.033;
+            if(Climb->TryCatch()){CatchUntil=0.;JumpBuffer=0.f;}
+        }
+    }
     if(LastSeat!=Seat){LastSeat=Seat; Explorer->SetStyle(Seat);}
     if(bLastCarry!=(Carry!=nullptr))
     {
@@ -242,6 +314,13 @@ void ATinyCharacter::Tick(float Dt)
     if(IsValid(Carry) && Carry->Holder==this)Carry->Follow();
     if(IsLocallyControlled())
     {
+        if(!Boom->bUsePawnControlRotation)
+        {
+            if(!Playing())bOrbit=false;
+            if(!bOrbit)OrbitAngles=FMath::RInterpTo(OrbitAngles,GetControlRotation(),Dt,16.f);
+            Boom->SetWorldRotation(OrbitAngles);
+            if(!bOrbit&&OrbitAngles.Equals(GetControlRotation(),.15f))Boom->bUsePawnControlRotation=true;
+        }
         if(VacuumSlot>=0)
         {
             if(auto* Robot=ADisasterManager::Find(GetWorld()))
@@ -261,8 +340,24 @@ void ATinyCharacter::Tick(float Dt)
             }
         }
         if(bPressed)HeldTime+=Dt;
-        const float Eye=(IsDown()||IsStunned())&&!Carrier?-28:(bFirstPerson?(bIsCrouched?39:68):(bGliding?113:(bIsCrouched?52:69)));
-        if(!bFirstPerson)Boom->TargetArmLength=FMath::FInterpTo(Boom->TargetArmLength,bGliding?590.f:388.f,Dt,6.f);
+        const bool Pinned=VacuumSlot==-2||(!IsDown()&&GetCharacterMovement()->MovementMode==MOVE_None&&!Climb->IsClimbing()&&
+            [this](){auto* Hazard=ADisasterManager::Find(GetWorld());return Hazard&&Hazard->Life->Pinned==this;}());
+        const float Eye=Pinned?35:(IsDown()||IsStunned())&&!Carrier?-28:(bFirstPerson?(bIsCrouched?39:68):(bGliding?113:(bIsCrouched?52:69)));
+        if(!bFirstPerson)Boom->TargetArmLength=FMath::FInterpTo(Boom->TargetArmLength,bGliding?565.f:(Pinned?610.f:(Climb->IsOnLine()?323.f:388.f)),Dt,6.f);
+        const float Injury=IsDead()?1.f:IsDown()?.78f:IsStunned()?.53f:FMath::Clamp((36.f-Health)/68.f,0.f,.47f);
+        InjuryBlend=FMath::FInterpTo(InjuryBlend,Injury,Dt,IsDead()?2.f:5.f);
+        auto& Fx=Camera->PostProcessSettings;
+        Fx.bOverride_VignetteIntensity=Fx.bOverride_ColorSaturation=Fx.bOverride_SceneColorTint=true;
+        Fx.VignetteIntensity=.82f;
+        Fx.ColorSaturation=FVector4(.42,.36,.36,0.);
+        Fx.SceneColorTint=IsDead()?FLinearColor(.03f,.03f,.04f):FLinearColor(.93f,.59f,.48f);
+        Camera->PostProcessBlendWeight=InjuryBlend;
+        const double Now=GetWorld()->GetTimeSeconds();
+        if(Injury>.15f&&!IsDead()&&Now>LastBreath)
+        {
+            LastBreath=Now+FMath::FRandRange(1.8f,2.3f);
+            TinyAudio::At(this,TEXT("HouseRumble"),.15f+.28f*Injury);
+        }
         const float Pace=GetVelocity().Size2D();
         const bool Grounded=GetCharacterMovement()->IsMovingOnGround();
         const float Run=FMath::Clamp((Pace-400.f)/340.f,0.f,1.f);
@@ -318,18 +413,27 @@ void ATinyCharacter::Tick(float Dt)
                 if(Speed>15)It->Body->AddImpulseAtLocation(Normal*It->Mass*FMath::Min(Speed*.44,220.)*FMath::Min(Dt*22.,1.),Nearest);
             }
         }
-        StepDistance+=Dt*GetVelocity().Size2D();
-        if(StepDistance>(bIsCrouched?95:145))
-        {
-            StepDistance=0;
-            bAltStep=!bAltStep;
-            const FVector P=GetActorLocation();
-            const bool Rug=P.Z<240 && ((P.X>-2916 && P.X<3888 && P.Y>-4068 && P.Y<3744)
-                || (P.X>-21014 && P.X<-15577 && P.Y>-6969 && P.Y<-2232) || ATinyState::AtBase(P));
-            TinyAudio::At(this,Rug?(bAltStep?TEXT("StepRug1"):TEXT("StepRug2")):
-                (bAltStep?TEXT("StepWood1"):TEXT("StepWood2")),bIsCrouched?.19f:(Rug?.42f:.58f));
-        }
     }
+}
+
+// Feet trigger samples when the animation crosses heel strike. The movement
+// component's current floor identifies the surface without another trace.
+void ATinyCharacter::LandFoot(bool bLeft,float Weight)
+{
+    const auto* Move=GetCharacterMovement();
+    if(!Move->IsMovingOnGround()||!CanAct())return;
+    const FVector P=GetActorLocation();
+    const bool Rug=P.Z<240&&((P.X>-2916&&P.X<3888&&P.Y>-4068&&P.Y<3744)
+        ||(P.X>-21014&&P.X<-15577&&P.Y>-6969&&P.Y<-2232)||ATinyState::AtBase(P));
+    const auto* Base=Move->CurrentFloor.HitResult.GetComponent();
+    const bool Loose=Base&&Base->IsSimulatingPhysics();
+    const bool Soft=Rug||(P.Y<-5000&&P.X>-4300&&P.X<3600&&P.Z>1300);
+    const TCHAR* Clip=Loose?TEXT("Impact"):Soft?(bLeft?TEXT("StepRug1"):TEXT("StepRug2")):
+        (bLeft?TEXT("StepWood1"):TEXT("StepWood2"));
+    const float Intensity=FMath::FRandRange(.72f,.99f)*Weight;
+    TinyAudio::At(this,Clip,Intensity*(bIsCrouched?.10f:(Loose?.21f:Soft?.25f:.34f)));
+    if(!bIsCrouched&&Weight>.9f&&FMath::FRand()<.17f)
+        TinyAudio::At(this,TEXT("HouseCloth"),.065f*Intensity);
 }
 bool ATinyCharacter::CanJumpInternal_Implementation() const
 {
@@ -340,6 +444,7 @@ void ATinyCharacter::OnJumped_Implementation()
     Super::OnJumped_Implementation();
     if(HasAuthority())
     {
+        CatchUntil=GetWorld()->GetTimeSeconds()+.84;
         Stamina=FMath::Max(0.f,Stamina-9.f);
         RegenAfter=GetWorld()->GetTimeSeconds()+.75;
     }
@@ -347,6 +452,7 @@ void ATinyCharacter::OnJumped_Implementation()
 }
 void ATinyCharacter::Landed(const FHitResult& Hit)
 {
+    CatchUntil=0.;
     const float Speed=float(-GetVelocity().Z);
     if(HasAuthority())
     {
@@ -382,12 +488,15 @@ ATinyItem* ATinyCharacter::Target() const
 }
 void ATinyCharacter::Interact()
 {
+    if(auto* C=Cast<ATinyController>(GetController());C&&C->SkipIntro())return;
     if(Playing())ServerAction();
 }
 void ATinyCharacter::ServerAction_Implementation()
 {
     auto* State=GetWorld()->GetGameState<ATinyState>();
-    if(!State||State->bLobby||State->DeliveredMask==7||Climb->IsClimbing()||IsDown()||IsStunned())return;
+    if(!State||State->bLobby||State->DeliveredMask==7||IsDown()||IsStunned())return;
+    if(Climb->IsHanging()){Climb->PullUp();return;}
+    if(Climb->IsClimbing())return;
     if(Casualty){SetDown();return;}
     if(auto* Danger=ADisasterManager::Find(GetWorld()))
         if(Danger->Intervene(this)||Danger->IsTrapped(this))return;
@@ -398,6 +507,7 @@ void ATinyCharacter::ServerAction_Implementation()
     if(!Carry&&Pack->Interact())return;
     if(Carry&&Carry->IsHeavy()){Drop(false,false);return;}
     if(Climb->TryClimb())return;
+    if(!Carry&&!Target()&&Climb->TryMantle())return;
     if(Carry)Drop(false,false);
     else if(auto* Item=Target())ServerUse(Item);
 }

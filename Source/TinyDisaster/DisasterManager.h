@@ -19,6 +19,7 @@ struct FVacuumPassenger
     GENERATED_BODY()
     UPROPERTY() TObjectPtr<ATinyCharacter> Hero = nullptr;
     UPROPERTY() uint8 Struggles = 0;
+    UPROPERTY() uint8 Pattern = 0;
     UPROPERTY() int32 Position = 0;
 };
 
@@ -29,6 +30,10 @@ class TINYDISASTER_API ADisasterManager : public AActor
     GENERATED_BODY()
 public:
     ADisasterManager();
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class UPopSet> SetDressing;
+    void Struggle(ATinyCharacter* Hero,int Key);
+    int EscapeKey(const ATinyCharacter* Hero) const;
+    bool DrawingIn(const ATinyCharacter* Hero) const;
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UHouseLife> Life;
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
