@@ -46,6 +46,8 @@ private:
     float Motion = 0.f;
     float Run = 0.f;
     float Air = 0.f;
+    float Bank = 0.f, LandWeight = 0.f;
+    double PreviousVerticalSpeed = 0.;
     float Rest = 0.f;
     float Hold = 0.f;
     float ClimbWeight=0.f, ClimbPhase=0.f;

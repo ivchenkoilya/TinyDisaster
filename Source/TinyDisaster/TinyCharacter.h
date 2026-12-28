@@ -44,6 +44,7 @@ public:
     UFUNCTION(Server,Reliable) void ServerAction();
     UFUNCTION(Server,Reliable) void ServerMantle();
     UFUNCTION(Server,Reliable) void ServerReplay();
+    UFUNCTION(Client,Reliable) void ClientVacuumSeat(int32 Slot,FVector Position);
     void Replay();
     void Sprint(bool bActive);
 private:
@@ -62,10 +63,14 @@ private:
     bool Playing() const;
     float HeldTime=0, StepDistance=0;
     float Stride=0, Bob=0, Landing=0;
+    float JumpBuffer=0;
+    double LastHalf=0;
+    bool bHiddenNearWall=false;
     double StableFloorZ=0;
     bool bOnProp=false;
     bool bPressed=false,bAltStep=false;
     int32 LastSeat=-1;
     bool bLastCarry=false;
     double NextUse=0;
+    int32 VacuumSlot=INDEX_NONE;
 };

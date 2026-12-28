@@ -201,6 +201,12 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Motion = FMath::FInterpTo(Motion, FMath::Clamp(Speed / 110.f, 0.f, 1.f), Dt, 13.f);
     Run = FMath::FInterpTo(Run, FMath::Clamp((Speed - 340.f) / 320.f, 0.f, 1.f), Dt, 9.f);
     Air = FMath::FInterpTo(Air, bAirborne ? 1.f : 0.f, Dt, 12.f);
+    const float SideSpeed=FVector::DotProduct(Velocity,Hero->GetActorRightVector());
+    Bank=FMath::FInterpTo(Bank,FMath::Clamp(SideSpeed/550.f,-1.f,1.f)*(1.f-Cling),Dt,9.f);
+    if(!bAirborne && PreviousVerticalSpeed < -185.)
+        LandWeight=FMath::Clamp(float(-PreviousVerticalSpeed/535.),0.f,1.f);
+    PreviousVerticalSpeed=Velocity.Z;
+    LandWeight=FMath::FInterpTo(LandWeight,0.f,Dt,11.f);
     Rest = FMath::Fmod(Rest + Dt * 2.8f, 2.f * UE_PI);
     const bool bReverse = FVector::DotProduct(Velocity, Hero->GetActorForwardVector()) < -.3 * Speed;
     const float Stride = FMath::Lerp(FMath::Lerp(205.f, 340.f, Run), 94.f, LowWeight);
@@ -219,6 +225,8 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Center.Z += .4 * (1.f - Motion) * FMath::Sin(Rest) - StandHeight;
     Center.Z-=Cling*(8.f+Push*15.f+2.7f*FMath::Cos(Cycle*2.f));
     Center.X+=Cling*3.f;
+    Center.Z-=LandWeight*3.5f;
+    Center.Y+=Bank*1.85f;
     Body->SetRelativeLocation(Center - Origin);
 
     // Restore imported parent axes from sampled component-space rotation offsets.
@@ -246,7 +254,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         static const FName HeadName(TEXT("Head"));
         if (TorsoMask[I])
         {
-            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f),0,0).Quaternion() * Delta;
+            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f)-4.f*LandWeight,0,Bank*3.2f).Quaternion() * Delta;
         }
         if (Joints[Joint] == HeadName)
         {

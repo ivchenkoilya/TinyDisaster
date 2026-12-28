@@ -41,10 +41,21 @@ void ATinyMode::InitGameState()
 void ATinyMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& Id,FString& Error)
 {
     Super::PreLogin(Options,Address,Id,Error);
+    if(!Error.IsEmpty())return;
+    if(const auto* State=GetGameState<ATinyState>();State && State->DeliveredMask==7)
+    {
+        Error=TEXT("Expedition finished");
+        return;
+    }
     if(Seats.Num()>=4)Error=TEXT("Room full");
 }
 void ATinyMode::PostLogin(APlayerController* NewPlayer)
 {
+    if(const auto* State=GetGameState<ATinyState>();State && State->DeliveredMask==7)
+    {
+        GameSession->KickPlayer(NewPlayer,FText::FromString(TEXT("Expedition finished")));
+        return;
+    }
     int32 Seat=0;
     while(Seats.FindKey(Seat))++Seat;
     if(Seat>=4){GameSession->KickPlayer(NewPlayer,FText::FromString(TEXT("Room full")));return;}

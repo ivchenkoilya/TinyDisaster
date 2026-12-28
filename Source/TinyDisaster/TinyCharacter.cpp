@@ -21,6 +21,8 @@
 
 ATinyCharacter::ATinyCharacter()
 {
+    // Even a player at the opposite end of the room can own a visible item.
+    bAlwaysRelevant=true;
     PrimaryActorTick.bCanEverTick=true;
     GetCapsuleComponent()->InitCapsuleSize(34,90);
     auto* Move=GetCharacterMovement();
@@ -28,10 +30,11 @@ ATinyCharacter::ATinyCharacter()
     Move->SetCrouchedHalfHeight(57);
     Move->MaxWalkSpeed=420;
     Move->MaxWalkSpeedCrouched=215;
-    Move->BrakingDecelerationWalking=1800;
+    Move->BrakingDecelerationWalking=2150;
+    Move->MaxAcceleration=2650;
     Move->MaxStepHeight=42;
     Move->JumpZVelocity=490;
-    Move->AirControl=.36f;
+    Move->AirControl=.46f;
     Move->Mass=62;
     Move->StandingDownwardForceScale=0;
     Move->bIgnoreBaseRotation=true;
@@ -51,10 +54,10 @@ ATinyCharacter::ATinyCharacter()
     Boom->TargetArmLength=388;
     Boom->TargetOffset=FVector(0,0,69);
     Boom->SocketOffset=FVector(0,34,6);
-    Boom->ProbeSize=10;
+    Boom->ProbeSize=14;
     Boom->bEnableCameraLag=true;
-    Boom->CameraLagSpeed=14;
-    Boom->CameraLagMaxDistance=48;
+    Boom->CameraLagSpeed=17;
+    Boom->CameraLagMaxDistance=35;
     Boom->bUseCameraLagSubstepping=true;
     Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
     Camera->SetupAttachment(Boom,USpringArmComponent::SocketName);
@@ -81,7 +84,8 @@ void ATinyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 bool ATinyCharacter::Playing() const
 {
     const ATinyController* C=Cast<ATinyController>(Controller);
-    return C && C->Screen==0;
+    const ATinyState* State=GetWorld()->GetGameState<ATinyState>();
+    return C && C->Screen==0 && State && !State->bLobby && State->DeliveredMask!=7;
 }
 void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
 {
@@ -138,14 +142,26 @@ void ATinyCharacter::Look(const FInputActionValue& V){if(Playing())AddController
 void ATinyCharacter::DoJump()
 {
     if(!Playing()||Climb->IsClimbing())return;
+    if(GetCharacterMovement()->IsFalling())
+    {
+        JumpBuffer=GetVelocity().Z<0?.115f:0.f;
+        return;
+    }
     if(Climb->CanMantle())ServerMantle();
     else Jump();
 }
 void ATinyCharacter::ServerMantle_Implementation()
 {
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(!State || State->bLobby || State->DeliveredMask==7)return;
     if(GetCharacterMovement()->IsMovingOnGround()&&!Climb->IsClimbing()&&!Climb->TryMantle())Jump();
 }
-void ATinyCharacter::Replay(){if(Playing())ServerReplay();}
+void ATinyCharacter::Replay()
+{
+    const auto* PC=Cast<ATinyController>(Controller);
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(PC && !PC->Screen && PC->IsRoomHost() && State && State->DeliveredMask==7)ServerReplay();
+}
 void ATinyCharacter::ServerReplay_Implementation()
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>();
@@ -173,6 +189,16 @@ void ATinyCharacter::ToggleView()
     bUseControllerRotationYaw=bFirstPerson || Carry;
     GetCharacterMovement()->bOrientRotationToMovement=!bUseControllerRotationYaw;
 }
+void ATinyCharacter::ClientVacuumSeat_Implementation(int32 Slot,FVector Position)
+{
+    if(HasAuthority())return;
+    VacuumSlot=Slot;
+    auto* Move=GetCharacterMovement();
+    Move->StopMovementImmediately();
+    SetActorLocation(Position,false,nullptr,ETeleportType::TeleportPhysics);
+    if(Slot==INDEX_NONE)Move->SetMovementMode(MOVE_Falling);
+    else Move->DisableMovement();
+}
 void ATinyCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -189,6 +215,24 @@ void ATinyCharacter::Tick(float Dt)
     if(IsValid(Carry) && Carry->Holder==this)Carry->Follow();
     if(IsLocallyControlled())
     {
+        if(VacuumSlot!=INDEX_NONE)
+        {
+            if(auto* Robot=ADisasterManager::Find(GetWorld()))
+            {
+                if(GetCharacterMovement()->MovementMode!=MOVE_None)GetCharacterMovement()->DisableMovement();
+                SetActorLocation(Robot->PassengerPosition(VacuumSlot),false,nullptr,ETeleportType::TeleportPhysics);
+            }
+            else ClientVacuumSeat_Implementation(INDEX_NONE,GetActorLocation());
+        }
+        if(JumpBuffer>0)
+        {
+            JumpBuffer-=Dt;
+            if(GetCharacterMovement()->IsMovingOnGround())
+            {
+                JumpBuffer=0;
+                if(Playing()&&!Climb->IsClimbing())Jump();
+            }
+        }
         if(bPressed)HeldTime+=Dt;
         const float Eye=bFirstPerson?(bIsCrouched?39:68):(bIsCrouched?52:69);
         const float Pace=GetVelocity().Size2D();
@@ -198,7 +242,7 @@ void ATinyCharacter::Tick(float Dt)
         if(Grounded)Stride=FMath::Fmod(Stride+Dt*Pace*2.f*UE_PI/StrideLength,2.f*UE_PI);
         Bob=FMath::FInterpTo(Bob,Grounded?FMath::Clamp(Pace/420.f,0.f,1.f)*(1.f+.65f*Run):0.f,Dt,11.f);
         Landing=FMath::FInterpTo(Landing,0.f,Dt,12.f);
-        const double Amplitude=Bob*(bFirstPerson?1.25:1.85);
+        const double Amplitude=Bob*(bFirstPerson?.82:1.65);
         Boom->SocketOffset=FVector(0,(bFirstPerson?0.:34.)+.73*Amplitude*FMath::Sin(Stride),
             (bFirstPerson?0.:6.)-Amplitude*FMath::Cos(2*Stride)-Landing);
         // Filter sub-centimetre solver motion on a resting rigid body even
@@ -209,10 +253,25 @@ void ATinyCharacter::Tick(float Dt)
         if(!bOnProp || !OnProp || FMath::Abs(Height-StableFloorZ)>4.)StableFloorZ=Height;
         else if(FMath::Abs(Height-StableFloorZ)>.6)StableFloorZ=FMath::FInterpTo(StableFloorZ,Height,Dt,7.);
         bOnProp=OnProp;
-        const double Pivot=FMath::FInterpTo(Boom->TargetOffset.Z,double(Eye),Dt,13.);
+        // First person has no spring-arm lag. Offset a change of capsule
+        // height for one frame, then settle at the new eye level.
+        const double Half=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const double Delta=(bFirstPerson && LastHalf>0.)?LastHalf-Half:0.;
+        LastHalf=Half;
+        const double Pivot=FMath::FInterpTo(Boom->TargetOffset.Z+Delta,double(Eye),Dt,16.);
         Boom->TargetOffset.Z=OnProp?Eye+StableFloorZ-Height:Pivot;
+        const double Arm=FVector::Distance(Camera->GetComponentLocation(),GetActorLocation()+Boom->TargetOffset);
+        const bool NearWall=!bFirstPerson&&Boom->IsCollisionFixApplied()&&Arm<(bHiddenNearWall?88.:65.);
+        if(NearWall!=bHiddenNearWall)
+        {
+            bHiddenNearWall=NearWall;
+            Explorer->SetFirstPerson(bFirstPerson||NearWall);
+        }
         if(auto* PC=Cast<ATinyController>(Controller))
-            Camera->SetFieldOfView(bFirstPerson?PC->FOV:86);
+        {
+            const float BaseFOV=bFirstPerson?PC->FOV:FMath::Clamp(PC->FOV-4.f,70.f,106.f);
+            Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,BaseFOV+(Grounded?Run*2.4f:0.f),Dt,7.f));
+        }
     }
     if(GetCharacterMovement()->IsMovingOnGround() && GetVelocity().Size2D()>20)
     {
@@ -237,7 +296,8 @@ void ATinyCharacter::Tick(float Dt)
             StepDistance=0;
             bAltStep=!bAltStep;
             const FVector P=GetActorLocation();
-            const bool Rug=P.X>-2916 && P.X<3888 && P.Y>-4068 && P.Y<3744;
+            const bool Rug=P.Z<240 && ((P.X>-2916 && P.X<3888 && P.Y>-4068 && P.Y<3744)
+                || (P.X>-21014 && P.X<-15577 && P.Y>-6969 && P.Y<-2232) || ATinyState::AtBase(P));
             TinyAudio::At(this,Rug?(bAltStep?TEXT("StepRug1"):TEXT("StepRug2")):
                 (bAltStep?TEXT("StepWood1"):TEXT("StepWood2")),bIsCrouched?.19f:(Rug?.42f:.58f));
         }
@@ -280,7 +340,7 @@ void ATinyCharacter::Interact()
 void ATinyCharacter::ServerAction_Implementation()
 {
     auto* State=GetWorld()->GetGameState<ATinyState>();
-    if(!State||State->bLobby||Climb->IsClimbing())return;
+    if(!State||State->bLobby||State->DeliveredMask==7||Climb->IsClimbing())return;
     if(auto* Danger=ADisasterManager::Find(GetWorld()))
         if(Danger->Intervene(this)||Danger->IsTrapped(this))return;
     if(GetCharacterMovement()->MovementMode==MOVE_None)return;
@@ -292,6 +352,8 @@ void ATinyCharacter::ServerAction_Implementation()
 }
 void ATinyCharacter::ServerUse_Implementation(ATinyItem* Item)
 {
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(!State||State->bLobby||State->DeliveredMask==7)return;
     if(!IsValid(Item)||Carry||Item->Holder||GetWorld()->GetTimeSeconds()<NextUse||Target()!=Item)return;
     if(GetCharacterMovement()->MovementMode==MOVE_None)return;
     NextUse=GetWorld()->GetTimeSeconds()+.15;

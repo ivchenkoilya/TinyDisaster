@@ -12,8 +12,14 @@
 
 USoundBase* TinyAudio::Find(const TCHAR* Clip)
 {
+    static TMap<FName,TWeakObjectPtr<USoundBase>> Clips;
+    const FName Name(Clip);
+    if(const auto* Existing=Clips.Find(Name))
+        if(USoundBase* Sound=Existing->Get())return Sound;
     const FString Path=FString::Printf(TEXT("/Game/Audio/%s.%s"),Clip,Clip);
-    return LoadObject<USoundBase>(nullptr,*Path);
+    USoundBase* Sound=LoadObject<USoundBase>(nullptr,*Path);
+    if(Sound)Clips.Add(Name,Sound);
+    return Sound;
 }
 void TinyAudio::At(AActor* Source,const TCHAR* Clip,float Volume)
 {

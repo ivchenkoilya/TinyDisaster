@@ -1,4 +1,4 @@
-param([string]$Engine="C:\Program Files\Epic Games\UE_5.9\Engine", [switch]$Game, [switch]$Package, [string]$Archive)
+param([string]$Engine="C:\Program Files\Epic Games\UE_5.9\Engine", [switch]$Game, [switch]$Package, [string]$Archive, [switch]$Shipping)
 $ErrorActionPreference='Stop'
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
 $Base = Split-Path -Parent $Root
@@ -18,14 +18,20 @@ if ($Root -match '[^\x00-\x7f]'){
     $Project="$AliasPath\$(Split-Path -Leaf $Root)\TinyDisaster.uproject"
 }
 try{
+    $Config=if($Shipping){'Shipping'}else{'Development'}
     $Targets=if($Package){'TinyDisasterEditor','TinyDisaster'}elseif($Game){'TinyDisaster'}else{'TinyDisasterEditor'}
     foreach($Target in $Targets){
-        & "$Engine\Build\BatchFiles\Build.bat" $Target Win64 Development "-Project=$Project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=5 -NoUBA
+        $TargetConfig=if($Target -eq 'TinyDisasterEditor'){'Development'}else{$Config}
+        & "$Engine\Build\BatchFiles\Build.bat" $Target Win64 $TargetConfig "-Project=$Project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=5 -NoUBA
         if($LASTEXITCODE){throw "$Target compilation failed ($LASTEXITCODE)"}
     }
     if($Package){
-        if(!$Archive){$Archive=Join-Path (Split-Path $Project) 'Saved\Release'}
-        & "$Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$Project" -noP4 -installed -platform=Win64 -clientconfig=Development -skipbuild -nocompileeditor -unattended -utf8output -cook -stage -pak -iostore -compressed -archive "-archivedirectory=$Archive" -map=/Game/Maps/LivingRoom
+        if(!$Archive){
+            $OutputName=if($Shipping){'TheBeginning'}else{'Release'}
+            $Archive=Join-Path (Split-Path $Project) "Saved\$OutputName"
+        }
+        $Extra=if($Shipping){@('-nodebuginfo','-prereqs')}else{@()}
+        & "$Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$Project" -noP4 -installed -platform=Win64 "-clientconfig=$Config" -skipbuild -nocompileeditor -unattended -utf8output -cook -stage -pak -iostore -compressed -archive "-archivedirectory=$Archive" -map=/Game/Maps/LivingRoom @Extra
         if($LASTEXITCODE){throw "Packaging failed ($LASTEXITCODE)"}
     }
 } finally {

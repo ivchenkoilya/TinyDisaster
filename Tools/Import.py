@@ -156,6 +156,9 @@ def mesh(path,room):
         return max(v.x,v.y,v.z)
     assert extent(obj)>=minimum,(path.stem,extent(obj))
     print('TD bounds',obj.get_bounds().origin,obj.get_bounds().box_extent)
+    if path.stem=='LivingShell':
+        b=obj.get_bounds().box_extent
+        assert abs(b.x/8712-1)<.04 and abs(b.y/20952-1)<.04,'Unexpected shell scale'
     if path.stem=='Apartment':assert abs(obj.get_bounds().box_extent.x-8712)<1,'Unexpected apartment scale'
     if path.stem=='ReadingTable':assert abs(obj.get_bounds().box_extent.y-2016)<2,'Unexpected table scale'
     slots=list(obj.get_editor_property('static_materials'))
@@ -178,6 +181,25 @@ def mesh(path,room):
         print('TD collisions',path.stem,meshes.get_simple_collision_count(obj))
     lib.save_loaded_asset(obj,False)
 if stage in ['all','surfaces','room','polish','finish','maps','domestic']:surfaces()
+if stage in ('all','release'):
+    for diffuse in sorted((root/'Workshop').glob('Tool_*_D.jpg')):
+        name=diffuse.stem[:-2]
+        mat=newmat('M_'+name)
+        for k,y,kind,compression in [('D',-400,'COLOR','DEFAULT'),('MR',0,'MASKS','MASKS'),('N',400,'NORMAL','NORMALMAP')]:
+            path=diffuse.parent/(name+'_'+k+'.jpg')
+            tex=ingest(path,'/Game/Textures')
+            setp(tex,srgb=k=='D',compression_settings=getattr(u.TextureCompressionSettings,'TC_'+compression))
+            if k=='N':setp(tex,flip_green_channel=True)
+            lib.save_loaded_asset(tex,False)
+            t=matnode(mat,'TextureSample',-600,y,texture=tex,sampler_type=getattr(u.MaterialSamplerType,'SAMPLERTYPE_'+kind))
+            if k=='MR':
+                send(t,'ROUGHNESS','G')
+                send(t,'METALLIC','B')
+            else:send(t,'NORMAL' if k=='N' else 'BASE_COLOR','RGB')
+        mel.set_material_usage(mat,u.MaterialUsage.MATUSAGE_NANITE)
+        lib.save_loaded_asset(mat,False)
+    mesh(root/'Workshop'/'BenchDetail.fbx',True)
+    mesh(root/'Decor'/'LivedIn.fbx',True)
 if stage in ['all','wide','domestic','windows']:
     for f in sorted((root/'Wide'/'Parts').glob('*.fbx')):
         if f.stem=='ApartmentWide' or (stage=='windows' and f.stem not in ('Voile','LivingShell')):continue

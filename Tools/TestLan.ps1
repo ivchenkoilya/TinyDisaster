@@ -1,4 +1,9 @@
-param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition)
+param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest)
+if($Guest){
+    if($Expedition -or $Reconnect -or ($PSBoundParameters.ContainsKey('Clients') -and $Clients -ne 1)){throw 'Guest check requires exactly one client and no other scenario'}
+    $Clients=1
+}
+if($Reconnect -and ($Expedition -or $Clients -ne 3)){throw 'Reconnect check requires three original clients without -Expedition'}
 if($Expedition -and $Clients -ne 3){throw 'Expedition check requires three clients'}
 $ErrorActionPreference='Stop'
 if($Clients -lt 1 -or $Clients -gt 3){throw 'Choose 1 to 3 clients'}
@@ -10,16 +15,34 @@ if(!$Game){
   $Game="C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
   $Prefix='"'+$Root+'\TinyDisaster.uproject" '
 }
-$RunId=Get-Date -Format 'yyyyMMddHHmmss'
+$RunId=(Get-Date -Format 'yyyyMMddHHmmssfff')+"-$PID"
 $Processes=@()
 $Records=@()
 try {
-    foreach($I in 0..$Clients){
+    $LastClient=$Clients+[int]$Reconnect.IsPresent
+    foreach($I in 0..$LastClient){
+        if($I -gt $Clients){
+            $Deadline=(Get-Date).AddSeconds(85)
+            $Ready=$false
+            while((Get-Date) -lt $Deadline -and !$Processes[0].HasExited){
+                if(Select-String -LiteralPath $Records[0] -Pattern 'TD reconnect vacant seat=3 mask=1 items=34' -Quiet){
+                    $Ready=$true
+                    break
+                }
+                Start-Sleep -Milliseconds 250
+            }
+            if(!$Ready){throw "Host did not release seat and item. See $($Records[0])"}
+        }
         $Url=if($I -eq 0){'/Game/Maps/LivingRoom?listen?Room'}else{"127.0.0.1:$Port"}
         $Log=Join-Path $Out "$RunId-$I.log"
         $Records+=$Log
         $Line=$Prefix+$Url+' -game -TDLan -nosound -nullrhi -unattended -NoLiveCoding -NoCrashDialog -NoSplash -NoShaderCompile -NoP4 -multihome=127.0.0.1 -port='+$Port+' -ModelContextProtocolPort='+(39700+$I)+' -ExecCmds="t.MaxFPS 45" -abslog="'+$Log+'"'
         if($Expedition){$Line=$Line.Replace('-TDLan','-TDNetTest')}
+        if($Guest){$Line=$Line.Replace('-TDLan','-TDNetTest -TDGuest -forcelogflush')}
+        if($Reconnect){
+            $Line=$Line.Replace('-TDLan','-TDNetTest -TDReconnect -forcelogflush')
+            if($I -gt $Clients){$Line+=' -TDReplacement'}
+        }
         $Proc=Start-Process -FilePath $Game -ArgumentList $Line -PassThru -WindowStyle Hidden
         $Processes+=$Proc
         if($I -eq 0){
@@ -37,10 +60,38 @@ try {
 }
 foreach($Log in $Records){
     Write-Host $Log
-    Select-String -Path $Log -Pattern 'TD (screen|check|layout|login|logout|pickup|release|launched)|NetworkFailure|Fatal error' | Select-Object -ExpandProperty Line
+    Select-String -Path $Log -Pattern 'TD (screen|check|layout|login|logout|pickup|release|launched|reconnect|guest|net FAIL)|NetworkFailure|Fatal error' | Select-Object -ExpandProperty Line
 }
 if(!(Select-String -Path $Records[0] -Pattern ('players='+($Clients+1)) -Quiet)){throw 'Room did not fill'}
-if($Expedition){
+if($Guest){
+    foreach($I in 0,1){
+        $Log=$Records[$I]
+        if(Select-String -LiteralPath $Log -Pattern 'TD net FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
+        $Expected="TD guest PASS seat=$I calls="+(9*$I)+" mask=1 items=34"
+        if(!(Select-String -LiteralPath $Log -Pattern $Expected -Quiet)){throw "Guest interaction not confirmed in $Log"}
+    }
+    $Actions=(Select-String -LiteralPath $Records[1] -Pattern 'TD guest E #\d+ action=(\w+)').Matches | ForEach-Object {$_.Groups[1].Value}
+    if(($Actions -join ',') -ne 'ladder,escape,escape,escape,escape,escape,escape,pickup,deposit'){throw 'Unexpected guest E sequence'}
+    Write-Host 'TD guest validated client ladder, six escape presses, pickup and deposit'
+}elseif($Reconnect){
+    if(!(Select-String -LiteralPath $Records[0] -Pattern 'TD logout players=3' -Quiet)){throw 'Missing disconnect'}
+    $Vacated=0
+    $Seats=foreach($Log in $Records){
+        if(Select-String -LiteralPath $Log -Pattern 'TD net FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
+        if(Select-String -LiteralPath $Log -Pattern 'TD reconnect depart seat=3 mask=1 held=2 items=34' -Quiet){
+            $Vacated++
+            continue
+        }
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD reconnect PASS seat=([0-3]) replacement=([01]) mask=3 items=33 round=1\b'|Select-Object -Last 1
+        if(!$Pass){throw "Reconnect not confirmed in $Log"}
+        $Seat=$Pass.Matches[0].Groups[1].Value
+        $IsReplacement=$Pass.Matches[0].Groups[2].Value -eq '1'
+        if($IsReplacement -ne ($Log -eq $Records[-1]) -or $IsReplacement -ne ($Seat -eq '3')){throw "Invalid replacement in $Log"}
+        $Seat
+    }
+    if($Vacated -ne 1 -or ($Seats|Sort-Object -Unique).Count -ne 4){throw 'Duplicate or missing player'}
+    Write-Host 'TD reconnect validated four unique seats, one dropped item and two deliveries'
+}elseif($Expedition){
     if(!(Select-String -Path $Records[0] -Pattern 'TD net rescue helper=1 freedSeat=0' -Quiet)){throw 'Rescue failed'}
     $Seats=foreach($Log in $Records){
         $Pass=Select-String -Path $Log -Pattern 'TD net PASS seat=([0-3]) seen=8191 mask=7' | Select-Object -Last 1

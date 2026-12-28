@@ -38,6 +38,7 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Disasters") EDisasterPhase Phase = EDisasterPhase::Docked;
     float Remaining() const;
     bool IsTrapped(const ATinyCharacter* Hero) const;
+    FVector PassengerPosition(int32 Slot) const;
     bool CanRescue(const ATinyCharacter* Hero) const;
     float EscapeProgress(const ATinyCharacter* Hero) const;
     bool Intervene(ATinyCharacter* Hero);
@@ -63,6 +64,9 @@ private:
     int32 Leg = 0;
     float Spin = 0;
     float Speed = 0;
+    double BlockedAt = -1.;
+    double LastProbe = -1.;
+    double NextCleanup = 0.;
     bool bManualOnly = false;
     bool bActive = false;
     bool bQuick = false;
@@ -73,7 +77,8 @@ private:
     double Clock() const;
     void Enter(EDisasterPhase NewPhase, float Seconds);
     void Plan();
-    bool Clear(const FVector& A, const FVector& B) const;
+    bool Clear(const FVector& A, const FVector& B, double Margin = 94.) const;
+    bool Reroute();
     void Drive(float Dt);
     void Suction(float Dt);
     void Release(int32 Index);

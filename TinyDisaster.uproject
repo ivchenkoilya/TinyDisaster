@@ -1,6 +1,6 @@
 {
  "FileVersion": 3, "EngineAssociation":"5.9", "Category":"Games",
- "Description":"Tiny Disaster — Miniature World",
+ "Description":"Tiny Disaster 0.1.0 — The Beginning",
  "Modules":[{"Name":"TinyDisaster","Type":"Runtime","LoadingPhase":"Default"}],
  "Plugins":[
   {"Name":"AndroidFileServer","Enabled":false},

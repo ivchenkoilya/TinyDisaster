@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/StaticMeshComponent.h"
 
 void ATinyController::CheckNetwork(float Dt)
 {
@@ -39,6 +40,304 @@ void ATinyController::CheckNetwork(float Dt)
         if(It->Seat<4)Team[It->Seat]=*It;
     auto* Leader=Team[0];
     const bool bFull=Leader&&Team[1]&&Team[2]&&Team[3];
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDGuest")))
+    {
+        // The server only sets up starting positions. Climbing, escaping,
+        // picking up and delivering must all arrive via the guest's E action.
+        if(TestStep==12){if(Elapsed>2.)FPlatformMisc::RequestExit(false);return;}
+        auto* Guest=Team[1];
+        if(!Leader || !Guest || !Guest->Climb || LocalHero!=(bHost?Leader:Guest))
+        {
+            if(TestStep>0)Fail(TEXT("guest roster changed"));
+            return;
+        }
+        const FVector Lower(-1047.6,-1710,126.4), Approach(-4400,-1560,94);
+        const FVector Point=Guest->GetActorLocation();
+        auto* Move=Guest->GetCharacterMovement();
+        auto Stage=[&](const FVector& Spot,FRotator View)
+        {
+            Move->StopMovementImmediately();
+            Guest->SetActorLocationAndRotation(Spot,FRotator(0.,View.Yaw,0.),false,nullptr,ETeleportType::TeleportPhysics);
+            Move->SetMovementMode(MOVE_Falling);
+            auto* Ctrl=Guest->GetController();
+            Ctrl->SetControlRotation(View);
+            Ctrl->ClientSetLocation(Spot,View);
+            Guest->ForceNetUpdate();
+        };
+        static int32 Calls=0;
+        static double LastAction=-10.;
+        auto Press=[&](const TCHAR* Purpose)
+        {
+            if(bHost || Screen!=0 || !LocalHero->IsLocallyControlled() || LocalHero->HasAuthority())
+            {Fail(TEXT("not an autonomous guest"));return;}
+            ++Calls;
+            LastAction=Now;
+            UE_LOG(LogTemp,Display,TEXT("TD guest E #%d action=%s at=%s"),Calls,Purpose,*Point.ToString());
+            LocalHero->Interact();
+        };
+        if(TestStep>0 && Elapsed>19.)
+        {
+            UE_LOG(LogTemp,Error,TEXT("TD guest stalled position=%s movement=%d phase=%d"),*Point.ToString(),int(Move->MovementMode),int(Manager->Phase));
+            Fail(TEXT("guest stage timeout"));return;
+        }
+        ATinyItem* Battery=nullptr;
+        int32 Items=0,Held=0,Parts=0,Remaining=0;
+        for(TActorIterator<ATinyItem> It(World);It;++It)
+        {
+            ++Items;
+            if(It->Holder)++Held;
+            if(It->MissionPart>0 && It->MissionPart<=3)
+            {
+                ++Parts;Remaining|=1<<(It->MissionPart-1);
+                if(It->MissionPart==1)Battery=*It;
+            }
+        }
+        switch(TestStep)
+        {
+        case 0:
+            if(Items!=35 || Held || Parts!=3 || Remaining!=7 || !State->Round)return;
+            if(bHost && !State->bLobby){Fail(TEXT("expected guest lobby"));return;}
+            Next();break;
+        case 1:
+            if(bHost)
+            {
+                if(Elapsed<2.)return;
+                LaunchRoom();
+                State->ForceNetUpdate();
+                Stage(Lower,FRotator(8,0,0));
+            }
+            else if(State->bLobby || Screen!=0 || FVector::Dist(Point,Lower)>45.)return;
+            Next();break;
+        case 2:
+            if(!bHost && !Calls && Elapsed>.4 && Move->IsMovingOnGround() && Guest->Climb->CanClimb())
+                Press(TEXT("ladder"));
+            if(!Guest->Climb->IsClimbing())return;
+            Next();break;
+        case 3:
+            if(Guest->Climb->IsClimbing() || !Move->IsMovingOnGround() ||
+               FVector::Dist(Point,FVector(-561.6,-1710,1442.))>45.)return;
+            UE_LOG(LogTemp,Display,TEXT("TD guest arrived on table at=%s"),*Point.ToString());
+            Next();break;
+        case 4:
+            if(bHost)
+            {
+                if(Elapsed<1.2)return;
+                Stage(FVector(-5256,1200,96),FRotator(0,90,0));
+                Manager->StartWarning(1.8f);
+            }
+            if(Manager->Phase!=EDisasterPhase::Warning)return;
+            Next();break;
+        case 5:
+            if(Manager->Phase!=EDisasterPhase::Cleaning || !Manager->IsTrapped(Guest))return;
+            Next();break;
+        case 6:
+            if(Elapsed<.45)return;
+            if(Manager->IsTrapped(Guest))
+            {
+                if(Move->MovementMode!=MOVE_None || FVector::Dist2D(Point,Manager->GetActorLocation())>760.)
+                {Fail(TEXT("passenger moved off vacuum"));return;}
+                if(Manager->EscapeProgress(Guest)>.8f)Samples=1;
+                if(!bHost && Calls<7 && Now-LastAction>.26)Press(TEXT("escape"));
+                return;
+            }
+            if(!Samples || (!bHost && Calls!=7) || Manager->Phase!=EDisasterPhase::Cleaning)
+            {Fail(TEXT("unexpected release"));return;}
+            if(Move->MovementMode==MOVE_None || !Move->IsMovingOnGround() || Point.Z<0.)return;
+            UE_LOG(LogTemp,Display,TEXT("TD guest escaped at=%s"),*Point.ToString());
+            Next();break;
+        case 7:
+            if(!Battery || Battery->Holder)return;
+            if(bHost)
+            {
+                if(Elapsed<1.25)return;
+                Manager->ReturnToDock();
+                Battery->SetActorLocationAndRotation(FVector(-4240,-1560,33),FRotator(0,90,0),false,nullptr,ETeleportType::TeleportPhysics);
+                Battery->Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
+                Battery->Body->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+                Battery->Body->WakeAllRigidBodies();
+                Battery->ForceNetUpdate();
+                Stage(Approach,FRotator(-40,0,0));
+            }
+            else if(FVector::Dist(Point,Approach)>45.)return;
+            Next();break;
+        case 8:
+            if(!Battery)return;
+            if(!bHost && Calls==7)
+            {
+                SetControlRotation((Battery->GetActorLocation()-Guest->GetPawnViewLocation()).Rotation());
+                if(Elapsed>.7 && Guest->Target()==Battery)Press(TEXT("pickup"));
+            }
+            if(Held!=1 || Guest->Carry!=Battery || Battery->Holder!=Guest)return;
+            Next();break;
+        case 9:
+            if(bHost)
+            {
+                if(Elapsed<1.2)return;
+                Stage(FVector(-2102,-5430,106),FRotator(-19,-90,0));
+            }
+            else if(!State->AtCrate(Point))return;
+            Next();break;
+        case 10:
+            if(!bHost && Calls==8 && Elapsed>.5 && Guest->Carry && State->AtCrate(Point))
+                Press(TEXT("deposit"));
+            if(State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)return;
+            Next();break;
+        case 11:
+            // Give the host time to validate its state before the client's
+            // normal disconnect removes the only remote player.
+            if(Elapsed<(bHost?.55:1.4))return;
+            if(Calls!=(bHost?0:9) || State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)
+            {Fail(TEXT("guest delivery invariant"));return;}
+            UE_LOG(LogTemp,Display,TEXT("TD guest PASS seat=%d calls=%d mask=1 items=34"),LocalSeat,Calls);
+            if(bHost)Next();
+            else {TestStep=-1;FPlatformMisc::RequestExit(false);}
+            break;
+        }
+        return;
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDReconnect")))
+    {
+        // One process per participant. Keep identity across the leave/join
+        // boundary to detect a replacement pickup masquerading as a drop.
+        const bool Replacement=FParse::Param(FCommandLine::Get(),TEXT("TDReplacement"));
+        static TWeakObjectPtr<ATinyItem> Original;
+        static TWeakObjectPtr<ATinyCharacter> Departing;
+        static double StartStamp=0.,ObservedAt=0.;
+        static int32 RoundNumber=0;
+        enum : int32 { SawRound=1, SawCarry=2, SawDrop=4, SawReplacement=8, SawRecovery=16 };
+        int32 Heroes=0,Items=0,Held=0,Parts=0,PartMask=0;
+        ATinyItem* Pieces[4]={};
+        for(TActorIterator<ATinyCharacter> It(World);It;++It)++Heroes;
+        for(TActorIterator<ATinyItem> It(World);It;++It)
+        {
+            ++Items;
+            if(It->Holder)++Held;
+            if(It->MissionPart>0 && It->MissionPart<=3)
+            {
+                ++Parts;
+                PartMask|=1<<(It->MissionPart-1);
+                Pieces[It->MissionPart]=*It;
+            }
+        }
+        auto* Chip=Pieces[2];
+        const bool Ready=Heroes==4 && bFull;
+        const bool Vacant=Heroes==3 && Team[0] && Team[1] && Team[2] && !Team[3];
+        const int32 Delivered=State->DeliveredMask;
+        const bool Complete=Parts==(3-(Delivered&1)-((Delivered>>1)&1)-((Delivered>>2)&1))
+            && PartMask==(7^Delivered) && Items==32+Parts;
+        const bool Free=Chip && !Chip->Holder && !Held && Chip->GetActorLocation().Z>=-5.
+            && (!Team[3] || !Team[3]->Carry);
+        const bool InHands=Ready && Chip && Held==1 && Chip->Holder==Team[3] && Team[3]->Carry==Chip;
+        if(!State->bLobby && State->Round && State->StartedAt>0. && (Replacement||TestStep>0||!bHost))
+        {
+            if(!RoundNumber){RoundNumber=State->Round;StartStamp=State->StartedAt;}
+            if(RoundNumber!=State->Round || StartStamp!=State->StartedAt){Fail(TEXT("round changed during reconnect"));return;}
+            if(Ready && Complete && Delivered==0 && !Replacement)Samples|=SawRound;
+        }
+        if((Samples&SawCarry) && (State->bLobby || Delivered==0)){Fail(TEXT("lost shared progress"));return;}
+        if(Delivered==1 && Complete && RoundNumber)
+        {
+            if(!Replacement && (Samples&SawRound) && !(Samples&SawCarry) && InHands)
+            {
+                Original=Chip;
+                Departing=Team[3];
+                ObservedAt=Now;
+                Samples|=SawCarry;
+                UE_LOG(LogTemp,Display,TEXT("TD reconnect observed seat=%d carrying=2 mask=1"),LocalSeat);
+            }
+            if(!Replacement && LocalSeat==3 && (Samples&SawCarry) && InHands && Now-ObservedAt>1.25)
+            {
+                UE_LOG(LogTemp,Display,TEXT("TD reconnect depart seat=3 mask=1 held=2 items=%d"),Items);
+                TestStep=-1;
+                // Deliberately leave without issuing a drop or release RPC.
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            if((Samples&SawCarry) && Original.Get()!=Chip){Fail(TEXT("chip replaced"));return;}
+            if((Samples&SawCarry) && Vacant && Free && !Departing.IsValid() && !(Samples&SawDrop))
+            {
+                Samples|=SawDrop;
+                UE_LOG(LogTemp,Display,TEXT("TD reconnect observed seat=%d dropped=2 mask=1"),LocalSeat);
+            }
+            if(Ready && Free && (Replacement || (Samples&SawDrop)))
+            {
+                if(Replacement && LocalSeat!=3)return; // Initial replicated seat may still be zero.
+                if(!Original.IsValid())Original=Chip;
+                Samples|=SawReplacement;
+            }
+            if((Samples&SawReplacement) && InHands && Original.Get()==Chip)Samples|=SawRecovery;
+        }
+        if(Delivered==3)
+        {
+            if(TestStep!=20){TestStep=20;Duration=float(Now);return;}
+            // Validate the final roster before any peer exits, then keep peers
+            // connected for another second so slower clients see the same roster.
+            if(Elapsed<.7)return;
+            static bool Confirmed=false;
+            if(!Confirmed && Ready && Complete && !Held && !State->bLobby)Confirmed=true;
+            if(Elapsed<(bHost?4.:1.9))return;
+            const int32 Expected=Replacement?(SawReplacement|SawRecovery):31;
+            if(Samples!=Expected || !Complete || Held || !RoundNumber || State->bLobby || !Confirmed)
+            {Fail(TEXT("reconnect invariant"));return;}
+            UE_LOG(LogTemp,Display,TEXT("TD reconnect PASS seat=%d replacement=%d mask=3 items=%d round=%d"),LocalSeat,int(Replacement),Items,RoundNumber);
+            TestStep=-1;
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        if(!bHost)return;
+        auto* Rules=World->GetAuthGameMode<ATinyMode>();
+        if(!Rules)return;
+        if(TestStep>0 && (Heroes>4 || (Heroes==4&&!bFull) || !Complete))
+        {Fail(TEXT("duplicate seat or missing item"));return;}
+        auto Give=[&](int32 Part,int32 Seat,const FVector& At)
+        {
+            auto* Courier=Team[Seat];
+            auto* Piece=Pieces[Part];
+            if(!Courier || !Piece || Courier->Carry || Piece->Holder)return false;
+            Courier->GetCharacterMovement()->StopMovementImmediately();
+            Courier->SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
+            if(!Piece->SetGrip(Courier))return false;
+            Courier->Carry=Piece;
+            Piece->ForceNetUpdate();Courier->ForceNetUpdate();
+            return true;
+        };
+        const FVector Depot(-2102,-5430,106);
+        switch(TestStep)
+        {
+        case 0:
+            if(!Ready || !Complete || !State->bLobby)return;
+            LaunchRoom();State->ForceNetUpdate();Next();break;
+        case 1:
+            if(Elapsed<2.5)return;
+            if(!Give(1,1,Depot)){Fail(TEXT("first grip"));return;}
+            Next();break;
+        case 2:
+            if(Elapsed<1.)return;
+            if(!Ready || !Rules->Deposit(Team[1])){Fail(TEXT("first deposit"));return;}
+            Team[1]->SetActorLocation(FVector(-2740,-5162,112),false,nullptr,ETeleportType::TeleportPhysics);
+            Next();break;
+        case 3:
+            if(Elapsed<1.)return;
+            if(!Give(2,3,FVector(-5256,1200,96))){Fail(TEXT("disconnect grip"));return;}
+            Next();break;
+        case 4:
+            if(!(Samples&SawDrop))return;
+            UE_LOG(LogTemp,Display,TEXT("TD reconnect vacant seat=3 mask=1 items=%d"),Items);
+            Next();break;
+        case 5:
+            if(!Ready || !(Samples&SawReplacement))return;
+            Next();break;
+        case 6:
+            if(Elapsed<3.)return;
+            if(!Ready || !Free || !Give(2,3,Depot)){Fail(TEXT("replacement grip"));return;}
+            Next();break;
+        case 7:
+            if(Elapsed<1.6)return;
+            if(!Ready || !(Samples&SawRecovery) || !Rules->Deposit(Team[3])){Fail(TEXT("replacement deposit"));return;}
+            Next();break;
+        }
+        return;
+    }
     enum : int32
     {
         TeamReady=1, OnLadder=2, OnTable=4, Warned=8, Sweeping=16,
@@ -139,7 +438,7 @@ void ATinyController::CheckNetwork(float Dt)
         break;
     case 6:
     {
-        if(Elapsed<1.4)return;
+            if(Elapsed<1.4)return;
         const FVector Lip=Leader->GetActorLocation();
         const FVector Out=(Lip-Manager->GetActorLocation()).GetSafeNormal2D();
         Stage(Team[1],Lip+Out*270.,(-Out).Rotation().Yaw);
@@ -155,7 +454,9 @@ void ATinyController::CheckNetwork(float Dt)
     }
     case 7:
         if(Elapsed<1.1)return;
-        if(!(Samples&Rescued)||Manager->IsTrapped(Leader)){Fail(TEXT("release failed"));return;}
+        if(!(Samples&Rescued)||Manager->IsTrapped(Leader)||
+           Leader->GetCharacterMovement()->MovementMode==MOVE_None || Leader->GetActorLocation().Z<0.)
+        {Fail(TEXT("release failed"));return;}
         Manager->ReturnToDock();
         Stage(Leader,FVector(-2689,-5162,112),90.);
         for(int32 Seat=1;Seat<=3;++Seat)Stage(Team[Seat],FVector(-2102+130*(Seat-2),-5430,106),-90.);

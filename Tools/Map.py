@@ -23,19 +23,22 @@ actors=u.get_editor_subsystem(u.EditorActorSubsystem)
 meshes=u.get_editor_subsystem(u.StaticMeshEditorSubsystem) or u.get_default_object(u.StaticMeshEditorSubsystem)
 L.make_directory('/Game/Maps')
 for name in ['LivingShell','Voile','AreaRug','Console','LoungeChair','MakerDen','Park','PaperTrail','ReadingLamp','ReadingTable','Sofa',
-             'Study','ReadingNook','Gallery','LibraryWall','Access','BaseKit']:
+             'Study','ReadingNook','Gallery','LibraryWall','Access','BaseKit','LivedIn','BenchDetail']:
     obj=L.load_asset(('/Game/Room/Set/' if name in ('PaperTrail','ReadingTable') else '/Game/Room/')+name)
     assert obj,name
     if name=='LivingShell':
         b=obj.get_bounds().box_extent
-        assert abs(b.x-8712)<1 and abs(b.y-20952)<1,'Unexpected apartment scale'
+        print('TD living bounds',b)
+        # Nanite pads the render bounds. Validate source dimensions during
+        # import and reject incorrect unit conversions here too.
+        assert abs(b.x/8712-1)<.04 and abs(b.y/20952-1)<.04,('Unexpected apartment scale',str(b))
     print('TD set',name,obj.get_editor_property('body_setup').get_editor_property('collision_trace_flag'))
     position={'ReadingTable':(680,-1310,0)}.get(name,(0,0,0))
     actor=spawn(u.StaticMeshActor,name,position,R(0,90))
     comp=actor.static_mesh_component
     comp.set_mobility(u.ComponentMobility.MOVABLE)
     comp.set_static_mesh(obj)
-    comp.set_collision_profile_name('NoCollision' if name in ['Park','PaperTrail'] else 'BlockAll')
+    comp.set_collision_profile_name('NoCollision' if name in ['Park','PaperTrail','LivedIn','BenchDetail'] else 'BlockAll')
     if name in ['Park','Voile']:
         props(comp,cast_shadow=False,affect_dynamic_indirect_lighting=False,affect_distance_field_lighting=False)
     comp.set_mobility(u.ComponentMobility.STATIC)
@@ -110,10 +113,13 @@ for i,x in enumerate((-11000,-21100,-29900)):
 for i,(x,y,z,power) in enumerate(((1.905,-4.47,1.26,470),(-1.54,-4.02,1.18,466),(0,-2.68,1.94,1090),(0,-7.63,1.94,1790))):
     light(u.PointLight,'Warm pool '+str(i),(3600*y,3600*x,3600*z),R(),power,(1,.62,.33),10300,
         source_radius=184,soft_source_radius=285,cast_shadows=False)
-pp=spawn(u.PostProcessVolume,'Film • neutral interior',(0,0,200))
+pp=spawn(u.PostProcessVolume,'Film • late afternoon',(0,0,200))
 props(pp,unbound=True)
 s=pp.get_editor_property('settings')
-for k,v in dict(motion_blur_amount=0,bloom_intensity=.115,vignette_intensity=.29,auto_exposure_bias=-.22,
+for k,v in dict(motion_blur_amount=0,bloom_intensity=.155,vignette_intensity=.33,auto_exposure_bias=-.73,
+                color_saturation=u.Vector4(1.,1.,1.,.94),color_contrast=u.Vector4(1.,1.,1.,1.035),
+                color_gain_shadows=u.Vector4(.975,1.,1.04,1.),color_gain_highlights=u.Vector4(1.04,1.,.965,1.),
+                film_shoulder=.29,film_toe=.50,screen_space_reflection_intensity=78,screen_space_reflection_quality=64,
                 auto_exposure_method=u.AutoExposureMethod.AEM_MANUAL,auto_exposure_apply_physical_camera_exposure=False,
                 auto_exposure_min_brightness=1,auto_exposure_max_brightness=1,
                 lumen_scene_view_distance=39800,lumen_scene_lighting_quality=1.5,
@@ -122,7 +128,7 @@ for k,v in dict(motion_blur_amount=0,bloom_intensity=.115,vignette_intensity=.29
 props(pp,settings=s)
 cam=spawn(u.CameraActor,'Floor • hero',(-4300,-3881,150),R(2.5,20))
 props(cam.get_component_by_class(u.CameraComponent),field_of_view=86)
-spawn(u.PlayerStart,'Start',(-2689,-5162,112),R(0,90))
+spawn(u.PlayerStart,'Start',(-2980,-5162,112),R(0,-62))
 print('TD actors',len(actors.get_all_level_actors()))
 assert u.EditorLoadingAndSavingUtils.save_map(world,'/Game/Maps/LivingRoom')
 print('TD saved level')

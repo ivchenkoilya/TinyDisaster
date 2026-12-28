@@ -4,6 +4,9 @@
 #include "UnrealClient.h"
 #include "Misc/Paths.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "TinyItem.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 void ATinyController::CheckVacuum(float Dt)
 {
@@ -19,6 +22,13 @@ void ATinyController::CheckVacuum(float Dt)
         return;
     }
     if(!Manager||!Hero)return;
+    if(Manager->IsTrapped(Hero) && (Hero->GetCharacterMovement()->MovementMode!=MOVE_None ||
+        FVector::Dist2D(Manager->GetActorLocation(),Hero->GetActorLocation())>760.))
+    {
+        UE_LOG(LogTemp,Error,TEXT("TD vacuum invalid passenger mode or offset"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
     auto Capture=[&](const TCHAR* Label)
     {
         if(!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
@@ -90,6 +100,12 @@ void ATinyController::CheckVacuum(float Dt)
             }
             break;
         case 6:
+            if(Hero->GetCharacterMovement()->MovementMode==MOVE_None || Hero->GetActorLocation().Z<0.)
+            {
+                UE_LOG(LogTemp,Error,TEXT("TD vacuum stuck after escape"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
             if(Manager->Phase==EDisasterPhase::Returning)
             {
                 UE_LOG(LogTemp,Display,TEXT("TD vacuum returning"));
@@ -99,11 +115,19 @@ void ATinyController::CheckVacuum(float Dt)
         case 7:
             if(Manager->Phase==EDisasterPhase::Docked)
             {
-                if(FVector::Dist(Manager->GetActorLocation(),FVector(-5256,7459.2,0))<3. && !Manager->IsTrapped(Hero))
+                int32 Seen=0,Mask=0;
+                for(TActorIterator<ATinyItem> It(GetWorld());It;++It)
+                {
+                    if(It->MissionPart<1 || It->MissionPart>3)continue;
+                    ++Seen;
+                    if(It->GetActorLocation().Z>=-5. && !It->Holder)Mask|=1<<(It->MissionPart-1);
+                }
+                if(FVector::Dist(Manager->GetActorLocation(),FVector(-5256,7459.2,0))<3. && !Manager->IsTrapped(Hero)
+                    && Seen==3 && Mask==7 && Hero->GetCharacterMovement()->IsMovingOnGround())
                 {
                     UE_LOG(LogTemp,Display,TEXT("TD vacuum test PASS warning cleaning capture escape return dock t=%.2f"),TimeInGame);
                 }
-                else {UE_LOG(LogTemp,Error,TEXT("TD vacuum invalid final state"));}
+                else {UE_LOG(LogTemp,Error,TEXT("TD vacuum invalid final state parts=%d mask=%d"),Seen,Mask);}
                 ++TestStep;
                 FPlatformMisc::RequestExit(false);
             }
