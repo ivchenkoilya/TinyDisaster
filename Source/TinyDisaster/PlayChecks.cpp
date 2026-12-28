@@ -144,9 +144,9 @@ void ATinyController::CheckPlay(float Dt)
         if(TimeInGame>22 && TestStep==10)
         {
             SetControlRotation(FRotator(-5,11,0));Hero->Crouch();
-            auto* Profile=GetWorld()->SpawnActor<ACameraActor>(Hero->GetActorLocation()+FVector(230,308,28),FRotator(-9,-124,0));
-            Profile->GetCameraComponent()->SetFieldOfView(62);
-            SetViewTarget(Profile);TestStep++;
+            auto* SideCamera=GetWorld()->SpawnActor<ACameraActor>(Hero->GetActorLocation()+FVector(230,308,28),FRotator(-9,-124,0));
+            SideCamera->GetCameraComponent()->SetFieldOfView(62);
+            SetViewTarget(SideCamera);TestStep++;
         }
         if(TimeInGame>23 && TestStep==11){Capture(TEXT("Carry.png"));Trace();Hero->UnCrouch();TestStep++;}
         if(TimeInGame>24 && TestStep==12)

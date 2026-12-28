@@ -5,6 +5,7 @@
 #include "TinyController.generated.h"
 
 class UTinyMenu;
+class UExpeditionProfile;
 UCLASS()
 class TINYDISASTER_API ATinyController : public APlayerController
 {
@@ -15,6 +16,9 @@ public:
     virtual void PlayerTick(float DeltaTime) override;
     virtual void SetupInputComponent() override;
     UPROPERTY() TObjectPtr<UTinyMenu> Menu;
+    UPROPERTY() TObjectPtr<UExpeditionProfile> Profile;
+    UFUNCTION(Client,Reliable) void ClientReward(int32 Seconds);
+    bool bSaveError=false;
     int32 Screen=0;
     float FOV=90,MasterVolume=.8f,Sensitivity=.052f;
     int32 QualityLevel=2;
@@ -36,9 +40,13 @@ private:
     void ApplySettings();
     float TimeInGame=0;
     int32 TestStep=0;
+    int32 PreviousMask=-1;
     int32 Samples=0;
     float Duration=0;
     void CheckPlay(float Dt);
+    void CheckChaos(float Dt);
+    void CheckVacuum(float Dt);
+    void CheckNetwork(float Dt);
 };
 
 UCLASS()

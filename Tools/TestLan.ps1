@@ -1,4 +1,5 @@
-param([string]$Game="", [int]$Clients=3, [int]$Port=17786)
+param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition)
+if($Expedition -and $Clients -ne 3){throw 'Expedition check requires three clients'}
 $ErrorActionPreference='Stop'
 if($Clients -lt 1 -or $Clients -gt 3){throw 'Choose 1 to 3 clients'}
 $Root=(Resolve-Path "$PSScriptRoot\..").Path
@@ -18,6 +19,7 @@ try {
         $Log=Join-Path $Out "$RunId-$I.log"
         $Records+=$Log
         $Line=$Prefix+$Url+' -game -TDLan -nosound -nullrhi -unattended -NoLiveCoding -NoCrashDialog -NoSplash -NoShaderCompile -NoP4 -multihome=127.0.0.1 -port='+$Port+' -ModelContextProtocolPort='+(39700+$I)+' -ExecCmds="t.MaxFPS 45" -abslog="'+$Log+'"'
+        if($Expedition){$Line=$Line.Replace('-TDLan','-TDNetTest')}
         $Proc=Start-Process -FilePath $Game -ArgumentList $Line -PassThru -WindowStyle Hidden
         $Processes+=$Proc
         if($I -eq 0){
@@ -38,6 +40,17 @@ foreach($Log in $Records){
     Select-String -Path $Log -Pattern 'TD (screen|check|layout|login|logout|pickup|release|launched)|NetworkFailure|Fatal error' | Select-Object -ExpandProperty Line
 }
 if(!(Select-String -Path $Records[0] -Pattern ('players='+($Clients+1)) -Quiet)){throw 'Room did not fill'}
-foreach($Log in $Records){
-    if(!(Select-String -Path $Log -Pattern 'items=20 held=1 lost=0' -Quiet)){throw "Missing pickup in $Log"}
+if($Expedition){
+    if(!(Select-String -Path $Records[0] -Pattern 'TD net rescue helper=1 freedSeat=0' -Quiet)){throw 'Rescue failed'}
+    $Seats=foreach($Log in $Records){
+        $Pass=Select-String -Path $Log -Pattern 'TD net PASS seat=([0-3]) seen=8191 mask=7' | Select-Object -Last 1
+        if(!$Pass -or !(Select-String -Path $Log -Pattern 'TD isolated profile reload=1' -Quiet)){throw "Expedition failed in $Log"}
+        Write-Host $Pass.Line
+        $Pass.Matches[0].Groups[1].Value
+    }
+    if(($Seats | Sort-Object -Unique).Count -ne 4){throw 'Duplicate seat'}
+}else{
+    foreach($Log in $Records){
+        if(!(Select-String -Path $Log -Pattern 'items=35 held=1 lost=0' -Quiet)){throw "Missing pickup in $Log"}
+    }
 }

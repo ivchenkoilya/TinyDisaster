@@ -40,10 +40,10 @@ def send(a,pin,out=''):
     assert mel.connect_material_property(a,out,getattr(u.MaterialProperty,'MP_'+pin)),(a,pin)
 def surfaces():
     maps={}
-    for path in sorted(p for d in [root/'Surfaces',root/'PropMaps',root/'Room'/'CC0'] for p in d.glob('*.jpg')):
+    for path in sorted(p for d in [root/'Surfaces',root/'PropMaps',root/'Room'/'CC0',root/'Wide'/'CC0'] for p in d.glob('*.jpg')):
         key=path.stem
         exists=lib.does_asset_exist('/Game/Textures/'+key)
-        if stage in ['polish','finish'] and exists:
+        if stage in ['polish','finish','domestic'] and exists:
             tex=load('/Game/Textures',key)
         else:tex=ingest(path,'/Game/Textures')
         if key.endswith(('NormalDX','_N')):
@@ -64,7 +64,9 @@ def surfaces():
         'Steel':('Metal',.18,(2.8,2.7,2.4)), 'Velvet':('Weave',.44,(.84,.82,.82)),
         'PileShadow':('Pile',.05,(.16,.18,.26)), 'PileMid':('Pile',.05,(.35,.39,.49)),
         'PileLight':('Pile',.05,(.53,.61,.77))}
-    imported=['BookPrint','Pages','Foliage','Succulent','Clock','ClayPot']
+    added=['Notebook','AngleLamp','Parcel','Lounge','Binder','Seat','Spectacles','Library','DisplayShelf','Office','Pendant','Stationery','Pachira','Framed','SideTable','WallClock']
+    imported=['BookPrint','Pages','Foliage','Succulent','Clock','ClayPot']+added
+    spec['Obsidian']=('Cap',.145,(.035,.033,.032))
     for name in imported:spec[name]=(name,1,(1,1,1))
     loose=json.loads((root/'PropMaps'/'slots.json').read_text())
     for name,entry in loose.items():spec[name]=(entry['maps'],1,tuple(entry['tint']))
@@ -72,6 +74,7 @@ def surfaces():
         colors.setdefault(name,dict(linear=[1,.96,.89],roughness=.72))
     lib.make_directory('/Game/Surfaces')
     for name,pal in colors.items():
+        if stage=='domestic' and name not in added+['Obsidian']:continue
         if stage=='finish' and name not in ('Plaster','Rug','Oak','Sofa','Floor','Glass','Curtain','Linen','Sheer','Courtyard','PileMid','PileShadow','PileLight'):continue
         mat=newmat('M_'+name)
         setp(mat,two_sided=name in ['Sheer','Courtyard','Foliage','Leaf','Moss','Canvas','Plaster','Linen','Rug'] or name.startswith('Pile'))
@@ -109,11 +112,11 @@ def surfaces():
             else:send(mul,'BASE_COLOR')
             send(smp('NormalDX',410,'NORMAL'),'NORMAL','RGB')
             rough=smp('Roughness',10,'MASKS')
-            adj=node('Multiply',-310,95,const_b=loose.get(name,{}).get('roughness',.87 if name=='Floor' else .96))
+            adj=node('Multiply',-310,95,const_b=loose.get(name,{}).get('roughness',{'Floor':.87,'Obsidian':.77}.get(name,.96)))
             wire(rough,adj,'A','R')
             send(adj,'ROUGHNESS')
-            if name=='Foliage':
-                setp(mat,blend_mode=u.BlendMode.BLEND_MASKED)
+            if name in ('Foliage','Pachira'):
+                setp(mat,blend_mode=u.BlendMode.BLEND_MASKED,two_sided=True)
                 send(smp('Alpha',730,'MASKS'),'OPACITY_MASK','R')
             if name in loose:send(node('Constant',-300,-60,r=loose[name]['metallic']),'METALLIC')
         else:
@@ -142,12 +145,12 @@ def mesh(path,room):
              import_as_skeletal=False,import_mesh=True,import_materials=False,import_textures=False,import_animations=False)
     data=opt.get_editor_property('static_mesh_import_data')
     setp(data,combine_meshes=True,auto_generate_collision=not room,generate_lightmap_u_vs=False,
-         build_nanite=room and path.stem not in ['Apartment','AreaRug','Park'],remove_degenerates=True,import_uniform_scale=36.0,convert_scene=True,
+         build_nanite=room and path.stem not in ['Apartment','ApartmentWide','Voile','Park','Brush','Robot','Dock'],remove_degenerates=True,import_uniform_scale=36.0,convert_scene=True,
          normal_import_method=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
     obj=ingest(path,folder,opt)
     # UE can use the previous importer's scale during the first atomic
     # reimport after a change of FBX backend. Check the result before save.
-    minimum=150 if room else 12
+    minimum=50 if room else 12
     def extent(sm):
         v=sm.get_bounds().box_extent
         return max(v.x,v.y,v.z)
@@ -174,7 +177,25 @@ def mesh(path,room):
             meshes.add_simple_collisions(obj,u.ScriptCollisionShapeType.SPHERE)
         print('TD collisions',path.stem,meshes.get_simple_collision_count(obj))
     lib.save_loaded_asset(obj,False)
-if stage in ['all','surfaces','room','polish','finish','maps']:surfaces()
+if stage in ['all','surfaces','room','polish','finish','maps','domestic']:surfaces()
+if stage in ['all','wide','domestic','windows']:
+    for f in sorted((root/'Wide'/'Parts').glob('*.fbx')):
+        if f.stem=='ApartmentWide' or (stage=='windows' and f.stem not in ('Voile','LivingShell')):continue
+        mesh(f,True)
+if stage in ['all','windows','domestic','wide','rug']:
+    for name in ('LivingShell','AreaRug'):
+        sm=load('/Game/Room',name)
+        if not sm:continue
+        nanite=sm.get_editor_property('nanite_settings')
+        # Nanite's automatic fallback decimates the room-sized mesh far
+        # enough to put players through the floor at miniature scale.
+        setp(nanite,enabled=True,fallback_target=u.NaniteFallbackTarget.PERCENT_TRIANGLES,
+             fallback_percent_triangles=1.,fallback_relative_error=0.)
+        setp(sm,nanite_settings=nanite)
+        lib.save_loaded_asset(sm,False)
+if stage in ['all','kit']:
+    for f in sorted((root/'Kit').glob('*.fbx')):mesh(f,f.stem not in ('Gear','Chip'))
+    for f in sorted((root/'Vacuum').glob('*.fbx')):mesh(f,True)
 if stage=='shell':mesh(root/'Room'/'Parts'/'Apartment.fbx',True)
 if stage=='objects':
     mesh(root/'Room'/'Parts'/'ReadingTable.fbx',True)
@@ -195,10 +216,11 @@ if stage in ['all','mesh','room','models']:
         if f.stem!='Neighbourhood':mesh(f,True)
 if stage in ['all','props','models']:
     for f in sorted((root/'Props').glob('*.fbx')):mesh(f,False)
-if stage in ['all','audio','models']:
+if stage in ['all','audio','models','domestic']:
     for f in sorted((root/'Audio').glob('*.wav')):
+        if stage=='domestic' and f.stem not in ['Vacuum','VacuumAlert','VacuumCatch','Climb','Confirm']:continue
         snd=ingest(f,'/Game/Audio')
-        if f.stem=='Room':
+        if f.stem in ['Room','Vacuum']:
             setp(snd,looping=True)
             lib.save_loaded_asset(snd,False)
 if stage in ['all','explorer']:

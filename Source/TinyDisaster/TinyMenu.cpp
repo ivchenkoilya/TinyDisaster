@@ -238,9 +238,10 @@ namespace TDMenu
             Heading(TEXT("Управление"));
             const TCHAR* Rows[][2] = {
                 {TEXT("W A S D"),TEXT("Движение")}, {TEXT("Мышь"),TEXT("Обзор")},
-                {TEXT("Shift"),TEXT("Бег")}, {TEXT("Пробел"),TEXT("Прыжок")},
+                {TEXT("Shift"),TEXT("Бег")}, {TEXT("Пробел"),TEXT("Прыжок / залезть")},
                 {TEXT("Ctrl"),TEXT("Присесть")}, {TEXT("V"),TEXT("Сменить камеру")},
-                {TEXT("E"),TEXT("Взаимодействовать")}, {TEXT("G"),TEXT("Положить предмет")},
+                {TEXT("E"),TEXT("Взять / лестница / спасти")}, {TEXT("G"),TEXT("Положить предмет")},
+                {TEXT("Tab"),TEXT("Задачи и ориентиры")}, {TEXT("R"),TEXT("Повторить после победы")},
                 {TEXT("Удерживать G"),TEXT("Бросить предмет")}, {TEXT("Esc"),TEXT("Меню")}
             };
             for (const auto& Entry : Rows)
@@ -296,7 +297,7 @@ namespace TDMenu
             {
                 Row(Label(TEXT("TINY"),60,Paper,true));
                 Row(Label(TEXT("DISASTER"),60,Amber,true),-19);
-                Row(Label(TEXT("M I N I A T U R E    W O R L D"),13,Paper,true));
+                Row(Label(TEXT("D O M E S T I C    C H A O S"),13,Paper,true));
                 Row(SNew(SBox).HeightOverride(26));
                 Button(TEXT("Одиночная игра"),[](ATinyController& Owner){ Owner.StartSolo(); },true);
                 Button(TEXT("Создать комнату"),[](ATinyController& Owner){ Owner.Host(); });
@@ -327,7 +328,7 @@ namespace TDMenu
             }
             Row(SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Amber).WrapTextAt(410)
                 .Text_Lambda([this](){ return PC.IsValid() ? FText::FromString(PC->Notice) : FText::GetEmpty(); }),10);
-            Row(Label(TEXT("TINY DISASTER     /     V0.1.0     ALPHA 1"),11,Muted,true),17);
+            Row(Label(TEXT("TINY DISASTER     /     V0.1.0     ALPHA 2"),11,Muted,true),17);
         }
     };
 }

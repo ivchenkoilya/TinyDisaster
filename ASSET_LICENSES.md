@@ -1,4 +1,4 @@
-# TINY DISASTER · Реестр ассетов Alpha 1
+# TINY DISASTER · Реестр ассетов
 
 Сверка источников на 26 декабря 2026 года. Для перечисленных ниже заимствованных материалов авторы указывают [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Условия допускают переработку, коммерческое использование и распространение исходников. Запись о происхождении относится и к копиям после импорта в Unreal. Она не распространяет CC0 на проект целиком.
 
@@ -42,7 +42,19 @@
 | Cardboard | [Cardboard 002](https://ambientcg.com/a/Cardboard002) | ambientCG | 1024² |
 | Metal | [Metal 032](https://ambientcg.com/a/Metal032) | ambientCG | 1024² |
 
-## Звуковые эффекты
+## Новые ресурсы Domestic Chaos
+
+Происхождение геометрии и карт отмечено в каталогах [дополнительной части комнаты](Art/Wide/SOURCES.md), [маршрутов и компонентов](Art/Kit/SOURCES.md) и [робота](Art/Vacuum/SOURCES.md). Записи для событий взяты из Freesound по лицензии CC0. Для игры они обрезаны, отфильтрованы и переведены в моно 48 кГц.
+
+| Событие | Источник |
+| --- | --- |
+| Работа мотора, зациклено с перекрёстным затуханием | DJ Burnham · [Vacuum Cleaner switch on, run, switch off 2](https://freesound.org/people/DJ%20Burnham/sounds/141682/) |
+| Всасывание | bdunis4 · [Vacuum cleaner](https://freesound.org/people/bdunis4/sounds/271460/) |
+| Предупреждение | SamsterBirdies · [beep](https://freesound.org/people/SamsterBirdies/sounds/561347/) |
+| Доставка | Beetlemuse · [Answering Machine Beep 2](https://freesound.org/people/Beetlemuse/sounds/671235/) |
+| Лазание | Сведение шага по дереву и шороха куртки из первого набора |
+
+## Звуковые эффекты Miniature World
 
 На страницах записей Freesound ниже указана Creative Commons 0. Использованы фрагменты общедоступных HQ MP3 с CDN Freesound. После нарезки применены фильтрация низкочастотного шума, регулировка уровня, короткие затухания и сведение слоёв. Формат проекта — PCM WAV, 48 кГц, 16 бит. Все события моно, фон комнаты стереофонический с перекрёстным затуханием для зацикливания.
 

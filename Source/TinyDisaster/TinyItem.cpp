@@ -86,6 +86,7 @@ void ATinyItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATinyItem,Mass);
+    DOREPLIFETIME(ATinyItem,MissionPart);
     DOREPLIFETIME(ATinyItem,Model);
     DOREPLIFETIME(ATinyItem,Label);
     DOREPLIFETIME(ATinyItem,Holder);

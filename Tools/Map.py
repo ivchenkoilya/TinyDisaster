@@ -22,10 +22,13 @@ world=u.EditorLoadingAndSavingUtils.new_blank_map(False)
 actors=u.get_editor_subsystem(u.EditorActorSubsystem)
 meshes=u.get_editor_subsystem(u.StaticMeshEditorSubsystem) or u.get_default_object(u.StaticMeshEditorSubsystem)
 L.make_directory('/Game/Maps')
-for name in ['Apartment','AreaRug','Console','LoungeChair','MakerDen','Park','PaperTrail','ReadingLamp','ReadingTable','Sofa']:
+for name in ['LivingShell','Voile','AreaRug','Console','LoungeChair','MakerDen','Park','PaperTrail','ReadingLamp','ReadingTable','Sofa',
+             'Study','ReadingNook','Gallery','LibraryWall','Access','BaseKit']:
     obj=L.load_asset(('/Game/Room/Set/' if name in ('PaperTrail','ReadingTable') else '/Game/Room/')+name)
     assert obj,name
-    if name=='Apartment':assert abs(obj.get_bounds().box_extent.x-8712)<1,'Unexpected apartment scale'
+    if name=='LivingShell':
+        b=obj.get_bounds().box_extent
+        assert abs(b.x-8712)<1 and abs(b.y-20952)<1,'Unexpected apartment scale'
     print('TD set',name,obj.get_editor_property('body_setup').get_editor_property('collision_trace_flag'))
     position={'ReadingTable':(680,-1310,0)}.get(name,(0,0,0))
     actor=spawn(u.StaticMeshActor,name,position,R(0,90))
@@ -33,10 +36,18 @@ for name in ['Apartment','AreaRug','Console','LoungeChair','MakerDen','Park','Pa
     comp.set_mobility(u.ComponentMobility.MOVABLE)
     comp.set_static_mesh(obj)
     comp.set_collision_profile_name('NoCollision' if name in ['Park','PaperTrail'] else 'BlockAll')
-    if name=='Park':
+    if name in ['Park','Voile']:
         props(comp,cast_shadow=False,affect_dynamic_indirect_lighting=False,affect_distance_field_lighting=False)
     comp.set_mobility(u.ComponentMobility.STATIC)
     actor.set_folder_path('Apartment')
+park=spawn(u.StaticMeshActor,'West window',(-18360,-1440,0),R())
+comp=park.static_mesh_component
+comp.set_mobility(u.ComponentMobility.MOVABLE)
+comp.set_static_mesh(L.load_asset('/Game/Room/Park'))
+comp.set_collision_profile_name('NoCollision')
+props(comp,cast_shadow=False,affect_dynamic_indirect_lighting=False,affect_distance_field_lighting=False)
+comp.set_mobility(u.ComponentMobility.STATIC)
+park.set_folder_path('Apartment')
 anchors=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()))/'Art'/'Room'/'hem.json'
 fringe=spawn(u.ThrowFringe,'Throw • hand-knotted hem',(0,0,0))
 props(fringe,roots=[V(y*3600,x*3600,z*3600) for x,y,z in json.loads(anchors.read_text())])
@@ -90,19 +101,28 @@ light(u.PointLight,'Reading lamp',(5202,-6674,5310),R(),368,(1,.52,.18),6030,
 for i in range(5):
     light(u.PointLight,'Workbench %02d'%i,((-0.905+.08*i)*3600,-5705,356),R(),5.0,(1,.60,.26),690,
         source_radius=13,soft_source_radius=32,cast_shadows=i==2)
+light(u.PointLight,'Salvage tray',(-2005,-5371,365),R(),6.4,(1,.59,.24),860,source_radius=23,cast_shadows=True)
+light(u.RectLight,'West • window',(-18360,-7480,5050),R(-27,90),21400,(.86,.93,1),23500,
+    source_width=8050,source_height=5080,contact_shadow_length=.02,specular_scale=.52)
+for i,x in enumerate((-11000,-21100,-29900)):
+    light(u.RectLight,'Gallery • ceiling '+str(i),(x,0,8600),R(-87,0),7240,(1,.92,.81),17100,
+        source_width=8110,source_height=9280,cast_shadows=False,specular_scale=.18)
+for i,(x,y,z,power) in enumerate(((1.905,-4.47,1.26,470),(-1.54,-4.02,1.18,466),(0,-2.68,1.94,1090),(0,-7.63,1.94,1790))):
+    light(u.PointLight,'Warm pool '+str(i),(3600*y,3600*x,3600*z),R(),power,(1,.62,.33),10300,
+        source_radius=184,soft_source_radius=285,cast_shadows=False)
 pp=spawn(u.PostProcessVolume,'Film • neutral interior',(0,0,200))
 props(pp,unbound=True)
 s=pp.get_editor_property('settings')
 for k,v in dict(motion_blur_amount=0,bloom_intensity=.115,vignette_intensity=.29,auto_exposure_bias=-.22,
                 auto_exposure_method=u.AutoExposureMethod.AEM_MANUAL,auto_exposure_apply_physical_camera_exposure=False,
                 auto_exposure_min_brightness=1,auto_exposure_max_brightness=1,
-                lumen_scene_view_distance=21000,lumen_scene_lighting_quality=1.5,
+                lumen_scene_view_distance=39800,lumen_scene_lighting_quality=1.5,
                 lumen_scene_detail=1.35,ambient_occlusion_intensity=.75).items():
     optional(s,**{'override_'+k:True,k:v})
 props(pp,settings=s)
 cam=spawn(u.CameraActor,'Floor • hero',(-4300,-3881,150),R(2.5,20))
 props(cam.get_component_by_class(u.CameraComponent),field_of_view=86)
-spawn(u.PlayerStart,'Start',(-3924,-3780,94),R(0,20))
+spawn(u.PlayerStart,'Start',(-2689,-5162,112),R(0,90))
 print('TD actors',len(actors.get_all_level_actors()))
 assert u.EditorLoadingAndSavingUtils.save_map(world,'/Game/Maps/LivingRoom')
 print('TD saved level')
@@ -128,9 +148,22 @@ layout=[
  ('Cork','Пробка',1409,295,11,60,1.5),
  ('Pencil','Карандаш',1220,-97,4.6,-7,4.2),
  ('BottleCap','Крышка',-894,145,16.4,55,3.4)]
+layout.extend([
+ ('Clip','Скрепка',673,-2130,1.5,-17,.7),
+ ('Coin','Монета',829,-2360,1.5,37,2.5),
+ ('Spool','Катушка ниток',-533,-3780,14,0,6.2),
+ ('Button','Пуговица',-447,-3876,2,80,.65),
+ ('Cork','Пробка',486,-5032,13,128,1.5),
+ ('Pencil','Карандаш',1680,-4515,793,45,4.2),
+ ('Eraser','Ластик',1547,-4751,794,54,3.6),
+ ('Clip','Скрепка',1450,-4594,790,-17,.7),
+ ('Dice','Игральный кубик',-376,-6492,8,31,1.7),
+ ('Marble','Стеклянный шарик',-403,-6506,8.5,71,2.6),
+ ('Cork','Пробка',585,-7122,14,19,1.5),
+ ('BottleCap','Крышка',619,-7182,8,100,3.4)])
 seen=set()
 items=[]
-for model,label,x,y,z,yaw,mass in layout:
+for model,label,x,y,z,yaw,mass in layout+[('Chip','',0,0,0,0,1),('Gear','',0,0,0,0,1)]:
     if model not in seen:
         sm=L.load_asset('/Game/Props/'+model)
         count=meshes.get_simple_collision_count(sm)+meshes.get_convex_collision_count(sm)
@@ -143,6 +176,7 @@ for model,label,x,y,z,yaw,mass in layout:
         print('TD shape',model,count)
         assert count>0, model
         seen.add(model)
+    if not label:continue
     items.append(props(u.LooseItem(),model=model,label=label,center=V(y*3.6,x*3.6,z*3.6),heading=yaw,mass=mass))
 if L.does_asset_exist('/Game/Room/Desk'):data=L.load_asset('/Game/Room/Desk')
 else:

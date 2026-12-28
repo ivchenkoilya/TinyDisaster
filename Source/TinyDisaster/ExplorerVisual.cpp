@@ -1,5 +1,6 @@
 #include "ExplorerVisual.h"
 #include "TinyCharacter.h"
+#include "TinyClimb.h"
 #include "TinyItem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -166,6 +167,17 @@ void UExplorerVisual::EvaluatePose(float Dt)
         return;
     }
 
+    const auto* Climber=Hero->Climb.Get();
+    const bool Ascending=Climber && Climber->IsClimbing();
+    ClimbWeight=FMath::FInterpConstantTo(ClimbWeight,Ascending?1.f:0.f,Dt,7.f);
+    if(Ascending)
+    {
+        ClimbPhase=Climber->GetPhase();
+        ClimbMantle=Climber->IsMantling();
+    }
+    const float Cling=FMath::SmoothStep(0.f,1.f,ClimbWeight);
+    const float Cycle=ClimbPhase*2.f*UE_PI;
+    const float Push=ClimbMantle?FMath::Sin(ClimbPhase*UE_PI):0.f;
     const FVector Velocity = Hero->GetVelocity();
     const float Speed = Velocity.Size2D();
     const bool bAirborne = Hero->GetCharacterMovement()->IsFalling();
@@ -205,6 +217,8 @@ void UExplorerVisual::EvaluatePose(float Dt)
     // interpolation of the two hip heights. Keep both boots above the floor.
     Center.Z += (1.f-Air) * LowWeight * (1.f-LowWeight) * 42.f;
     Center.Z += .4 * (1.f - Motion) * FMath::Sin(Rest) - StandHeight;
+    Center.Z-=Cling*(8.f+Push*15.f+2.7f*FMath::Cos(Cycle*2.f));
+    Center.X+=Cling*3.f;
     Body->SetRelativeLocation(Center - Origin);
 
     // Restore imported parent axes from sampled component-space rotation offsets.
@@ -239,13 +253,31 @@ void UExplorerVisual::EvaluatePose(float Dt)
             const float Pitch = FMath::Clamp(FRotator::NormalizeAxis(Hero->GetBaseAimRotation().Pitch), -45.f, 45.f);
             Delta = FRotator(Pitch * .50f - Bend * 17.f, 0, 0).Quaternion() * Delta;
         }
+        if(Cling>0)
+        {
+            const FName Name=Joints[Joint];
+            static const FName LHip(TEXT("LeftUpLeg")), RHip(TEXT("RightUpLeg"));
+            static const FName LShin(TEXT("LeftLeg")), RShin(TEXT("RightLeg"));
+            static const FName LBoot(TEXT("LeftFoot")), RBoot(TEXT("RightFoot"));
+            const float Side=(Name==LHip || Name==LShin || Name==LBoot)?-1.f:1.f;
+            const float Flex=.5f+.5f*Side*FMath::Sin(Cycle);
+            float Target=0.f;
+            bool Modify=true;
+            if(Name==LHip||Name==RHip)Target=19.f+46.f*Flex+Push*14.f;
+            else if(Name==LShin||Name==RShin)Target=-9.f-19.f*Flex;
+            else if(Name==LBoot||Name==RBoot)Target=-8.f+7.f*Flex;
+            else if(TorsoMask[I])Target=-6.f-16.f*Push;
+            else if(Name==HeadName)Target=16.f*(1.f-Push);
+            else Modify=false;
+            if(Modify)Delta=FQuat::Slerp(Delta,FRotator(Target,0,0).Quaternion()*Decode(Idle,Joint),Cling);
+        }
         const FQuat GlobalQ = MeshBasis * Delta * MeshBasis.Inverse() * RestPose[I].GetRotation();
         Absolute.Add(GlobalQ);
         Body->BoneSpaceTransforms[I].SetRotation((ParentQ.Inverse() * GlobalQ).GetNormalized());
     }
     // Two-bone solve with outward elbows. Never scale bones to reach a
     // distant item. Preserve the previous contact briefly on release.
-    for (int32 Arm = 0; GripWeight > 0.f && Arm < 2; ++Arm)
+    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f) && Arm < 2; ++Arm)
     {
         const int32 U = UpperArms[Arm], F = Forearms[Arm], W = Wrists[Arm];
         if (F < 0 || W < 0 || Ref.GetParentIndex(F) != U || Ref.GetParentIndex(W) != F) continue;
@@ -255,8 +287,17 @@ void UExplorerVisual::EvaluatePose(float Dt)
         const double A = Upper.Size(), B = Lower.Size();
         const FVector Shoulder = MeshBasis.UnrotateVector(Points[U]) * ModelScale + Center - Origin + FVector(0,0,StandHeight);
         const double Width = FMath::Clamp(GripRadius.Y * .65 + 4., 7., 23.);
-        const FVector Contact = GripPosition + FVector(-FMath::Clamp(GripRadius.X * .58, 3., 17.) - 8.,
+        const FVector GripTarget = GripPosition + FVector(-FMath::Clamp(GripRadius.X * .58, 3., 17.) - 8.,
             Side * Width, -FMath::Clamp(GripRadius.Z * .56, 1., 13.));
+        // Each arm reaches a rung half a stride before its opposite boot.
+        // Keep the right arm under cargo while the other hand climbs.
+        const float Hand=Cling*(Arm==1?1.f-GripWeight:1.f);
+        const float Influence=FMath::Max(GripWeight,Hand);
+        if(Influence<.0001f)continue;
+        const float Stroke=Side*FMath::Cos(Cycle);
+        const FVector Rung=ClimbMantle?FVector(46.+Push*7.,Side*21.,161.-Push*42.):
+            FVector(44.+4.*FMath::Sin(Cycle)*Side,Side*22.,151.+25.*Stroke);
+        const FVector Contact=FMath::Lerp(GripTarget,Rung,double(FMath::Clamp(Hand/Influence,0.f,1.f)));
         const FVector Reach = Contact - Shoulder;
         const FVector Direction = Reach.GetSafeNormal();
         if (Direction.IsNearlyZero() || FMath::Min(A,B) < 1.) continue;
@@ -273,7 +314,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         auto SetReach = [&](int32 Bone, const FQuat& Q)
         {
             const FQuat TargetQ = MeshBasis * Q * MeshBasis.Inverse() * RestPose[Bone].GetRotation();
-            Absolute[Bone] = FQuat::Slerp(Absolute[Bone], TargetQ, GripWeight);
+            Absolute[Bone] = FQuat::Slerp(Absolute[Bone], TargetQ, Influence);
             const FQuat LocalQ = Absolute[Ref.GetParentIndex(Bone)].Inverse() * Absolute[Bone];
             Body->BoneSpaceTransforms[Bone].SetRotation(LocalQ.GetNormalized());
         };

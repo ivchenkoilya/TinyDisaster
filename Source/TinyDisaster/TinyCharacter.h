@@ -9,6 +9,7 @@ class UCameraComponent;
 class USpringArmComponent;
 class ATinyItem;
 class UExplorerVisual;
+class UTinyClimb;
 struct FInputActionValue;
 
 UCLASS()
@@ -26,6 +27,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
     UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<UExplorerVisual> Explorer;
+    UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<UTinyClimb> Climb;
     UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<USpringArmComponent> Boom;
     UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<UCameraComponent> Camera;
     UPROPERTY(Replicated) uint8 Seat=0;
@@ -39,6 +41,10 @@ public:
     UFUNCTION(Server,Reliable) void ServerUse(ATinyItem* Item);
     UFUNCTION(Server,Reliable) void ServerRelease(bool bThrow);
     UFUNCTION(Server,Reliable) void ServerSprint(bool bActive);
+    UFUNCTION(Server,Reliable) void ServerAction();
+    UFUNCTION(Server,Reliable) void ServerMantle();
+    UFUNCTION(Server,Reliable) void ServerReplay();
+    void Replay();
     void Sprint(bool bActive);
 private:
     UPROPERTY() TObjectPtr<UInputMappingContext> Keys;

@@ -48,4 +48,6 @@ private:
     float Air = 0.f;
     float Rest = 0.f;
     float Hold = 0.f;
+    float ClimbWeight=0.f, ClimbPhase=0.f;
+    bool ClimbMantle=false;
 };

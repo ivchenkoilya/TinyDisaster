@@ -3,7 +3,23 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "Engine/DataAsset.h"
+#include "GameFramework/SaveGame.h"
 #include "TinyMode.generated.h"
+
+class ATinyCharacter;
+class ATinyItem;
+
+UCLASS()
+class TINYDISASTER_API UExpeditionProfile : public USaveGame
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(SaveGame) int32 Crumbs=0;
+    UPROPERTY(SaveGame) int32 Scrap=0;
+    UPROPERTY(SaveGame) int32 Experience=0;
+    UPROPERTY(SaveGame) int32 Completed=0;
+    UPROPERTY(SaveGame) int32 BestSeconds=0;
+};
 
 USTRUCT(BlueprintType)
 struct FLooseItem
@@ -30,6 +46,14 @@ class TINYDISASTER_API ATinyState : public AGameStateBase
     GENERATED_BODY()
 public:
     UPROPERTY(Replicated) bool bLobby = false;
+    UPROPERTY(Replicated) uint8 DeliveredMask=0;
+    UPROPERTY(Replicated) int32 Round=0;
+    UPROPERTY(Replicated) int32 FinishSeconds=0;
+    UPROPERTY(Replicated) double StartedAt=0.;
+    static FVector Crate(){return FVector(-2102,-5684,195);}
+    static bool AtBase(FVector P){return P.Y < -4710 && P.Y > -6020 && P.X > -3540 && P.X < -1800 && P.Z<430;}
+    static bool AtCrate(FVector P){return AtBase(P)&&FVector::DistSquared(P,Crate())<405.*405.;}
+    enum : int32 { CrumbReward=120, ScrapReward=6, XPReward=250 };
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
 
@@ -47,6 +71,12 @@ public:
     virtual void BeginPlay() override;
     void Launch();
     bool IsTitle() const;
+    void StartExpedition();
+    bool Deposit(ATinyCharacter* Hero);
+    void CheckParts();
 private:
+    FTimerHandle RecoveryTimer;
+    TWeakObjectPtr<ATinyItem> Parts[3];
+    FTransform Homes[3];
     TMap<TWeakObjectPtr<AController>,int32> Seats;
 };

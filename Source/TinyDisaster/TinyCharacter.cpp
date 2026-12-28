@@ -1,5 +1,8 @@
 #include "TinyCharacter.h"
 #include "TinyItem.h"
+#include "TinyMode.h"
+#include "TinyClimb.h"
+#include "DisasterManager.h"
 #include "TinyController.h"
 #include "ExplorerVisual.h"
 #include "Camera/CameraComponent.h"
@@ -40,6 +43,7 @@ ATinyCharacter::ATinyCharacter()
     Move->RotationRate=FRotator(0,580,0);
     bUseControllerRotationYaw=false;
     Explorer=CreateDefaultSubobject<UExplorerVisual>(TEXT("Explorer"));
+    Climb=CreateDefaultSubobject<UTinyClimb>(TEXT("Climb"));
     Explorer->SetupAttachment(RootComponent);
     Boom=CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
     Boom->SetupAttachment(RootComponent);
@@ -117,6 +121,7 @@ void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
     Key(EKeys::SpaceBar,&ATinyCharacter::DoJump,&ATinyCharacter::StopJumping);
     Key(EKeys::V,&ATinyCharacter::ToggleView);
     Key(EKeys::E,&ATinyCharacter::Interact);
+    Key(EKeys::R,&ATinyCharacter::Replay);
     Key(EKeys::G,&ATinyCharacter::BeginRelease,&ATinyCharacter::Release);
     Sub->AddMappingContext(Keys,0);
 }
@@ -130,7 +135,23 @@ void ATinyCharacter::Strafe(const FInputActionValue& V)
 }
 void ATinyCharacter::Turn(const FInputActionValue& V){if(Playing())AddControllerYawInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
 void ATinyCharacter::Look(const FInputActionValue& V){if(Playing())AddControllerPitchInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
-void ATinyCharacter::DoJump(){if(Playing())Jump();}
+void ATinyCharacter::DoJump()
+{
+    if(!Playing()||Climb->IsClimbing())return;
+    if(Climb->CanMantle())ServerMantle();
+    else Jump();
+}
+void ATinyCharacter::ServerMantle_Implementation()
+{
+    if(GetCharacterMovement()->IsMovingOnGround()&&!Climb->IsClimbing()&&!Climb->TryMantle())Jump();
+}
+void ATinyCharacter::Replay(){if(Playing())ServerReplay();}
+void ATinyCharacter::ServerReplay_Implementation()
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>();
+    auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(Mode&&State&&Seat==0&&State->DeliveredMask==7)Mode->StartExpedition();
+}
 void ATinyCharacter::Duck(){if(Playing())Crouch();}
 void ATinyCharacter::Stand(){UnCrouch();}
 void ATinyCharacter::StartRunning(){if(Playing()) Sprint(true);}
@@ -254,8 +275,19 @@ ATinyItem* ATinyCharacter::Target() const
 }
 void ATinyCharacter::Interact()
 {
-    if(!Playing())return;
-    if(Carry)ServerRelease(false);
+    if(Playing())ServerAction();
+}
+void ATinyCharacter::ServerAction_Implementation()
+{
+    auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(!State||State->bLobby||Climb->IsClimbing())return;
+    if(auto* Danger=ADisasterManager::Find(GetWorld()))
+        if(Danger->Intervene(this)||Danger->IsTrapped(this))return;
+    if(GetCharacterMovement()->MovementMode==MOVE_None)return;
+    auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>();
+    if(Mode&&Mode->Deposit(this))return;
+    if(Climb->TryClimb())return;
+    if(Carry)Drop(false,false);
     else if(auto* Item=Target())ServerUse(Item);
 }
 void ATinyCharacter::ServerUse_Implementation(ATinyItem* Item)

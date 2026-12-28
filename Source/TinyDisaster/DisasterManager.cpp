@@ -1,0 +1,465 @@
+#include "DisasterManager.h"
+#include "TinyCharacter.h"
+#include "TinyItem.h"
+#include "TinyMode.h"
+#include "TinyClimb.h"
+#include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace Vacuum
+{
+    constexpr double Units = 3600.;
+    constexpr double Radius = 576.;
+    constexpr int32 EscapePresses = 6;
+    FVector Room(double X,double Y){return FVector(Y*Units,X*Units,0);}
+    const FVector Bay=Room(2.072,-1.46);
+    FVector Forward(double Yaw){return FRotator(0,Yaw,0).Vector();}
+    bool Safe(const FVector& P){return ATinyState::AtBase(P);}
+}
+
+ADisasterManager::ADisasterManager()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.TickGroup=TG_PrePhysics;
+    bReplicates=true;
+    bAlwaysRelevant=true;
+    SetReplicateMovement(false);
+    SetNetUpdateFrequency(24.f);
+    SetMinNetUpdateFrequency(6.f);
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Chassis")));
+    auto Part=[this](const TCHAR* Tag)
+    {
+        auto* C=CreateDefaultSubobject<UStaticMeshComponent>(FName(Tag));
+        C->SetupAttachment(RootComponent);
+        C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        C->SetGenerateOverlapEvents(false);
+        C->SetCanEverAffectNavigation(false);
+        C->SetRelativeRotation(FRotator(0,90,0));
+        return C;
+    };
+    Shell=Part(TEXT("Housing"));
+    Hull=Part(TEXT("Bumper"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    if(Cylinder.Succeeded())Hull->SetStaticMesh(Cylinder.Object);
+    Hull->SetVisibility(false);
+    Hull->SetHiddenInGame(true);
+    Hull->SetCastShadow(false);
+    Hull->SetRelativeLocation(FVector(0,0,151));
+    Hull->SetRelativeScale3D(FVector(11.52,11.52,2.54));
+    Hull->CanCharacterStepUpOn=ECB_No;
+    BrushA=Part(TEXT("Starboard"));
+    BrushB=Part(TEXT("Port"));
+    BrushA->SetRelativeLocation(FVector(344.45,370.94,0));
+    BrushB->SetRelativeLocation(FVector(344.45,-370.94,0));
+    Charger=Part(TEXT("Station"));
+    Charger->SetAbsolute(true,true,true);
+    Backstop=CreateDefaultSubobject<UBoxComponent>(TEXT("ChargerCollision"));
+    Backstop->SetupAttachment(Charger);
+    Backstop->SetBoxExtent(FVector(298,99,191));
+    Backstop->SetRelativeLocation(FVector(0,101,191));
+    Backstop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Backstop->SetGenerateOverlapEvents(false);
+    Motor=CreateDefaultSubobject<UAudioComponent>(TEXT("Airflow"));
+    Motor->SetupAttachment(RootComponent);
+    Motor->bAutoActivate=false;
+    Motor->bAllowSpatialization=true;
+    Motor->bOverrideAttenuation=true;
+    Motor->AttenuationOverrides.bSpatialize=true;
+    Motor->AttenuationOverrides.AttenuationShapeExtents=FVector(840,0,0);
+    Motor->AttenuationOverrides.FalloffDistance=6800;
+    Motor->SetVolumeMultiplier(.48f);
+}
+
+void ADisasterManager::BeginPlay()
+{
+    Super::BeginPlay();
+    if(HasAuthority())Destination=Vacuum::Bay;
+    SetActorLocationAndRotation(Destination.IsNearlyZero()?Vacuum::Bay:Destination, FRotator(0,Heading,0));
+    const FVector Base=Vacuum::Bay+FVector(0,597.6,0);
+    Charger->SetWorldLocationAndRotation(Base,FRotator::ZeroRotator);
+    Backstop->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+    auto Assign=[](UStaticMeshComponent* C,const TCHAR* Name)
+    {
+        const FString Ref=FString::Printf(TEXT("/Game/Room/%s.%s"),Name,Name);
+        C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,*Ref));
+    };
+    Assign(Shell,TEXT("Robot"));
+    Assign(Charger,TEXT("Dock"));
+    Assign(BrushA,TEXT("Brush"));
+    Assign(BrushB,TEXT("Brush"));
+    Hull->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+    Hull->SetCollisionResponseToChannel(ECC_Camera,ECR_Ignore);
+    if(GetNetMode()!=NM_DedicatedServer)Motor->SetSound(TinyAudio::Find(TEXT("Vacuum")));
+#if !UE_BUILD_SHIPPING
+    bQuick=FParse::Param(FCommandLine::Get(),TEXT("TDVacuum"));
+    const TCHAR* Cmd=FCommandLine::Get();
+    bManualOnly=!bQuick && (FParse::Param(Cmd,TEXT("TDChaos")) || FParse::Param(Cmd,TEXT("TDShots"))
+        || FParse::Param(Cmd,TEXT("TDNetTest"))
+        || FParse::Param(Cmd,TEXT("TDSmoke")) || FParse::Param(Cmd,TEXT("TDFooting")) || FParse::Param(Cmd,TEXT("TDLan")));
+#endif
+}
+
+ADisasterManager* ADisasterManager::Find(const UWorld* World)
+{
+    if(World)for(TActorIterator<ADisasterManager> It(World);It;++It)return *It;
+    return nullptr;
+}
+
+void ADisasterManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ADisasterManager,Phase);
+    DOREPLIFETIME(ADisasterManager,Deadline);
+    DOREPLIFETIME(ADisasterManager,Destination);
+    DOREPLIFETIME(ADisasterManager,Heading);
+    DOREPLIFETIME(ADisasterManager,Passengers);
+}
+
+double ADisasterManager::Clock() const
+{
+    const auto* State=GetWorld()->GetGameState();
+    return State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds();
+}
+float ADisasterManager::Remaining() const{return float(FMath::Max(0.,Deadline-Clock()));}
+
+void ADisasterManager::Enter(EDisasterPhase NewPhase,float Seconds)
+{
+    Phase=NewPhase;
+    Deadline=Clock()+Seconds;
+    Speed=0;
+    ForceNetUpdate();
+    UE_LOG(LogTemp,Display,TEXT("TD disaster phase=%d duration=%.2f at=%s"),int(Phase),Seconds,*GetActorLocation().ToString());
+}
+
+void ADisasterManager::StartWarning(float Duration)
+{
+    if(!HasAuthority() || Phase!=EDisasterPhase::Docked)return;
+    bActive=true;
+    Enter(EDisasterPhase::Warning,FMath::Max(Duration,.1f));
+}
+
+bool ADisasterManager::Clear(const FVector& A,const FVector& B) const
+{
+    // Clearance under the skirt includes both floor mouldings and the rug.
+    // WorldStatic avoids the characters and loose props influencing the route.
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(VacuumProbe),false,this);
+    const FVector Offset(0,0,209);
+    return !GetWorld()->SweepTestByObjectType(FVector(A.X,A.Y,0)+Offset,FVector(B.X,B.Y,0)+Offset,
+        FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),
+        FCollisionShape::MakeBox(FVector(604,604,156)),Q);
+}
+
+void ADisasterManager::Plan()
+{
+    Path.Reset();
+    Trail.Reset();
+    Trail.Add(Vacuum::Bay);
+    Leg=0;
+    // Traverse alternating lanes. This itinerary depends only on room geometry.
+    const double Sign=FMath::RandBool()?1.:-1.;
+    const double Lane=Sign*FMath::FRandRange(.19,.32);
+    auto Way=[this](double X,double Y){Path.Add(Vacuum::Room(X,Y));};
+    Way(-.92,-1.46);
+    Way(-.92,-.73);
+    Way(.26,-.73);
+    Way(.26,1.31);
+    Way(-.87,1.31);
+    Way(.26,1.31);
+    Way(.26,-1.24);
+    Way(Lane,-1.64);
+    Way(Lane,-8.81);
+    Way(-Lane,-8.81);
+    Way(-Lane,-1.35);
+    Way(-.91,-1.14);
+    Way(.41,-1.14);
+    Way(.41,-1.42);
+}
+
+void ADisasterManager::ReturnToDock()
+{
+    if(!HasAuthority() || Phase==EDisasterPhase::Docked || Phase==EDisasterPhase::Returning)return;
+    while(!Passengers.IsEmpty())Release(Passengers.Num()-1);
+    // Reverse only the segments actually traversed. Line-of-sight shortcuts
+    // across the room are safe if the full bumper sweep passes.
+    Path.Reset();
+    FVector Last=GetActorLocation();
+    for(int32 I=Trail.Num()-1;I>=0;--I)
+    {
+        if(Clear(Last,Vacuum::Bay))break;
+        if(FVector::DistSquared2D(Last,Trail[I])>25.){Path.Add(Trail[I]);Last=Trail[I];}
+    }
+    Path.Add(Vacuum::Bay);
+    Leg=0;
+    double Distance=0;
+    Last=GetActorLocation();
+    for(const FVector& P:Path){Distance+=FVector::Dist2D(Last,P);Last=P;}
+    Enter(EDisasterPhase::Returning,float(Distance/1000.+Path.Num()*1.2));
+}
+
+void ADisasterManager::Drive(float Dt)
+{
+    const bool Home=Phase==EDisasterPhase::Returning;
+    if(!Path.IsValidIndex(Leg))
+    {
+        if(!Home){ReturnToDock();return;}
+        Heading=FMath::FixedTurn(Heading,-90.f,140.f*Dt);
+        Destination=Vacuum::Bay;
+        SetActorLocationAndRotation(Destination,FRotator(0,Heading,0));
+        if(FMath::Abs(FMath::FindDeltaAngleDegrees(Heading,-90.f))<1.f)
+            Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(55.f,96.f));
+        return;
+    }
+    FVector Delta=Path[Leg]-Destination;
+    Delta.Z=0;
+    const double Distance=Delta.Size();
+    if(Distance<2.)
+    {
+        if(!Home)Trail.Add(Destination);
+        ++Leg;
+        Speed=0;
+        return;
+    }
+    const float Bearing=float(Delta.Rotation().Yaw);
+    Heading=FMath::FixedTurn(Heading,Bearing,135.f*Dt);
+    SetActorRotation(FRotator(0,Heading,0));
+    if(FMath::Abs(FMath::FindDeltaAngleDegrees(Heading,Bearing))>2.f)return;
+    Speed=FMath::FInterpConstantTo(Speed,Home?1250.f:(Passengers.IsEmpty()?1040.f:228.f),Dt,1960.f);
+    const double Travel=FMath::Min(Distance,Speed*double(Dt));
+    FVector Target=Destination+Delta*(Travel/Distance);
+    if(!Clear(Destination,Target))
+    {
+        // When a lane is obstructed, seek a visible continuation; if none
+        // exists the last safe point remains connected to the dock.
+        Speed=0;
+        if(Home)
+        {
+            // Try the next visible waypoint. All original trail waypoints
+            // were probed with a clearance margin during the outward trip.
+            for(int32 I=Path.Num()-1;I>Leg;--I)
+                if(Clear(Destination,Path[I])){Leg=I;break;}
+        }
+        else
+        {
+            Trail.Add(Destination);
+            do{++Leg;}while(Path.IsValidIndex(Leg)&&!Clear(Destination,Path[Leg]));
+            if(!Path.IsValidIndex(Leg))ReturnToDock();
+        }
+        return;
+    }
+    const bool Rug=Target.X>-2916 && Target.X<3888 && Target.Y>-4068 && Target.Y<3744;
+    Target.Z=FMath::FInterpTo(Destination.Z,Rug?33.:0.,Dt,9.);
+    Destination=Target;
+    SetActorLocation(Destination);
+}
+
+bool ADisasterManager::IsTrapped(const ATinyCharacter* Hero) const
+{
+    return Hero && Passengers.ContainsByPredicate([Hero](const FVacuumPassenger& V){return V.Hero==Hero;});
+}
+float ADisasterManager::EscapeProgress(const ATinyCharacter* Hero) const
+{
+    for(const auto& V:Passengers)if(V.Hero==Hero)return V.Struggles/float(Vacuum::EscapePresses);
+    return 0;
+}
+int32 ADisasterManager::RescueIndex(const ATinyCharacter* Hero) const
+{
+    if(!Hero||IsTrapped(Hero))return INDEX_NONE;
+    double Best=FMath::Square(560.);
+    int32 Chosen=INDEX_NONE;
+    for(int32 I=0;I<Passengers.Num();++I)
+    {
+        if(!IsValid(Passengers[I].Hero))continue;
+        const FVector P=Passengers[I].Hero->GetActorLocation();
+        const double D=FVector::DistSquared(Hero->GetActorLocation(),P);
+        if(D<=Best&&!GetWorld()->LineTraceTestByObjectType(Hero->GetActorLocation(),P,FCollisionObjectQueryParams(ECC_WorldStatic)))
+        {Chosen=I;Best=D;}
+    }
+    return Chosen;
+}
+bool ADisasterManager::CanRescue(const ATinyCharacter* Hero) const{return RescueIndex(Hero)!=INDEX_NONE;}
+bool ADisasterManager::Intervene(ATinyCharacter* Hero)
+{
+    if(!HasAuthority()||!IsValid(Hero))return false;
+    for(int32 I=0;I<Passengers.Num();++I)
+    {
+        if(Passengers[I].Hero!=Hero)continue;
+        double& Last=LastPress.FindOrAdd(Hero);
+        if(Clock()-Last>.105)
+        {
+            Last=Clock();
+            if(++Passengers[I].Struggles>=Vacuum::EscapePresses)Release(I);
+            ForceNetUpdate();
+        }
+        return true;
+    }
+    const int32 Found=RescueIndex(Hero);
+    if(Found==INDEX_NONE)return false;
+    Release(Found);
+    Grace.Add(Hero,Clock()+3.);
+    return true;
+}
+
+void ADisasterManager::Release(int32 Index)
+{
+    auto* Hero=Passengers[Index].Hero.Get();
+    Passengers.RemoveAt(Index);
+    ForceNetUpdate();
+    if(!IsValid(Hero))return;
+    // Prefer a clear spot beside the vacuum, outside its next sweep.
+    const FCollisionQueryParams Params(SCENE_QUERY_STAT(VacuumRelease),false,Hero);
+    for(double Angle:{90.,-90.,180.,55.,-55.,135.,-135.,0.})
+    {
+        const FVector Target=Destination+Vacuum::Forward(Heading+Angle)*827.+FVector(0,0,143);
+        if(!GetWorld()->OverlapBlockingTestByChannel(Target,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(36.f,92.f),Params)
+          && !GetWorld()->LineTraceTestByObjectType(Destination+FVector(0,0,130),Target,FCollisionObjectQueryParams(ECC_WorldStatic)))
+        {
+            Hero->SetActorLocation(Target,false,nullptr,ETeleportType::TeleportPhysics);
+            break;
+        }
+    }
+    Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+    Grace.Add(Hero,Clock()+5.);
+    LastPress.Remove(Hero);
+    Hero->ForceNetUpdate();
+    UE_LOG(LogTemp,Display,TEXT("TD disaster release slot=%d"),int(Hero->Seat));
+}
+
+void ADisasterManager::Suction(float Dt)
+{
+    const FVector Front=Vacuum::Forward(Heading);
+    auto Visible=[this](const FVector& P)
+    {
+        return !GetWorld()->LineTraceTestByObjectType(Destination+FVector(0,0,68),P,FCollisionObjectQueryParams(ECC_WorldStatic));
+    };
+    for(TActorIterator<ATinyItem> It(GetWorld());It;++It)
+    {
+        if(It->Holder||!It->Body->IsSimulatingPhysics())continue;
+        const FVector P=It->GetActorLocation(),R=P-Destination;
+        const double D=R.Size2D();
+        if(D>1190||P.Z>160||Vacuum::Safe(P)||!Visible(P))continue;
+        const FVector Out=R.GetSafeNormal2D();
+        const double Side=FVector::DotProduct(Out,Front);
+        if(Side<-.15)continue;
+        const FVector Tangent=FVector::CrossProduct(FVector::UpVector,Out);
+        const double Swirl=FVector::DotProduct(Front,Tangent)>0?-1.:1.;
+        const FVector Force=(-Out*2900.+Tangent*Swirl*(D<760?3850.:430.))*FMath::Clamp((1190.-D)/550.,0.,1.);
+        It->Body->AddForce(Force,NAME_None,true);
+        if(D<795)It->Body->AddTorqueInRadians(FVector(0,0,Swirl*38.),NAME_None,true);
+    }
+    for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
+    {
+        auto* Hero=*It;
+        if(IsTrapped(Hero)||Grace.FindRef(Hero)>Clock()||!Hero->GetController())continue;
+        const FVector P=Hero->GetActorLocation(),R=P-Destination;
+        const double D=R.Size2D();
+        if(D>1290||P.Z>187||Vacuum::Safe(P)||(Hero->Climb&&Hero->Climb->IsClimbing()))continue;
+        const FVector Out=R.GetSafeNormal2D();
+        if(FVector::DotProduct(Out,Front)<.12||!Visible(P))continue;
+        auto* Move=Hero->GetCharacterMovement();
+        if(Move->MovementMode==MOVE_None)continue;
+        if(D>706.)
+        {
+            const double Strength=FMath::Clamp((1290.-D)/580.,0.,1.);
+            Move->AddImpulse(-Out*(Strength*4400.*Dt),true);
+            continue;
+        }
+        if(Passengers.Num()>=4)continue;
+        int32 Slot=0;
+        while(Passengers.ContainsByPredicate([Slot](const FVacuumPassenger& V){return V.Position==Slot;}))++Slot;
+        auto& V=Passengers.AddDefaulted_GetRef();
+        V.Hero=Hero; V.Position=Slot;
+        Hero->Drop(false);
+        Move->StopMovementImmediately();
+        Move->DisableMovement();
+        ForceNetUpdate();
+        UE_LOG(LogTemp,Display,TEXT("TD disaster catch slot=%d"),int(Hero->Seat));
+    }
+    for(int32 I=Passengers.Num()-1;I>=0;--I)
+    {
+        auto& V=Passengers[I];
+        if(!IsValid(V.Hero)){Passengers.RemoveAt(I);continue;}
+        if(!V.Hero->GetController()){Release(I);continue;}
+        const FVector Lip=Vacuum::Forward(Heading+(V.Position%2?-1.:1.)*(6+13*(V.Position/2)));
+        const FVector Mount=Destination+Lip*613.+FVector(0,0,94);
+        V.Hero->SetActorLocation(Mount,false,nullptr,ETeleportType::TeleportPhysics);
+    }
+}
+
+void ADisasterManager::Effects(float Dt)
+{
+    const bool Running=Phase==EDisasterPhase::Cleaning || Phase==EDisasterPhase::Returning;
+    if(VisualPhase!=Phase)
+    {
+        if(Phase==EDisasterPhase::Warning)
+            if(auto* Alert=TinyAudio::Find(TEXT("VacuumAlert")))UGameplayStatics::PlaySound2D(this,Alert,.65f);
+        if(Running && !Motor->IsPlaying())Motor->FadeIn(.65f,.48f);
+        else if(!Running && Motor->IsPlaying())Motor->FadeOut(.7f,0.f);
+        VisualPhase=Phase;
+    }
+    if(Passengers.Num()>VisualCount)TinyAudio::At(this,TEXT("VacuumCatch"),.78f);
+    VisualCount=Passengers.Num();
+    if(Running)
+    {
+        Spin=FMath::Fmod(Spin+Dt*788.f,360.f);
+        BrushA->SetRelativeRotation(FRotator(0,90+Spin,0));
+        BrushB->SetRelativeRotation(FRotator(0,90-Spin,0));
+    }
+}
+
+void ADisasterManager::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if(HasAuthority())
+    {
+        const auto* State=GetWorld()->GetGameState<ATinyState>();
+        if(State && State->DeliveredMask==7 && Phase==EDisasterPhase::Docked)
+        {
+            bActive=false;
+            return;
+        }
+        if(!bActive)
+        {
+            if(bManualOnly)return;
+            const auto* Rules=GetWorld()->GetAuthGameMode<ATinyMode>();
+            if(!Rules||Rules->IsTitle()||!State||State->bLobby)return;
+            bActive=true;
+            Enter(EDisasterPhase::Docked,bQuick?2.f:FMath::FRandRange(35.f,68.f));
+        }
+        if(Phase==EDisasterPhase::Docked&&Remaining()<=0.f)
+            StartWarning(bQuick?3.f:5.f);
+        else if(Phase==EDisasterPhase::Warning&&Remaining()<=0.f)
+        {
+            Plan();
+            Enter(EDisasterPhase::Cleaning,bQuick?14.f:FMath::FRandRange(59.f,99.f));
+        }
+        else if(Phase==EDisasterPhase::Cleaning&&Remaining()<=0.f)ReturnToDock();
+        if(Phase==EDisasterPhase::Cleaning||Phase==EDisasterPhase::Returning)Drive(Dt);
+        if(Phase==EDisasterPhase::Cleaning)Suction(Dt);
+    }
+    else if(!Destination.IsNearlyZero())
+    {
+        const FVector P=bReceived?FMath::VInterpTo(GetActorLocation(),Destination,Dt,22.f):Destination;
+        const FRotator Yaw(0,Heading,0);
+        SetActorLocationAndRotation(P,bReceived?FMath::RInterpTo(GetActorRotation(),Yaw,Dt,22.f):Yaw);
+        bReceived=true;
+    }
+    if(GetNetMode()!=NM_DedicatedServer)Effects(Dt);
+}
+
+void ADisasterManager::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if(HasAuthority()&&Reason==EEndPlayReason::Destroyed)
+        while(!Passengers.IsEmpty())Release(Passengers.Num()-1);
+    Super::EndPlay(Reason);
+}

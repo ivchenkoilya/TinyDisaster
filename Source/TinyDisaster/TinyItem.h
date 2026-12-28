@@ -23,6 +23,7 @@ public:
     UPROPERTY(ReplicatedUsing=InitializeBody) FString Model;
     UPROPERTY(Replicated) FString Label;
     UPROPERTY(Replicated) float Mass=1;
+    UPROPERTY(Replicated) uint8 MissionPart=0;
     UPROPERTY(ReplicatedUsing=UpdateGrip) TObjectPtr<ATinyCharacter> Holder;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     void Setup(const FLooseItem& Item);
