@@ -4,6 +4,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "Engine/DataAsset.h"
 #include "GameFramework/SaveGame.h"
+#include "HideoutData.h"
 #include "TinyMode.generated.h"
 
 class ATinyCharacter;
@@ -22,6 +23,20 @@ public:
     UPROPERTY(SaveGame) TArray<uint8> Loadout;
     UPROPERTY(SaveGame) TArray<uint8> Condition;
     UPROPERTY(SaveGame) TArray<uint8> NetworkOrder;
+    UPROPERTY(SaveGame) int32 Version=0;
+    UPROPERTY(SaveGame) FGuid Key;
+    UPROPERTY(SaveGame) FGuid WorldKey;
+    UPROPERTY(SaveGame) FExplorerRecord Personal;
+    UPROPERTY(SaveGame) TMap<FGuid,FExplorerRecord> Visitors;
+    UPROPERTY(SaveGame) TMap<FGuid,FExplorerRecord> Journeys;
+    UPROPERTY(SaveGame) uint8 Chapter=0;
+    UPROPERTY(SaveGame) int32 Shelter=1;
+    bool bReadOnly=false;
+    void Apply(const FExplorerRecord& R);
+    void Migrate();
+    static FString Slot();
+    static UExpeditionProfile* Open(UObject* Outer);
+    bool Write();
 };
 
 USTRUCT(BlueprintType)
@@ -48,14 +63,27 @@ class TINYDISASTER_API ATinyState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
-    // Original routes 0..4, Cat Territory, Giant Contact, Cleaning Day, Windstorm, Blackout.
-    static constexpr int MissionCount=11;
     UPROPERTY(Replicated) uint8 Fitted=0;
     UPROPERTY(Replicated) FString Order;
     UPROPERTY(Replicated) uint8 Tuned=0;
     UPROPERTY(Replicated) uint8 ReadyBits=0;
     bool Calibrating() const {return Mission==10&&Fitted==7&&DeliveredMask!=7;}
     bool Armed() const {return Calibrating()&&Order.Len()>0&&Tuned==Order.Len();}
+    // Route identifies the accepted contract. Mission is the current operation,
+    // shared with the physical cargo, local compass and household scheduler.
+    enum : uint8 { ReturnPulse=10, Circuit=11, Expert=12, Electronics=13, SearchParty=14, MissionCount=15 };
+    enum : uint8 { Extraction=11 };
+    UPROPERTY(Replicated) uint8 Route=0;
+    UPROPERTY(Replicated) uint8 Leg=0;
+    UPROPERTY(Replicated) uint8 LegCount=1;
+    UPROPERTY(Replicated) TObjectPtr<ATinyCharacter> RescueCargo;
+    UPROPERTY(Replicated) bool BonusDone=false;
+    UPROPERTY(Replicated) FVector BonusSpot=FVector::ZeroVector;
+    const TCHAR* RouteTitle(bool English) const {return Title(Route,English);}
+    const TCHAR* Hint(bool English) const;
+    const TCHAR* BonusText(bool English) const;
+    bool CanFile() const;
+    bool NearBonus(const FVector& P) const {return Route>=Circuit&&!BonusDone&&DeliveredMask!=7&&FVector::Dist2D(P,BonusSpot)<285.&&FMath::Abs(P.Z-BonusSpot.Z)<140.;}
     UPROPERTY(Replicated) uint8 Mission=0;
     UPROPERTY(Replicated) FVector Survey=FVector::ZeroVector;
     int32 Required() const {return Mission==0||Mission==3||Mission==10?3:(Mission==7?2:1);}
@@ -71,7 +99,8 @@ public:
     static FVector Crate(){return FVector(-2102,-5684,195);}
     static bool AtBase(FVector P){return P.Y < -4710 && P.Y > -6020 && P.X > -3540 && P.X < -1800 && P.Z<430;}
     static bool AtCrate(FVector P){return AtBase(P)&&FVector::DistSquared(P,Crate())<405.*405.;}
-    enum : int32 { CrumbReward=120, ScrapReward=6, XPReward=250 };
+    UPROPERTY(Replicated) uint8 StoryStep=0;
+    UPROPERTY(Replicated) int32 BaseLevel=1;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
 
@@ -95,15 +124,27 @@ public:
     static FString DecodeRoom(const FString& Code);
     bool AcceptPart(ATinyItem* Item,ATinyCharacter* Hero);
     void StartExpedition();
+    void ChooseRoute(uint8 NewRoute);
     bool Deposit(ATinyCharacter* Hero);
     void CheckParts();
     void InputPulse(ATinyCharacter* Hero,int Key);
     void NewOrder();
     double WaitUntil=0;
+    void RewardExpedition(ATinyCharacter* Hero);
+    int32 PaidRound=INDEX_NONE;
+    UPROPERTY() TObjectPtr<UExpeditionProfile> Book;
 private:
-    TMap<int32,TArray<uint8>> Issued,IssuedCondition;
-    void Mark(uint8 Bits, ATinyCharacter* Hero);
     FString Ticket;
+    void Mark(uint8 Bits, ATinyCharacter* Hero);
+    void ClearObjectives();
+    void StartLeg();
+    void TickRescue();
+    void BuildRoute();
+    void SetUpMission(uint8 Operation);
+    FTimerHandle RescueTimer;
+    TArray<uint8> Operations;
+    int32 PlannedCrew=1;
+    FVector ScoutHome=FVector::ZeroVector;
     FTimerHandle RecoveryTimer;
     TWeakObjectPtr<ATinyItem> Parts[3];
     FTransform Homes[3];

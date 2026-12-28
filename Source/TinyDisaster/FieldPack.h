@@ -45,16 +45,36 @@ public:
     virtual void TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFunction* Tick) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     static const FToolSpec& Spec(uint8 Id);
-    enum : int32 { Capacity=1500, Slots=6 };
+    enum : int32 { Capacity=1500, Slots=6, LargestPack=8 };
     UPROPERTY(Replicated) TArray<uint8> Cells;
+    UPROPERTY(Replicated) TArray<uint8> Condition;
+    // Upgrades belong to the operator. Condition travels with each individual tool.
+    UPROPERTY(Replicated) TArray<uint8> Grades;
+    UPROPERTY(Replicated) uint8 Outfit=0;
+    UPROPERTY(Replicated) uint8 Bag=0;
+    UPROPERTY(Replicated) uint8 Hat=0;
+    UPROPERTY(Replicated) uint8 Accent=0;
     UPROPERTY(Replicated) bool bLight=false;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Icons;
-    UPROPERTY(Replicated) TArray<uint8> Condition;
+    void Configure(const TArray<uint8>& Tiers,uint8 Coat,uint8 Satchel,uint8 Cap,uint8 Trim);
+    int Rank(uint8 Id) const {return Grades.IsValidIndex(Id)?Grades[Id]:0;}
+    int MaxSlots() const {return Slots+Rank(6);}
+    int MaxWeight() const {return Capacity+400*Rank(6);}
+    int HookRange() const {return 7200+1080*Rank(1);}
+    int HookSpeed() const {return 1040+160*Rank(1);}
+    int BeamRange() const {return 2600+650*Rank(2);}
+    int LampMinutes() const {return 10+5*Rank(2);}
+    int SinkRate() const {return 252-28*Rank(3);}
+    int Healing() const {return 65+13*Rank(4);}
     static bool Durable(uint8 Id){return Id==1||Id==2||Id==3||Id==5;}
     int HealthAt(int Index) const {return Condition.IsValidIndex(Index)?Condition[Index]:100;}
-    bool Has(uint8 Id) const;
+    int WorkingSlot(uint8 Id) const;
+    bool IsLit(int Slot) const {return bLight&&LitSlot==Slot;}
+    bool Has(uint8 Id) const {return Id==6||WorkingSlot(Id)!=INDEX_NONE;}
+    bool Repair(int Slot);
     void Wear(uint8 Id,int Amount);
     UFUNCTION(Server,Reliable) void ServerRepair(uint8 Slot,uint8 Id);
+    bool Supply(uint8 Id);
     uint8 At(int32 Index) const {return Cells.IsValidIndex(Index)?Cells[Index]:0;}
     int32 Weight() const;
     bool Fits(uint8 Id) const;
@@ -78,7 +98,11 @@ private:
     ATinyCharacter* OwnerHero() const;
     bool Allowed() const;
     bool bOrdered=false;
-    float KitTime=0.f, LampSeconds=0.f;
+    bool WearSlot(int Index,int Cost);
     int ActiveCell=INDEX_NONE;
+    UPROPERTY(Replicated) int32 LitSlot=INDEX_NONE;
+    float LampSeconds=0.f;
+    int BeamGrade=-1;
+    float KitTime=0.f;
     double NextAction=0.;
 };

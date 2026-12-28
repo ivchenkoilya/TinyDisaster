@@ -30,19 +30,6 @@ namespace
     const FName RoomPackage(TEXT("/Game/Maps/LivingRoom"));
     const TCHAR* Prefs=TEXT("Tiny.Disaster");
     FString LastError;
-    FString ProfileSlot()
-    {
-#if !UE_BUILD_SHIPPING
-        const TCHAR* Cmd=FCommandLine::Get();
-        if(FParse::Param(Cmd,TEXT("TDBotCheck"))||FParse::Param(Cmd,TEXT("TDWorkshop"))||FParse::Param(Cmd,TEXT("TDAfterglow"))||FParse::Param(Cmd,TEXT("TDPop"))||FParse::Param(Cmd,TEXT("TDRoutine"))||FParse::Param(Cmd,TEXT("TDHouse"))||FParse::Param(Cmd,TEXT("TDSurvivorCheck"))||FParse::Param(Cmd,TEXT("TDTeamGear"))||FParse::Param(Cmd,TEXT("TDGear"))||
-           FParse::Param(Cmd,TEXT("TDChaos"))||FParse::Param(Cmd,TEXT("TDLan"))||
-           FParse::Param(Cmd,TEXT("TDNetTest"))||FParse::Param(Cmd,TEXT("TDShowcase"))||
-           FParse::Param(Cmd,TEXT("TDShots"))||FParse::Param(Cmd,TEXT("TDPerf"))||
-           FParse::Param(Cmd,TEXT("TDVacuum"))||FParse::Param(Cmd,TEXT("TDFooting"))||FParse::Param(Cmd,TEXT("TDSmoke")))
-            return FString::Printf(TEXT("TD_Test_%u"),FPlatformProcess::GetCurrentProcessId());
-#endif
-        return TEXT("TinyExplorer_01");
-    }
 }
 
 ATinyController::ATinyController(){bAutoManageActiveCameraTarget=true;}
@@ -66,16 +53,20 @@ void ATinyController::SetupInputComponent()
     Bind(EKeys::Four,&ATinyController::Slot4);
     Bind(EKeys::Five,&ATinyController::Slot5);
     Bind(EKeys::Six,&ATinyController::Slot6);
-    Bind(EKeys::LeftMouseButton,&ATinyController::CursorDown);
+    Bind(EKeys::Seven,&ATinyController::Slot7);
+    Bind(EKeys::Eight,&ATinyController::Slot8);
+    Bind(EKeys::MouseScrollUp,&ATinyController::Previous);
+    Bind(EKeys::MouseScrollDown,&ATinyController::Next);
+    Bind(EKeys::LeftMouseButton,&ATinyController::MouseDown);
     Bind(EKeys::LeftMouseButton,&ATinyController::CursorUp,IE_Released);
     Bind(EKeys::Left,&ATinyController::Left);
     Bind(EKeys::Right,&ATinyController::Right);
-    Bind(EKeys::Up,&ATinyController::Vertical);
+    Bind(EKeys::Up,&ATinyController::Up);
     Bind(EKeys::Down,&ATinyController::Vertical);
-    Bind(EKeys::Enter,&ATinyController::UseSelection);
+    Bind(EKeys::Enter,&ATinyController::Approve);
     Bind(EKeys::X,&ATinyController::DropSelection);
     Bind(EKeys::F,&ATinyController::Torch);
-    Bind(EKeys::Q,&ATinyController::PassSelection);
+    Bind(EKeys::Q,&ATinyController::BaseMenu);
     InputComponent->BindAction(TEXT("Menu"),IE_Pressed,this,&ATinyController::Escape).bExecuteWhenPaused=true;
 }
 void ATinyController::BeginPlay()
@@ -91,15 +82,18 @@ void ATinyController::BeginPlay()
         TEXT("Vacuum"),TEXT("VacuumAlert"),TEXT("VacuumCatch"),TEXT("Grapnel"),TEXT("Tension"),TEXT("Canopy"),
         TEXT("SwitchOn"),TEXT("Bandage"),TEXT("Satchel"),TEXT("Coil"),TEXT("Tumble"),TEXT("HouseStep1"),TEXT("HouseStep2"),TEXT("DoorOpen"),
         TEXT("HouseCloth"),TEXT("SeatCreak"),TEXT("CatCall"),TEXT("HouseFall"),TEXT("HouseRumble"),
-        TEXT("FanLoop"),TEXT("CatPurr"),TEXT("Transfer")})
+        TEXT("FanLoop"),TEXT("CatPurr"),TEXT("Transfer"),TEXT("Change"),TEXT("Ratchet")})
         if(auto* S=TinyAudio::Find(Clip))SoundBank.Add(S);
-    UE_LOG(LogTemp,Display,TEXT("TD sound bank %d/34"),SoundBank.Num());
-    if(UGameplayStatics::DoesSaveGameExist(ProfileSlot(),0))
+    UE_LOG(LogTemp,Display,TEXT("TD sound bank %d/36"),SoundBank.Num());
+    auto* Authority=GetWorld()->GetAuthGameMode<ATinyMode>();
+    LocalBook=Authority?Authority->Book.Get():UExpeditionProfile::Open(this);
+    Profile=Authority?LocalBook.Get():NewObject<UExpeditionProfile>(this);
+    bSaveError=LocalBook->bReadOnly;
+    if(!Authority)
     {
-        Profile=Cast<UExpeditionProfile>(UGameplayStatics::LoadGameFromSlot(ProfileSlot(),0));
-        bSaveError=!Profile;
+        Profile->Personal.Normalize();
+        if(!LocalBook->Write())bSaveError=true;
     }
-    if(!Profile)Profile=NewObject<UExpeditionProfile>(this);
     GConfig->GetInt(Prefs,TEXT("DotSize"),DotSize,GGameUserSettingsIni);
     GConfig->GetInt(Prefs,TEXT("DotColor"),DotColor,GGameUserSettingsIni);
     DotSize=FMath::Clamp(DotSize,0,7);DotColor=FMath::Clamp(DotColor,0,2);
@@ -134,38 +128,6 @@ void ATinyController::BeginPlay()
     else ShowScreen(State && State->bLobby?3:0);
     if(auto* S=TinyAudio::Find(TEXT("Room")))UGameplayStatics::SpawnSound2D(this,S,.13f);
 }
-void ATinyController::ClientStore_Implementation(const TArray<uint8>& Items,const TArray<uint8>& Condition)
-{
-    if(!Profile||Items.Num()!=UFieldPack::Slots)return;
-    auto& Stored=GetNetMode()==NM_Standalone?Profile->Loadout:Profile->NetworkOrder;
-    if(Stored==Items&&(GetNetMode()!=NM_Standalone||Condition==Profile->Condition))return;
-    if(GetNetMode()==NM_Standalone)Profile->Condition=Condition;
-    Stored=Items;
-    // Mission cargo belongs only to this expedition.
-    for(auto& Id:Stored)if(Id==7)Id=0;
-    if(!bSaveError)bSaveError=!UGameplayStatics::SaveGameToSlot(Profile,ProfileSlot(),0);
-}
-void ATinyController::ClientReward_Implementation(int32 Seconds)
-{
-    if(!Profile)return;
-    Profile->Crumbs+=ATinyState::CrumbReward;
-    Profile->Scrap+=ATinyState::ScrapReward;
-    Profile->Experience+=ATinyState::XPReward;
-    ++Profile->Completed;
-    if(!Profile->BestSeconds||Seconds<Profile->BestSeconds)Profile->BestSeconds=Seconds;
-    if(!bSaveError)bSaveError=!UGameplayStatics::SaveGameToSlot(Profile,ProfileSlot(),0);
-    UE_LOG(LogTemp,Display,TEXT("TD reward completions=%d saved=%d"),Profile->Completed,int(!bSaveError));
-#if !UE_BUILD_SHIPPING
-    if(ProfileSlot().StartsWith(TEXT("TD_Test_")))
-    {
-        const auto* Stored=Cast<UExpeditionProfile>(UGameplayStatics::LoadGameFromSlot(ProfileSlot(),0));
-        const bool Match=Stored&&Stored->Completed==Profile->Completed&&Stored->Crumbs==Profile->Crumbs
-            &&Stored->Experience==Profile->Experience&&Stored->Scrap==Profile->Scrap&&Stored->BestSeconds==Profile->BestSeconds;
-        UE_LOG(LogTemp,Display,TEXT("TD isolated profile reload=%d"),int(Match));
-        if(Match)UGameplayStatics::DeleteGameInSlot(ProfileSlot(),0);
-    }
-#endif
-}
 void ATinyController::NetworkFailure(UWorld* World,UNetDriver*,ENetworkFailure::Type,const FString& Error)
 {
     if(World && World!=GetWorld())return;
@@ -186,7 +148,7 @@ void ATinyController::ShowScreen(int32 Index)
     Screen=Index;
     if(GetNetMode()==NM_Standalone)SetPause(Index==2||Index==4);
     bShowMouseCursor=Index!=0;
-    if(Index==4)
+    if(Index==4||Index==5)
     {
         SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
         OpenedAt=FPlatformTime::Seconds();
@@ -228,7 +190,7 @@ void ATinyController::Escape()
 {
     if(bGuideOpen){bGuideOpen=false;return;}
     if(Menu&&Menu->BackToMain())return;
-    if(Screen==2||Screen==4)ResumePlay();
+    if(Screen==2||Screen==4||Screen==5)ResumePlay();
     else if(Screen==0)ShowScreen(2);
 }
 void ATinyController::ResumePlay(){ShowScreen(0);}
@@ -283,6 +245,11 @@ void ATinyController::Quit(){UKismetSystemLibrary::QuitGame(this,this,EQuitPrefe
 void ATinyController::PlayerTick(float Dt)
 {
     Super::PlayerTick(Dt);
+    if(HasAuthority()&&GetWorld()->GetTimeSeconds()>=NextScan)
+    {
+        NextScan=GetWorld()->GetTimeSeconds()+.25;
+        ScanSites();
+    }
     if(!IsLocalController())return;
     UpdatePresentation(Dt);
     if(auto* State=GetWorld()->GetGameState<ATinyState>())
@@ -292,16 +259,18 @@ void ATinyController::PlayerTick(float Dt)
             if(Initialized.Get()!=Hero)
             {
                 Initialized=Hero;
-                if(GetNetMode()==NM_Standalone)
+#if !UE_BUILD_SHIPPING
+                // The replacement test process shares the original peer's identity.
+                if(FParse::Param(FCommandLine::Get(),TEXT("TDReconnect")))
                 {
-                    Hero->Pack->Restore(Profile->Loadout,Profile->Condition);
-                    // Reissue lost traversal tools at the workbench on a new solo session.
-                    for(uint8 Id:{1,2,3,5})if(!Hero->Pack->Cells.Contains(Id))
-                        AFieldDrop::Place(GetWorld(),Id,FVector(-3160+Id*130,-5350,160));
+                    if(!HasAuthority()&&!Hero->Seat){Initialized.Reset();return;}
+                    LocalBook->Key=FGuid(754,0,0,Hero->Seat+1);
                 }
-                else if(Profile->NetworkOrder.Num()==6)Hero->Pack->ServerOrder(Profile->NetworkOrder);
+#endif
+                ServerIdentify(LocalBook->Key);
             }
-            if(Screen==4&&(Hero->IsDown()||State->DeliveredMask==7))ResumePlay();
+            HideoutTick();
+            if((Screen==4||Screen==5)&&(Hero->IsDown()||!Hero->CanAct()||State->DeliveredMask==7))ResumePlay();
         }
         if(State->bLobby && Screen!=3)ShowScreen(3);
         if(!State->bLobby && Screen==3)ShowScreen(0);
@@ -310,6 +279,9 @@ void ATinyController::PlayerTick(float Dt)
         PreviousMask=State->DeliveredMask;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDHideout"))){CheckHideout(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDGearLab"))){CheckGearLab(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDContracts"))){ContractCheck(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDAfterglow"))){CheckAfterglow(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDBotCheck"))){CheckBot(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDWorkshop"))){CheckWorkshop(Dt);return;}
@@ -336,6 +308,7 @@ void ATinyHUD::DrawHUD()
     auto* C=Cast<ATinyController>(GetOwningPlayerController());
     auto* Hero=C?Cast<ATinyCharacter>(C->GetPawn()):nullptr;
     if(!Canvas||!Hero)return;
+    if(C->Screen==5){DrawHideout(C,Hero);return;}
     if(C->Screen==4){DrawPack(C,Hero);return;}
     if(C->Screen!=0)return;
     auto Tr=[C](const TCHAR* Ru,const TCHAR* En){return C->bEnglish?En:Ru;};
@@ -380,7 +353,7 @@ void ATinyHUD::DrawHUD()
     const bool AtBase=State->AtBase(P);
     const bool Deliver=(Hero->Carry&&Hero->Carry->MissionPart)||(Nuts&&Hero->Pack->Has(7));
     const auto* Pack=Hero->Pack.Get();
-    const FString MissionTitle=State->Title(State->Mission,C->bEnglish);
+    const FString MissionTitle=State->RouteTitle(C->bEnglish);
     const bool Cinematic=C->GetViewTarget()!=Hero&&!Trapped;
     const bool Guide=(C->bGuideOpen||C->bPreviewGuide)&&!Trapped&&!Hero->IsDown();
     const FLinearColor Red(1,.26f,.13f),Sky(.4f,.63f,1.f),Ink(.011f,.009f,.03f,.94f);
@@ -422,15 +395,16 @@ void ATinyHUD::DrawHUD()
         const float Mid=W*.5f,Top=H*.5f-182*S;
         DrawRect(Ink,Mid-312*S,Top,624*S,364*S);
         DrawRect(Amber,Mid-312*S,Top,624*S,3*S);
-        Label(State->Mission==10?Tr(TEXT("РОСТ ВОССТАНОВЛЕН"),TEXT("SIZE RESTORED")):Tr(TEXT("ЭКСПЕДИЦИЯ ЗАВЕРШЕНА"),TEXT("EXPEDITION COMPLETE")),Mid,Top+31*S,1.25f,Amber,true);
+        Label(State->Mission==10?Tr(TEXT("ИМПУЛЬС ПОЛУЧЕН"),TEXT("PULSE RECEIVED")):Tr(TEXT("ЭКСПЕДИЦИЯ ЗАВЕРШЕНА"),TEXT("EXPEDITION COMPLETE")),Mid,Top+31*S,1.25f,Amber,true);
         Label(MissionTitle,Mid,Top+65*S,2.55f,White,true);
         Label(FString(Tr(TEXT("Время экспедиции    "),TEXT("Expedition time    ")))+Clock(State->FinishSeconds),Mid,Top+121*S,1.23f,White,true);
         DrawLine(Mid-256*S,Top+166*S,Mid+256*S,Top+166*S,FLinearColor(1,1,1,.18f),S);
-        const int32 Awards[3]={ATinyState::CrumbReward,ATinyState::ScrapReward,ATinyState::XPReward};
-        const TCHAR* Currency[3]={TEXT("CRUMBS"),TEXT("SCRAP"),TEXT("XP")};
-        for(int I=0;I<3;++I)
+        const auto Pay=Hideout::Payout(State->Route,State->BonusDone);
+        const int32 Awards[]={Pay.Crumbs,Pay.Scrap,Pay.Core,Pay.XP};
+        const TCHAR* Currency[]={TEXT("CRUMBS"),TEXT("SCRAP"),TEXT("CORE"),TEXT("XP")};
+        for(int I=0;I<4;++I)
         {
-            float X=Mid+168*S*(I-1);
+            float X=Mid+138*S*(I-1.5f);
             Label(FString::Printf(TEXT("+%d"),Awards[I]),X,Top+181*S,2.1f,Amber,true);
             Label(Currency[I],X,Top+221*S,1.09f,White,true);
         }
@@ -537,6 +511,15 @@ void ATinyHUD::DrawHUD()
         return;
     }
     if((Deliver||Console)&&!Here)Waypoint(State->Crate()+FVector(0,0,85),Tr(TEXT("Контейнер"),TEXT("Parts bin")),true,true);
+    if(C->PinnedSite>=0&&C->Profile)
+    {
+        const bool Found=(C->Profile->Personal.Pending&(1<<C->PinnedSite))!=0;
+        Waypoint(Found?State->Crate():Hideout::Landmark(C->PinnedSite),Found?Tr(TEXT("На базу"),TEXT("Return")):Tr(TEXT("Отметка"),TEXT("Landmark")),true,true);
+    }
+    if(State->Mission==ATinyState::SearchParty&&IsValid(State->RescueCargo))
+        Waypoint(State->RescueCargo->Carrier?State->Crate():State->RescueCargo->GetActorLocation()+FVector(0,0,92),State->RescueCargo->Carrier?Tr(TEXT("На базу"),TEXT("Return")):Tr(TEXT("Сигнал SOS"),TEXT("SOS")),true,true);
+    if(State->Mission==11)Waypoint(State->Crate(),Tr(TEXT("Возвращение"),TEXT("Extraction")),true,true);
+    if(Guide&&State->Route>=11&&!State->BonusDone)Waypoint(State->BonusSpot+FVector(0,0,84),Tr(TEXT("Доп. цель"),TEXT("Optional")),true,true);
     if(State->Mission==2)Waypoint(State->Survey,Tr(TEXT("Вершина"),TEXT("Summit")),true,true);
     if(State->Mission==9)Waypoint(State->Survey+FVector(0,0,105),Tr(TEXT("Осмотр"),TEXT("Survey")),true,true);
     if(Home&&Home->Alert.Kind==EHouseEvent::Falling&&FVector::Dist2D(P,Home->Alert.Focus)<3300.)
@@ -577,16 +560,18 @@ void ATinyHUD::DrawHUD()
         {
             const TCHAR* TipsRu[]={TEXT(""),TEXT("Помогите второму игроку клавишей {E}."),TEXT("У края мебели примените крюк-кошку."),TEXT("Соберите три гайки. Сдавайте по одной."),TEXT("Сдайте груз, пока робот пылесосит."),TEXT("Крадитесь или бросьте вещь на {G}."),TEXT("Успейте сдать груз до ухода хозяина."),TEXT("Сдайте две гайки, пока робот работает."),TEXT("Присядьте у потока. Несите чип на базу."),TEXT("Найдите метку. В темноте нажмите {E}.")};
             const TCHAR* TipsEn[]={TEXT(""),TEXT("Press {E} to help a teammate carry."),TEXT("Use your hook at the edge of furniture."),TEXT("Find three nuts. Deliver one at a time."),TEXT("Deliver while the vacuum is running."),TEXT("Sneak or hold {G} to throw a decoy."),TEXT("Deliver before the owner leaves."),TEXT("Bring two nuts while the robot cleans."),TEXT("Crouch in gusts. Bring the chip home."),TEXT("Reach the marker. Press {E} in the dark.")};
-            DrawRect(Ink,24*S,118*S,434*S,150*S);
-            DrawRect(Amber,24*S,118*S,4*S,150*S);
+            DrawRect(Ink,24*S,118*S,530*S,194*S);
+            DrawRect(Amber,24*S,118*S,4*S,194*S);
             Label(MissionTitle,48*S,139*S,1.71f,White);
-            Label(FString(Tr(TipsRu[State->Mission],TipsEn[State->Mission])).Replace(TEXT("{E}"),*C->KeyText(EKeys::E)).Replace(TEXT("{G}"),*C->KeyText(EKeys::G)),48*S,187*S,1.13f,White);
-            Label(FString::Format(Tr(TEXT("{0}    Рюкзак      1–6    Снаряжение"),TEXT("{0}    Pack      1–6    Gear")),{C->KeyText(EKeys::Tab)}),48*S,222*S,1.1f,Amber);
+            Label(FString(State->Mission>=10?State->Hint(C->bEnglish):Tr(TipsRu[State->Mission],TipsEn[State->Mission])).Replace(TEXT("{E}"),*C->KeyText(EKeys::E)).Replace(TEXT("{G}"),*C->KeyText(EKeys::G)),48*S,187*S,1.13f,White);
+            if(State->Route>=11)Label(State->BonusText(C->bEnglish),48*S,224*S,1.1f,Sky);
+            Label(Hideout::Story(State->StoryStep,C->bEnglish),48*S,264*S,1.08f,Amber);
         }
         if(Guide&&(!State->Mission||State->Mission==10))
         {
             const float X=48*S;
-            DrawRect(Ink,25*S,32*S,469*S,350*S);
+            DrawRect(Ink,25*S,32*S,469*S,395*S);
+            Label(Hideout::Story(State->StoryStep,C->bEnglish),X,387*S,1.08f,Amber);
             DrawRect(Amber,25*S,32*S,6*S,350*S);
             DrawRect(FLinearColor(.12f,.12f,.30f,.5f),31*S,32*S,463*S,91*S);
             Label(Clock(Home?Home->MinutesOfDay():0),406*S,57*S,1.21f,Sky);
@@ -615,6 +600,7 @@ void ATinyHUD::DrawHUD()
             }
         }
     }
+    if(Guide&&State->LegCount>1)Label(FString::Printf(TEXT("%d  /  %d"),State->Leg+1,State->LegCount),W-145*S,50*S,1.32f,Amber);
     if(Cinematic)return;
     if(!Trapped&&!Hero->IsDown()&&!Hero->bGliding&&!Hero->Climb->IsClimbing())
     {
@@ -630,7 +616,7 @@ void ATinyHUD::DrawHUD()
     FString Prompt;
     const auto* Patient=Hero->Carry?nullptr:Hero->RescueTarget();
     const auto* Nearby=Hero->Carry?nullptr:Pack->Nearest();
-    auto Slot=[&](uint8 Id){return FString::FromInt(1+Pack->Cells.Find(Id))+TEXT("    ");};
+    auto Slot=[&](uint8 Id){return FString::FromInt(1+(Id==3&&Hero->bGliding?Pack->Cells.Find(3):Pack->WorkingSlot(Id)))+TEXT("    ");};
     const auto* Move=Hero->GetCharacterMovement();
     if(Trapped)
     {
@@ -720,6 +706,9 @@ void ATinyHUD::DrawHUD()
         if(State->Mission==8)Prompt=Tr(TEXT("Дождитесь включения вентилятора"),TEXT("Wait for the fan"));
         if(State->Mission==9)Prompt=Tr(TEXT("Дождитесь темноты"),TEXT("Wait for blackout"));
     }
+    else if(State->NearBonus(P))Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Проверить связь"),TEXT("    Test radio"));
+    else if(State->Mission==11&&State->AtCrate(P))Prompt=State->CanFile()?C->KeyText(EKeys::E)+Tr(TEXT("    Сдать отчёт"),TEXT("    Check in")):Tr(TEXT("Соберите команду на базе"),TEXT("Regroup at the hideout"));
+    else if(State->RescueCargo&&Patient==State->RescueCargo)Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Эвакуировать"),TEXT("    Evacuate"));
     else if(State->Mission==9&&State->NearSurvey(P))Prompt=FString::Format(Tr(TEXT("{0}    Осмотреть место"),TEXT("{0}    Survey area")),{C->KeyText(EKeys::E)});
     else if(State->NearSurvey(P))Prompt=FString::Format(Tr(TEXT("{0}    Исследовать высоту"),TEXT("{0}    Survey high ground")),{C->KeyText(EKeys::E)});
     else if(Nuts&&Deliver&&State->AtCrate(P))Prompt=FString::Format(Tr(TEXT("{0}    Сдать гайку"),TEXT("{0}    Deliver nut")),{C->KeyText(EKeys::E)});
@@ -741,6 +730,7 @@ void ATinyHUD::DrawHUD()
     else if(Hero->Carry)Prompt=FString::Format(Tr(TEXT("{0}  Положить    ·    Зажать {1}  Бросить"),TEXT("{0}  Place    ·    Hold {1}  Throw")),{C->KeyText(EKeys::E),C->KeyText(EKeys::G)});
     else if(const auto* Item=Hero->Target())
         Prompt=FString(FString::Format(Tr(TEXT("{0}    Подобрать    ·    "),TEXT("{0}    Pick up    ·    ")),{C->KeyText(EKeys::E)}))+Prop(Item)+(Item->MissionPart?Tr(TEXT("   /   Компонент"),TEXT("   /   Mission part")):TEXT(""));
+    if(AtBase&&Prompt.IsEmpty())Prompt=C->KeyText(EKeys::Q)+TEXT("    ")+Hideout::StationName(C->ClosestStation(),C->bEnglish);
     if(Prompt.IsEmpty()&&Pack->Has(5)&&Hero->Climb->CanUseLine(true))
         Prompt=Slot(5)+Tr(TEXT("Спуститься"),TEXT("Rappel"));
     if(!Prompt.IsEmpty()&&(!Guide||Console))Banner(Prompt,W*.5f,H*.5f+38*S,1.19f,White,Dark);

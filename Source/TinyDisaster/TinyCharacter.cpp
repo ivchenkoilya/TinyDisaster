@@ -539,7 +539,8 @@ void ATinyCharacter::Landed(const FHitResult& Hit)
     if(HasAuthority())
     {
         if(bGliding){bGliding=false;ForceNetUpdate();}
-        if(Speed>865.f)Harm(FMath::Min(125.f,(Speed-865.f)*.077f),GetVelocity()*.18);
+        const float Threshold=865.f+(Pack->Has(3)?40.f*Pack->Rank(3):0.f);
+        if(Speed>Threshold)Harm(FMath::Min(125.f,(Speed-Threshold)*.077f),GetVelocity()*.18);
     }
     Landing=FMath::Clamp(float(-GetVelocity().Z-170.)*.019f,0.f,9.f);
     Super::Landed(Hit);

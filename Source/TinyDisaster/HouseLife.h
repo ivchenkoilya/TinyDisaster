@@ -107,6 +107,7 @@ private:
     void DressWindow(UStaticMeshComponent* Surface);
     void TouchCurtain(float Dt);
     void ResetRound(ATinyState* State,double T);
+    void PlanWindow(const ATinyState* State,double T);
     void Schedule(ATinyState* State,double T);
     bool Announce(EHouseEvent Kind,float Delay,float Length);
     void Physics(float Dt,double T);
@@ -164,6 +165,7 @@ private:
     double NoiseUntil=0,NextSense=0,SafeUntil=0,LastEscape=0,NextVisit=0,NextEvent=0,LastBeat=0;
     double NextWind=0,ReturnFurniture=0,PressTime=0;
     int32 CurrentRound=0;
+    uint8 CurrentLeg=0;
     EHouseEvent PreviousEvent=EHouseEvent::Quiet;
     uint8 LastRoutine=255;
     bool bActivated=false,bEnabled=true,bMoved=false,bInMenu=false,bForced=false,bLure=false;

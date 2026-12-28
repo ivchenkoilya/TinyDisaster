@@ -240,17 +240,17 @@ void ADisasterManager::BuildChamber()
         Put(Rim,Pad-FVector(0,0,7),{328,328,14});
         Put(Bolt,Pad,{292,292,6});
         Put(Rim,Pad+FVector(0,0,3),{256,256,6});
-        auto* Signal=Batch(Cube,TEXT("Bulb"));
-        Indicators.Add(Signal);
+        auto* PlateSignal=Batch(Cube,TEXT("Bulb"));
+        Indicators.Add(PlateSignal);
         for(int K=0;K<24;++K)
         {
             const FRotator R(0,15.*K,0);
-            Put(Signal,Pad+R.RotateVector({137,0,7}),{22,32,9},R);
+            Put(PlateSignal,Pad+R.RotateVector({137,0,7}),{22,32,9},R);
             Put(Tube,Pad+R.RotateVector({155,0,0}),{10,10,7});
         }
         // Recessed chevrons on the tread, lit only while contact is needed.
         for(int K=-1;K<=1;++K)
-            for(int J:{-1,1})Put(Signal,Pad+FVector(45.*J,50.*K,8.),{101,15,4},FRotator(0,22.*J,0));
+            for(int J:{-1,1})Put(PlateSignal,Pad+FVector(45.*J,50.*K,8.),{101,15,4},FRotator(0,22.*J,0));
         Put(Iron,{1236,S*566.,188},{266,714,390});
         Put(Copper,{1088,S*224.,197},{36,31,394});
     }
@@ -328,10 +328,10 @@ void ADisasterManager::AnimateChamber()
         const bool Live=Contacts&(1<<I);
         Light->SetLightColor(Live?FLinearColor(.09f,.39f,1.f):FLinearColor(1.f,.31f,.05f));
         Light->SetIntensity(Live?34000.f:147000.f+Pulse*50000.f);
-        auto* Beacon=ChamberLights[I+2].Get();
-        Beacon->SetWorldLocation(Base+FVector(400.*(I?1.:-1.),390.*FMath::Sin(Turn*2.1),718.));
-        Beacon->SetLightColor(I?FLinearColor(.23f,.51f,1.f):FLinearColor(1.f,.51f,.21f));
-        Beacon->SetIntensity(209000.f+Pulse*113000.f);
+        auto* VentBeacon=ChamberLights[I+2].Get();
+        VentBeacon->SetWorldLocation(Base+FVector(400.*(I?1.:-1.),390.*FMath::Sin(Turn*2.1),718.));
+        VentBeacon->SetLightColor(I?FLinearColor(.23f,.51f,1.f):FLinearColor(1.f,.51f,.21f));
+        VentBeacon->SetIntensity(209000.f+Pulse*113000.f);
     }
     ChamberLights[4]->SetWorldLocation(Base+FVector(-975.,0.,375.));
     ChamberLights[4]->SetLightColor(FLinearColor(.38f,.68f,1.f));

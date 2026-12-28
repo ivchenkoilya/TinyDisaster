@@ -21,13 +21,14 @@ bool ATinyController::SkipIntro()
 }
 void ATinyController::GuideToggle()
 {
+    if(Screen==5){Pick(4);return;}
     if(Screen==0&&!InIntro())bGuideOpen=!bGuideOpen;
 }
 void ATinyController::Torch()
 {
     auto* H=Cast<ATinyCharacter>(GetPawn());
     if(!H||Screen||InIntro())return;
-    const int Id=H->Pack->Cells.Find(2);
+    const int Id=H->Pack->WorkingSlot(2);
     if(Id!=INDEX_NONE)H->Pack->ServerUse(Id,2);
 }
 bool ATinyController::TryPulse(int Index)

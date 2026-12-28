@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 def package(out):
     root = Path(__file__).resolve().parents[1]
-    build = root / 'Saved/Instinct/Windows'
+    build = root / 'Saved/TheHideout/Windows'
     files = {}
     for file in build.rglob('*'):
         if not file.is_file():
@@ -25,12 +25,12 @@ def package(out):
         if name not in files:
             raise FileNotFoundError(name)
     files['START_HERE.txt'] = root / 'Docs/QuickStart.txt'
-    for name in ('Docs/Voice.md', 'Docs/Opus_License.txt', 'ASSET_LICENSES.md', 'Art/Gear/README.md', 'Tools/MixGear.py', 'Tools/MixHouse.py'):
+    for name in ('Docs/Contracts.md', 'Docs/Gear.md', 'Docs/Hideout.md', 'Docs/Voice.md', 'Docs/Opus_License.txt', 'ASSET_LICENSES.md', 'Art/Gear/README.md', 'Tools/MixGear.py', 'Tools/MixHideout.py', 'Tools/MixHouse.py'):
         files[name] = root / name
     for file in (root / 'Art').glob('*/SOURCES.md'):
         files[file.relative_to(root).as_posix()] = file
     out.mkdir(parents=True, exist_ok=True)
-    archive = out / 'TinyDisaster-0.6.0-Instinct-Win64.zip'
+    archive = out / 'TinyDisaster-0.7.0-TheHideout-Win64.zip'
     with ZipFile(archive, 'x', ZIP_DEFLATED, compresslevel=4) as z:
         for name, src in sorted(files.items()):
             z.write(src, name, ZIP_STORED if src.suffix in ('.ucas', '.pak') else ZIP_DEFLATED)

@@ -1,7 +1,8 @@
 param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest,
-    [switch]$Pop, [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost)
+    [switch]$Pop, [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost, [switch]$Contracts)
 if($Pop -and $House){throw 'Choose Pop or House'}
 if(($House -or $Pop) -and ($Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -House as a standalone scenario'}
+if($Contracts -and ($Pop -or $House -or $Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -Contracts as a standalone scenario'}
 if($Survivors -and ($Expedition -or $Reconnect -or $Guest)){throw 'Choose one LAN scenario for the survivors check'}
 if($Guest){
     if($Expedition -or $Reconnect -or ($PSBoundParameters.ContainsKey('Clients') -and $Clients -ne 1)){throw 'Guest check requires exactly one client and no other scenario'}
@@ -49,6 +50,7 @@ try {
         if($Survivors){$Line=$Line.Replace('-TDLan',"-TDTeamGear -TDPlay -TDPlayers=$($Clients+1)")}
         if($Pop){$Line=$Line.Replace('-TDLan',"-TDPop -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($House){$Line=$Line.Replace('-TDLan',"-TDHouse -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
+        if($Contracts){$Line=$Line.Replace('-TDLan',"-TDContracts -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($Voice){$Line=$Line.Replace('-nosound','-TDAcousticsAuto -AudioMixer -enablesound -muteaudio')}
         if($Guest){$Line=$Line.Replace('-TDLan','-TDNetTest -TDGuest -forcelogflush')}
         if($Reconnect){
@@ -107,6 +109,17 @@ if($Pop){
         [int]$Pass.Matches[0].Groups[1].Value
     }
     if((($Seats|Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Missing Pop participant'}
+}elseif($Contracts){
+    $Seats=foreach($Log in $Records){
+        if(Select-String -LiteralPath $Log -Pattern 'TD contract LAN FAIL|Fatal error|Ensure condition failed' -Quiet){throw "Contract failure in $Log"}
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD contract LAN PASS seat=(\d+) players=(\d+) seen=31 rewards=1' | Select-Object -Last 1
+        if(!$Pass -or [int]$Pass.Matches[0].Groups[2].Value -ne ($Clients+1)){throw "No contract results in $Log"}
+        if(@(Select-String -LiteralPath $Log -Pattern 'TD isolated profile reload=1').Count -ne 1){throw "Missing or repeated payment in $Log"}
+        Write-Host $Pass.Line
+        [int]$Pass.Matches[0].Groups[1].Value
+    }
+    if((($Seats|Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Missing contract participant'}
+    if(@(Select-String -LiteralPath $Records -Pattern 'TD contract LAN guest requested shoulder').Count -ne 1){throw 'Missing or duplicate rescue request'}
 }elseif($House){
     $Seats=foreach($Log in $Records){
         if(Select-String -LiteralPath $Log -Pattern 'TD house FAIL|Fatal error|Ensure condition failed' -Quiet){throw "House failure in $Log"}

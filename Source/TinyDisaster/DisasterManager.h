@@ -66,6 +66,8 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Charger;
     UPROPERTY() TObjectPtr<UBoxComponent> Backstop;
     UPROPERTY() TObjectPtr<UAudioComponent> Motor;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Beacon;
+    UPROPERTY() TObjectPtr<class UPointLightComponent> Signal;
     UPROPERTY(Replicated) double Deadline = 0;
     UPROPERTY(Replicated) FVector Destination = FVector::ZeroVector;
     UPROPERTY(Replicated) float Heading = -90;

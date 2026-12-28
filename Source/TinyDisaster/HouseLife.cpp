@@ -25,7 +25,7 @@ void UHouseLife::BeginPlay()
         TEXT("TDNetTest"),TEXT("TDLan"),TEXT("TDVacuum"),TEXT("TDFooting"),TEXT("TDSmoke"),TEXT("TDShots")})
         if(FParse::Param(Cmd,Flag))bEnabled=false;
     if(FParse::Param(Cmd,TEXT("TDShowcase"))&&!GetWorld()->URL.HasOption(TEXT("Solo")))bInMenu=true;
-    bForced=FParse::Param(Cmd,TEXT("TDHouse"));
+    bForced=FParse::Param(Cmd,TEXT("TDHouse"))||FParse::Param(Cmd,TEXT("TDContracts"));
     bStageRoutine=FParse::Param(Cmd,TEXT("TDRoutine"))||FParse::Param(Cmd,TEXT("TDPop"));
 #endif
     SetupRoom();
@@ -108,7 +108,6 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     Moved=0;
     ReturnFurniture=0;
     // Draw independent intervals, then arbitrate overlapping threats.
-    const uint8 M=State->Mission;
     QuietUntil=T+FMath::FRandRange(47.f,72.f);
     SafeUntil=T+3.;
     NextVisit=T+FMath::FRandRange(43.f,84.f);
@@ -122,9 +121,7 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     Cat=FHomeTrip();
     Cat.From=Cat.To=Nest;
     SetCat(2,Nest,FMath::FRandRange(18.f,37.f),-16.f);
-    if(M==6){NextVisit=T+FMath::FRandRange(18.f,32.f);QuietUntil=NextVisit;}
-    if(M>=7&&M<=9)NextEvent=T+FMath::FRandRange(23.f,37.f);
-    if(M==5)NextEvent=T+FMath::FRandRange(18.f,28.f);
+    PlanWindow(State,T);
 #if !UE_BUILD_SHIPPING
     if(FParse::Param(FCommandLine::Get(),TEXT("TDRoutine")))
     {
@@ -133,6 +130,20 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     }
 #endif
     Sync();
+}
+void UHouseLife::PlanWindow(const ATinyState* State,double T)
+{
+    // A handoff keeps the current weather, patrol and robot. Bring forward
+    // only a distant appointment that would block the new delivery.
+    CurrentLeg=State->Leg;
+    const uint8 M=State->Mission;
+    if(M==6&&!Present())
+    {
+        NextVisit=FMath::Min(NextVisit,T+FMath::FRandRange(18.f,32.f));
+        QuietUntil=FMath::Min(QuietUntil,NextVisit);
+    }
+    if(M>=7&&M<=9)NextEvent=FMath::Min(NextEvent,T+FMath::FRandRange(23.f,37.f));
+    if(M==5)NextEvent=FMath::Min(NextEvent,T+FMath::FRandRange(18.f,28.f));
 }
 bool UHouseLife::Announce(EHouseEvent Kind,float Delay,float Length)
 {
@@ -311,6 +322,7 @@ void UHouseLife::Advance(float Dt)
         else
         {
             if(CurrentRound!=State->Round)ResetRound(State,T);
+            else if(CurrentLeg!=State->Leg)PlanWindow(State,T);
             Observe(T);
             if(!bForced&&(bStageRoutine||!HuntResident(T)))Resident(T);
             if(!bForced||Alert.Kind!=EHouseEvent::Quiet)Schedule(State,T);

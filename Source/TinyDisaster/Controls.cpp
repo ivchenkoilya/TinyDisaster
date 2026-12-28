@@ -101,7 +101,7 @@ bool ATinyController::InputKey(const FInputKeyEventArgs& Params)
 {
     // Translate before PlayerInput. Enhanced actions, legacy inventory controls
     // and the held-key ladder checks all consume the same logical key state.
-    if(!Bindings.IsEmpty()&&(Screen==0||Screen==4)&&Params.Event!=IE_Axis)
+    if(!Bindings.IsEmpty()&&(Screen==0||Screen==4||Screen==5)&&Params.Event!=IE_Axis)
     {
         if(const FKey* Logical=Bindings.FindKey(Params.Key))
         {

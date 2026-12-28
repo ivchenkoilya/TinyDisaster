@@ -2,6 +2,16 @@
 
 Модуль `TinyDisaster` предназначен для Unreal Engine 5.9 и Win64. Игровой код находится в [Source/TinyDisaster](Source/TinyDisaster). Входной файл — [TinyDisaster.uproject](TinyDisaster.uproject). Скрипты Blender и Unreal Editor работают на этапе подготовки контента. Исполняемая игра использует импортированные ресурсы Unreal.
 
+## The Hideout · 0.7.0
+
+[HideoutData.h](Source/TinyDisaster/HideoutData.h) описывает личную запись и строки каталога. [HideoutCatalog.cpp](Source/TinyDisaster/HideoutCatalog.cpp) задаёт цены, пороги опыта, награды, требования главы и материалы. Клиент передаёт код строки, версию записи и состояние мира. Сервер повторно строит каталог, проверяет зону, состояние игрока, права ведущего, наличие средств и вместимость. Успешное действие повышает номер версии.
+
+[HideoutSave.cpp](Source/TinyDisaster/HideoutSave.cpp) переносит прежний слот в формат 2. У мира и исследователя разные GUID. Участник получает снимки собственной записи по надёжному RPC, ведущий хранит исходные записи гостей. Индекс места в лобби не служит идентификатором. Доверенная LAN не предусматривает внешней проверки личности. Награда выдаётся один раз за номер раунда.
+
+[ContractDeck.cpp](Source/TinyDisaster/ContractDeck.cpp) формирует последовательность операций. [ContractRoutes.cpp](Source/TinyDisaster/ContractRoutes.cpp) создаёт груз, отслеживает сдачу, спасение и возвращение группы. Параметры длины вынесены в `[TinyDisaster.Contracts]` в DefaultGame.ini. [Описание](Docs/Contracts.md).
+
+[HideoutScene.cpp](Source/TinyDisaster/HideoutScene.cpp) показывает ступени строительства по данным мира. [HideoutView.cpp](Source/TinyDisaster/HideoutView.cpp) управляет локальным предпросмотром модели. [HideoutScreen.cpp](Source/TinyDisaster/HideoutScreen.cpp) рисует интерфейс станций на отдельном экране.
+
 ## Изменения в 0.6.0
 
 - Сервер хранит внимание в `HouseSight.cpp`. Логика преследования, досягаемости, подхвата и отпускания вынесена в `HouseChase.cpp`. Движение кота продолжает обслуживать `HouseCat.cpp`. Подсказки каждого персонажа читают его собственное состояние угрозы. Захват лапой и рукой используют общий канал спасения.

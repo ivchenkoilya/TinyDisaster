@@ -48,7 +48,7 @@ bool ATinyCharacter::UseGear(uint8 Id)
     {
         const float Cost=Id==1?24.f:12.f;
         if(Stamina<Cost||bExhausted||!Climb->TryLine(Id==5))return false;
-        Pack->Wear(Id,Id==1?8:4);
+        Pack->Wear(Id,Id==1?8-2*Pack->Rank(1):4);
         Stamina-=Cost;
         RegenAfter=Now+1.;
         break;
@@ -61,7 +61,7 @@ bool ATinyCharacter::UseGear(uint8 Id)
         break;
     case 4:
         if(Health>=100.f)return false;
-        Health=FMath::Min(100.f,Health+65.f);
+        Health=FMath::Min(100.f,Health+Pack->Healing());
         break;
     default:
         return false;
@@ -84,7 +84,7 @@ bool ATinyCharacter::CanDeployGlider() const
     const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
     if(GetWorld()->LineTraceTestByObjectType(P,P-FVector(0,0,242.),Solid))return false;
     return !GetWorld()->SweepTestByObjectType(P+FVector(0,0,210),P+FVector(0,0,276),
-        FQuat::Identity,Solid,FCollisionShape::MakeBox(FVector(116,116,46)));
+        FQuat::Identity,Solid,FCollisionShape::MakeBox(FVector(116+3*Pack->Rank(3),116+3*Pack->Rank(3),46)));
 }
 
 FVector ATinyCharacter::GliderHandle(int32 Arm) const
@@ -108,12 +108,12 @@ void ATinyCharacter::TickGlider(float Dt)
     GliderSpread=FMath::FInterpConstantTo(GliderSpread,bGliding?1.f:0.f,Dt,bGliding?2.45f:4.8f);
     const float Open=FMath::SmoothStep(0.f,1.f,GliderSpread);
     const float Area=bGliding?Open*Open:0.f;
-    Move->AirControl=FMath::Lerp(.46f,.87f,Area);
+    Move->AirControl=FMath::Lerp(.46f,.87f+.06f*Pack->Rank(3),Area);
     if(Area>0.f&&Move->IsFalling()&&Move->Velocity.Z<0.)
     {
         // Exact drag-only integration for dv/dt = -k v². Gravity remains on
         // CharacterMovement; the opening shock depends on speed and cloth area.
-        const double Rate=FMath::Abs(Move->GetGravityZ())*Area/(252.*252.);
+        const double Rate=FMath::Abs(Move->GetGravityZ())*Area/FMath::Square(double(Pack->SinkRate()));
         Move->Velocity.Z/=1.+Rate*FMath::Abs(Move->Velocity.Z)*Dt;
     }
     if(GetNetMode()==NM_DedicatedServer||(!Canopy&&!bGliding))return;
@@ -137,7 +137,8 @@ void ATinyCharacter::TickGlider(float Dt)
     const float Lift=31.f*FMath::Sin(Stretch*UE_PI);
     Canopy->SetRelativeLocationAndRotation(FVector(-30.+47.*Stretch,0,42.+46.*Stretch+Lift),
         FRotator(2.+Sway,0,(Roll+Sway*2.)*Fill));
-    Canopy->SetRelativeScale3D(FVector(.10+.90*Fill,.12+.88*Fill,.27+.73*Stretch));
+    const double Span=1.+.025*Pack->Rank(3);
+    Canopy->SetRelativeScale3D(FVector((.10+.90*Fill)*Span,(.12+.88*Fill)*Span,.27+.73*Stretch));
 }
 
 void ATinyCharacter::TickSurvival(float Dt)
@@ -173,6 +174,7 @@ void ATinyCharacter::TickSurvival(float Dt)
     }
     if(IsDown())
     {
+        if(Match->RescueCargo.Get()==this)return;
         if(Carrier&&ATinyState::AtBase(Carrier->GetActorLocation())&&Carrier->SetDown())Recover(false);
         else if(Now>=WakeAt)Die();
         return;
@@ -228,6 +230,7 @@ void ATinyCharacter::Harm(float Damage,FVector Impact)
     const auto* Match=GetWorld()->GetGameState<ATinyState>();
     if(!HasAuthority()||!Match||Match->bLobby||Match->DeliveredMask==7||Match->Round==0||Damage<=0.f||IsDown())return;
     LastHurt=GetWorld()->GetTimeSeconds();
+    Damage*=1.f-.09f*Pack->Rank(5);
     Health=FMath::Max(0.f,Health-Damage);
     const bool Fallen=Health<=0.f;
     if(Fallen||(!Impact.IsNearlyZero()&&(Damage>=35.f||bBalancing||Impact.Size2D()>405.)))
@@ -419,7 +422,7 @@ bool ATinyCharacter::SetDown(bool bForce)
     Casualty=nullptr;
     Patient->Carrier=nullptr;
     Patient->OnRep_Carrier();
-    Patient->Recover(true);
+    if(Patient->Seat!=253)Patient->Recover(true);
     ForceNetUpdate();
     return true;
 }

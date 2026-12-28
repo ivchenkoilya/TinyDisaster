@@ -1,0 +1,179 @@
+#include "HideoutScene.h"
+#include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Scene.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+
+namespace HideoutArt
+{
+    // SM_Den already supplies the optical bench and cargo tray, including
+    // their moving parts and collision. Fit the drawers under the free span.
+    // Leave its 236 cm side passage and all three delivery sockets clear.
+    struct FStation
+    {
+        const TCHAR* Mesh;
+        FVector Origin;
+        float Yaw;
+        float Scale;
+        FVector Focus;
+        FVector CabinetExtent;
+    };
+
+    const FStation Stations[] = {
+        {TEXT("ToolChest"),  {-2707,-5688,9},    0, .46f, {-2490,-5648,133}, {161,77,47}},
+        {TEXT("Outfitter"),  {-3374,-5472,9},  -90, .90f, {-3303,-5472,137}, {119,67,143}},
+        {TEXT("Vault"),      {-3186,-5644,232},  0, .55f, {-3186,-5625,232}, FVector::ZeroVector},
+        {TEXT("Clinic"),     {-3384,-5282,9},  -90, .86f, {-3327,-5282,129}, {84,61,134}},
+        {TEXT("AtlasBoard"), {-2107,-5872,286},  0, .52f, {-2107,-5856,286}, FVector::ZeroVector},
+        // The damaged instrument is the menu model. Add only the new inner
+        // gimbal to the existing room-space iris once diagnostics are fitted.
+        {TEXT("Resizer"),    {-2739,-5751,249},  0, 0.f,  {-2739,-5688,241}, FVector::ZeroVector},
+        {TEXT("Locker"),     {-1982,-4946,9},   90, .62f, {-2026,-4946,112}, {132,68,142}},
+        {TEXT("Showcase"),   {-3411,-5073,302},-90, .76f, {-3370,-5073,345}, {119,52,60}}
+    };
+
+    UStaticMesh* Load(const TCHAR* Mesh)
+    {
+        return LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Hideout/SM_%s.SM_%s"),Mesh,Mesh));
+    }
+}
+
+FVector AHideoutScene::Station(int32 Index)
+{
+    return Index>=0 && Index<int32(UE_ARRAY_COUNT(HideoutArt::Stations)) ?
+        HideoutArt::Stations[Index].Focus : FVector::ZeroVector;
+}
+
+UStaticMesh* AHideoutScene::StationMesh(int32 Index)
+{
+    return Index>=0 && Index<int32(UE_ARRAY_COUNT(HideoutArt::Stations)) ?
+        HideoutArt::Load(HideoutArt::Stations[Index].Mesh) : nullptr;
+}
+
+AHideoutScene::AHideoutScene()
+{
+    RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Hideout"));
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.bStartWithTickEnabled=false;
+    PrimaryActorTick.bAllowTickOnDedicatedServer=false;
+    PrimaryActorTick.TickInterval=1.f/30.f;
+}
+
+void AHideoutScene::BeginPlay()
+{
+    Super::BeginPlay();
+    auto Attach=[this](USceneComponent* C,FVector Location,float Yaw)
+    {
+        C->SetupAttachment(RootComponent);
+        C->SetRelativeLocationAndRotation(Location,FRotator(0,Yaw,0));
+        C->SetCanEverAffectNavigation(false);
+        C->RegisterComponent();
+    };
+    auto Part=[this,&Attach](const TCHAR* Name,FVector Location,float Yaw=0.f,float Scale=1.f)
+    {
+        auto* C=NewObject<UStaticMeshComponent>(this);
+        C->SetStaticMesh(HideoutArt::Load(Name));
+        C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        C->SetGenerateOverlapEvents(false);
+        C->SetCastShadow(true);
+        C->SetRelativeScale3D(FVector(Scale));
+        C->SetCullDistance(5500.f);
+        Attach(C,Location,Yaw);
+        return C;
+    };
+    const bool bRender=GetNetMode()!=NM_DedicatedServer;
+    for(const auto& Item:HideoutArt::Stations)
+    {
+        if(bRender&&Item.Scale>0.f)Part(Item.Mesh,Item.Origin,Item.Yaw,Item.Scale);
+        if(Item.CabinetExtent.IsZero())continue;
+        const FVector Extent=Item.CabinetExtent*Item.Scale;
+        auto* Box=NewObject<UBoxComponent>(this);
+        Box->InitBoxExtent(Extent);
+        Box->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+        Box->SetCollisionObjectType(ECC_WorldStatic);
+        Box->SetGenerateOverlapEvents(false);
+        Box->CanCharacterStepUpOn=ECB_Yes;
+        Attach(Box,Item.Origin+FVector(0,0,Extent.Z),Item.Yaw);
+    }
+    if(!bRender)return;
+
+    const auto& Case=HideoutArt::Stations[7];
+    for(int32 I=0;I<3;++I)
+    {
+        const FVector Hook=FRotator(0,Case.Yaw,0).RotateVector(FVector((I-1)*73.,43.,71.)*Case.Scale);
+        Medals.Add(Part(TEXT("Badge"),Case.Origin+Hook,Case.Yaw,Case.Scale));
+    }
+    Loupe=Part(TEXT("Loupe"),{-3176,-5798,207.5},-131.f,.70f);
+    Switchgear=Part(TEXT("Switchgear"),{-2690,-5492,355},0.f,.86f);
+    // Hang the lighting rail from the sofa lining, clear of the older
+    // garland. The twine shares the visibility of the laboratory tier.
+    if(auto* Twine=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Gear/SM_Line.SM_Line")))
+        for(int32 Clip:{-570,-285,285,570})
+        {
+            auto* Tie=NewObject<UStaticMeshComponent>(this);
+            Tie->SetupAttachment(Switchgear);
+            Tie->SetStaticMesh(Twine);
+            Tie->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Tie->SetCanEverAffectNavigation(false);
+            Tie->SetGenerateOverlapEvents(false);
+            Tie->SetCastShadow(false);
+            Tie->SetCullDistance(2750.f);
+            Tie->SetRelativeScale3D(FVector(1.7,1.7,.79));
+            Tie->SetRelativeLocation(FVector(Clip,0,88));
+            Tie->RegisterComponent();
+        }
+    Analyzer=Part(TEXT("Analyzer"),{-2901,-5679,9},0.f,.72f);
+    Gimbal=Part(TEXT("Gimbal"),HideoutArt::Stations[5].Origin+FVector(0,11,0),0.f,.81f);
+    Gimbal->SetCastShadow(false);
+
+    auto Light=[this,&Attach](FVector Location,FLinearColor Color,float Candelas,float Radius)
+    {
+        auto* L=NewObject<UPointLightComponent>(this);
+        L->SetCastShadows(false);
+        L->SetIntensityUnits(ELightUnits::Candelas);
+        L->SetIntensity(Candelas);
+        L->SetSourceRadius(17.f);
+        L->SetAttenuationRadius(Radius);
+        L->SetLightColor(Color);
+        Attach(L,Location,0);
+        return L;
+    };
+    Light({-3174,-5265,301},{1.f,.71f,.44f},3.6f,580.f);
+    Light({-2177,-4977,258},{1.f,.81f,.66f},1.5f,355.f);
+    ReadingLight=Light({-3120,-5710,274},{1.f,.76f,.47f},1.8f,296.f);
+    PulseLight=Light({-2780,-5638,211},{.12f,.75f,1.f},.76f,314.f);
+    Present(Tier,Chapter,Accomplishments);
+}
+
+void AHideoutScene::Present(int32 BaseLevel,int32 StoryStep,int32 TrophyCount)
+{
+    Tier=BaseLevel;
+    Chapter=StoryStep;
+    Accomplishments=TrophyCount;
+    if(!Gimbal)return;
+    for(int32 I=0;I<Medals.Num();++I)Medals[I]->SetVisibility(I<TrophyCount);
+    Loupe->SetVisibility(Tier>=2);
+    ReadingLight->SetVisibility(Tier>=2);
+    Switchgear->SetVisibility(Tier>=3,true);
+    Analyzer->SetVisibility(Chapter>=4);
+    Gimbal->SetVisibility(Chapter>=4);
+    PulseLight->SetVisibility(Chapter>=5);
+    SetActorTickEnabled(Chapter>=5);
+}
+
+void AHideoutScene::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    Phase=FMath::Fmod(Phase+DeltaSeconds,18.f);
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    if(!PC)return;
+    FVector Eye;
+    FRotator Look;
+    PC->GetPlayerViewPoint(Eye,Look);
+    if(FVector::DistSquared(Eye,Station(5))>3600.*3600.)return;
+    Gimbal->SetRelativeRotation(FRotator(20.f*Phase,0.f,0.f));
+    PulseLight->SetIntensity(.76f+.28f*FMath::Sin(Phase*PI*2.f/3.f));
+}

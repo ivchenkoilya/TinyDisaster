@@ -391,7 +391,7 @@ namespace TDMenu
                 + SHorizontalBox::Slot().FillWidth(1)
                 [ Label(L(TEXT("ЗАВЕРШЕНО ЭКСПЕДИЦИЙ  "),TEXT("EXPEDITIONS COMPLETED  "))+FString::Printf(TEXT("%02d"),Count),
                         10,Muted,TEXT("Bold"),80) ]
-                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.6.0"),10,Muted,TEXT("Bold"),90) ]
+                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.7.0"),10,Muted,TEXT("Bold"),90) ]
             ];
         }
 
@@ -399,7 +399,7 @@ namespace TDMenu
         {
             Row(SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                [ Label(Full?TEXT("INSTINCT"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
+                [ Label(Full?TEXT("THE HIDEOUT"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Scale) ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
                 [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Ember,TEXT("Bold"),60) ],Full?9:0);
@@ -544,7 +544,7 @@ namespace TDMenu
                 {EKeys::R,TEXT("Повтор / сдаться"),TEXT("Retry / give up")},
                 {EKeys::CapsLock,TEXT("Задание"),TEXT("Objective")},
                 {EKeys::Tab,TEXT("Рюкзак"),TEXT("Backpack")},
-                {EKeys::Q,TEXT("Передать"),TEXT("Give")},
+                {EKeys::Q,TEXT("Убежище / передать"),TEXT("Hideout / give")},
                 {EKeys::X,TEXT("Выбросить"),TEXT("Discard")}
             };
             Row(Label(L(TEXT("Нажмите действие, затем клавишу. Занятые поменяются местами."),TEXT("Select an action, then a key. Assigned keys swap places.")),11,Muted),12);
@@ -576,7 +576,7 @@ namespace TDMenu
                 Row(SNew(SBox).HeightOverride(37)[Line],I?4:12);
             }
             Row(SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Iris).Text_Lambda([this](){
-                return FText::FromString(BindNote.IsEmpty()?L(TEXT("1–6   Снаряжение      T   Голос      F6   Звук      Esc   Меню"),TEXT("1–6   Gear       T   Talk       F6   Voice settings       Esc   Menu")):BindNote);
+                return FText::FromString(BindNote.IsEmpty()?L(TEXT("1–8   Снаряжение      T   Голос      F6   Звук      Esc   Меню"),TEXT("1–8   Gear       T   Talk       F6   Voice settings       Esc   Menu")):BindNote);
             }),13);
             Button(EMark::Keys,L(TEXT("Сбросить клавиши"),TEXT("Reset bindings")),[this](ATinyController& C){
                 C.ResetControls();BindNote=L(TEXT("Клавиши восстановлены"),TEXT("Default bindings restored"));
@@ -685,7 +685,7 @@ namespace TDMenu
                     [ Label(TEXT("DISASTER"),68,Ember,TEXT("Black"),-22) ]);
                 Ruler(true);
                 Button(EMark::Compass,L(TEXT("Маршрут   ·   "),TEXT("Route   ·   "))+ATinyState::Title(C.SelectedMission,C.bEnglish),
-                    [this](ATinyController& Owner){Owner.SelectedMission=(Owner.SelectedMission+1)%ATinyState::MissionCount;Show(EPage::Main,false);},false,17);
+                    [this](ATinyController& Owner){Owner.SelectedMission=(Owner.SelectedMission+1)%ATinyState::MissionCount;if(Owner.SelectedMission==13&&(!Owner.Profile||Owner.Profile->Chapter!=2))Owner.SelectedMission=14;Show(EPage::Main,false);},false,17);
                 Button(EMark::Start,L(TEXT("Одиночная игра"),TEXT("Play solo")),[](ATinyController& Owner){ Owner.StartSolo(); },true,8);
                 Button(EMark::Team,L(TEXT("Создать комнату"),TEXT("Host a LAN game")),[](ATinyController& Owner){ Owner.Host(); });
                 Button(EMark::Enter,L(TEXT("Присоединиться"),TEXT("Join a LAN game")),[this](ATinyController&){ Show(EPage::Join); });

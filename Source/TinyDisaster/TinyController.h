@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/HUD.h"
+#include "HideoutData.h"
 #include "TinyController.generated.h"
 
 class UTinyMenu;
@@ -25,8 +26,39 @@ public:
     void LoadControls();
     UPROPERTY() TObjectPtr<UTinyMenu> Menu;
     UPROPERTY() TObjectPtr<UExpeditionProfile> Profile;
-    UFUNCTION(Client,Reliable) void ClientReward(int32 Seconds);
-    UFUNCTION(Client,Reliable) void ClientStore(const TArray<uint8>& Items,const TArray<uint8>& Condition);
+    UPROPERTY() TObjectPtr<UExpeditionProfile> LocalBook;
+    UPROPERTY() TObjectPtr<class AHideoutScene> ShelterScene;
+    UPROPERTY() TObjectPtr<class USceneCaptureComponent2D> Display;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> Sample;
+    UPROPERTY() TObjectPtr<class USkeletalMeshComponent> Mannequin;
+    UPROPERTY() TObjectPtr<class UTextureRenderTarget2D> Preview;
+    FGuid Visitor;
+    int PinnedSite=INDEX_NONE;
+    void ScanSites();
+    int32 LastShelter=-1, LastSample=-1;
+    int32 Page=5, Row=0, HoverAction=-1;
+    bool bTransacting=false;
+    double NextScan=0.,NextCapture=0.,ReceiptAt=0.;
+    uint8 Receipt=0;
+    UFUNCTION(Server,Reliable) void ServerIdentify(FGuid Key);
+    UFUNCTION(Server,Reliable) void ServerTrade(int32 Station,int32 Entry,int32 Revision,int32 WorldStage);
+    UFUNCTION(Client,Reliable) void ClientJournal(const FExplorerRecord& Record,FGuid WorldId,uint8 Feedback,bool Saved);
+    void StorePack(const TArray<uint8>& Items,const TArray<uint8>& Health);
+    void CommitRecord(uint8 Feedback);
+    void RefreshGear(bool Restore=false);
+    void Catalog(int32 Station,TArray<FBenchEntry>& List) const;
+    void BaseMenu();
+    void MouseDown();
+    void Pick(int32 Code);
+    void Approve();
+    void Previous();
+    void Next();
+    int ClosestStation() const;
+    void HideoutTick();
+    void UpdatePreview(const FBenchEntry& Entry);
+    void CheckHideout(float Dt);
+    void CheckGearLab(float Dt);
+    void ContractCheck(float Dt);
     uint8 SelectedMission=10;
     int32 Selection=0;
     bool bSaveError=false;
@@ -66,6 +98,8 @@ public:
     void Slot4(){Quick(3);}
     void Slot5(){Quick(4);}
     void Slot6(){Quick(5);}
+    void Slot7(){Quick(6);}
+    void Slot8(){Quick(7);}
     void Quick(int Index);
     bool TryPulse(int Index);
     UFUNCTION(Server,Reliable) void ServerPulse(uint8 Key);
@@ -75,7 +109,8 @@ public:
     void DropSelection();
     void PassSelection();
     void Navigate(int Step);
-    void Left(){Navigate(5);}
+    void Left(){Navigate(-1);}
+    void Up(){Navigate(-3);}
     void Right(){Navigate(1);}
     void Vertical(){Navigate(3);}
     int32 Hover() const;
@@ -136,5 +171,6 @@ class TINYDISASTER_API ATinyHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawHideout(ATinyController* PC,class ATinyCharacter* Hero);
     void DrawPack(ATinyController* PC,class ATinyCharacter* Hero);
 };

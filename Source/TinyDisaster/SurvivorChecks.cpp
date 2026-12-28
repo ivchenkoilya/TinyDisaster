@@ -96,8 +96,8 @@ void ATinyController::CheckSurvival(float Dt)
         if(TimeInGame<(Render?3.f:.6f))return;
         for(const TCHAR* Clip:{TEXT("HouseStep1"),TEXT("HouseStep2")})
         {
-            auto* Sample=TinyAudio::Find(Clip);
-            if(!Sample||Sample->GetDuration()<=.10f){Fail(TEXT("missing hard floor contact"));return;}
+            auto* PoseSample=TinyAudio::Find(Clip);
+            if(!PoseSample||PoseSample->GetDuration()<=.10f){Fail(TEXT("missing hard floor contact"));return;}
         }
         Pack->Restore({1,2,3,4,5,0});
         Warp(FVector(1051,-2750,127),90.,26.);

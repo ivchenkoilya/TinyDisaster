@@ -14,6 +14,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInterface.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace TDExplorer
 {
@@ -65,15 +67,39 @@ UExplorerVisual::UExplorerVisual()
 void UExplorerVisual::SetStyle(int32 Slot)
 {
     const int32 NewStyle = FMath::Clamp(Slot, 0, 3);
-    if (Body && (NewStyle != Style || !Body->GetNumOverrideMaterials()))
+    if(NewStyle!=Style)LastLook=INDEX_NONE;
+    Style = NewStyle;
+}
+
+void UExplorerVisual::Dress(USkinnedMeshComponent* Mesh,int32 Seat,uint8 Outfit,uint8 Bag,uint8 Hat,uint8 Accent)
+{
+    if(!Mesh||!Mesh->GetSkinnedAsset())return;
+    const int Suit=(FMath::Clamp(Seat,0,3)+int(Outfit))%4;
+    if(Bag||Hat||Accent)
     {
-        const FString Path = FString::Printf(TEXT("/Game/Explorer/M_Explorer_%d.M_Explorer_%d"),NewStyle,NewStyle);
-        if (UMaterialInterface* Outfit = LoadObject<UMaterialInterface>(nullptr,*Path))
+        auto* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Explorer/M_Threads.M_Threads"));
+        const FString Path=FString::Printf(TEXT("/Game/Explorer/T_Explorer_%d.T_Explorer_%d"),Suit,Suit);
+        auto* Atlas=LoadObject<UTexture2D>(nullptr,*Path);
+        if(Cloth&&Atlas)
         {
-            Body->SetMaterial(0,Outfit);
+            auto* Fabric=UMaterialInstanceDynamic::Create(Cloth,Mesh);
+            Fabric->SetTextureParameterValue(TEXT("Outfit"),Atlas);
+            auto Dye=[&](const TCHAR* Region,const TCHAR* Strength,uint8 Choice,FLinearColor A,FLinearColor B)
+            {
+                if(!Choice)return;
+                Fabric->SetVectorParameterValue(Region,Choice==1?A:B);
+                Fabric->SetScalarParameterValue(Strength,1.f);
+            };
+            // Tint the scanned luminance, retaining fabric detail under every light.
+            Dye(TEXT("Bag"),TEXT("BagMix"),Bag,{.08f,1.25f,1.12f},{2.5f,.41f,.17f});
+            Dye(TEXT("Cap"),TEXT("CapMix"),Hat,{.12f,1.23f,1.16f},{2.68f,.44f,.16f});
+            Dye(TEXT("Trim"),TEXT("TrimMix"),Accent,{8.f,3.7f,.44f},{5.9f,6.4f,6.9f});
+            Mesh->SetMaterial(0,Fabric);
+            return;
         }
     }
-    Style = NewStyle;
+    const FString Path=FString::Printf(TEXT("/Game/Explorer/M_Explorer_%d.M_Explorer_%d"),Suit,Suit);
+    if(auto* Material=LoadObject<UMaterialInterface>(nullptr,*Path))Mesh->SetMaterial(0,Material);
 }
 
 void UExplorerVisual::SetFirstPerson(bool bEnabled)
@@ -188,6 +214,16 @@ void UExplorerVisual::EvaluatePose(float Dt)
     if (!Body || !Hero || Body->BoneSpaceTransforms.Num() != RestPose.Num())
     {
         return;
+    }
+
+    if(const auto* Pack=Hero->Pack.Get())
+    {
+        const int Look=Style|(Pack->Outfit<<2)|(Pack->Bag<<4)|(Pack->Hat<<6)|(Pack->Accent<<8);
+        if(LastLook!=Look)
+        {
+            LastLook=Look;
+            Dress(Body,Style,Pack->Outfit,Pack->Bag,Pack->Hat,Pack->Accent);
+        }
     }
 
     // A casualty lies across the carrier's shoulders, directly in front of

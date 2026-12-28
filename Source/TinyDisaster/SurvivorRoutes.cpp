@@ -64,7 +64,7 @@ bool UTinyClimb::AimAtSurface(FTinyTraversal& Out) const
     const FVector Eye=Hero->GetPawnViewLocation();
     FVector Ray=ShotEye,Aim=ShotAim;
     if(!bUseShot)TDHook::ViewRay(Hero,Ray,Aim);
-    constexpr double Reach=7200.; // apartment scale 36:1, two metres
+    const double Reach=Hero->Pack->HookRange(); // apartment scale 36:1
     FCollisionQueryParams Q(SCENE_QUERY_STAT(GrappleSight),true,Hero);
     if(Hero->Carry)Q.AddIgnoredActor(Hero->Carry.Get());
     FHitResult Hit;
@@ -133,7 +133,7 @@ bool UTinyClimb::AimAtSurface(FTinyTraversal& Out) const
     }
     // Keep even a maximum-range hook under eight seconds. The last few
     // centimetres of an over-edge move still use the eased crest segment.
-    Out.Duration=float(FMath::Max(.28,((Out.Crest-Start).Size()+(Out.Exit-Out.Crest).Size())/1040.));
+    Out.Duration=float(FMath::Max(.28,((Out.Crest-Start).Size()+(Out.Exit-Out.Crest).Size())/Hero->Pack->HookSpeed()));
     return true;
 }
 
@@ -384,6 +384,7 @@ void UTinyClimb::UpdateRope(float T)
     const FVector Sag=FVector(0,0,-64.)*Slack-In*(29.*Slack);
     const FVector A=Start+Span*.28+Sag;
     const FVector B=Start+Span*.68+Sag*.85;
+    const double CordRadius=1.25+(Route.Mode==4?.13*CastChecked<ATinyCharacter>(GetOwner())->Pack->Rank(1):0.);
     auto Segment=[&](UStaticMeshComponent* Mesh,FVector From,FVector To)
     {
         const FVector D=To-From;
@@ -391,7 +392,7 @@ void UTinyClimb::UpdateRope(float T)
         Mesh->SetVisibility(Draw);
         if(!Draw)return;
         Mesh->SetWorldLocationAndRotation((From+To)*.5,FRotationMatrix::MakeFromZ(D).Rotator());
-        Mesh->SetWorldScale3D(FVector(1.25,1.25,(D.Size()+.25)*.01));
+        Mesh->SetWorldScale3D(FVector(CordRadius,CordRadius,(D.Size()+.25)*.01));
     };
     Segment(Lead,Start,A);
     Segment(Cord,A,B);

@@ -1,4 +1,4 @@
-TINY DISASTER   /   INSTINCT   /   0.6.0
+TINY DISASTER   /   THE HIDEOUT   /   0.7.0
 Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
 
 
@@ -10,9 +10,20 @@ Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
 папки Engine и TinyDisaster. Если Windows сообщает об отсутствии библиотек
 Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 
-Кнопка «Маршрут» переключает 11 контрактов. По умолчанию выбран сюжетный
+Кнопка «Маршрут» переключает контракты. По умолчанию выбран сюжетный
 «Обратный импульс». Для короткой вылазки выберите «Первый контакт».
 Нажмите «Одиночная игра» или создайте комнату.
+
+УБЕЖИЩЕ И ГЛАВА 01
+
+После вступления под диваном нажмите Q. В лаборатории осмотрите установку.
+На верстаке восстановите схему за 2 SCRAP. Лом можно заработать на любом
+заказе. Выберите «Цепь обратной связи» на доске. После вылазки нажмите R,
+улучшите убежище до мастерской и соберите модуль. Испытайте его в лаборатории.
+Кнопка Q закрывает панель, колёсико листает список, Enter подтверждает выбор.
+Текущий заказ при смене маршрута отменяется. Глава и постройки хранятся
+у ведущего. Личная запись гостя восстанавливается при входе в тот же мир.
+В папке Docs есть руководство Hideout.md с ценами, наградами и рецептами.
 
 КОМНАТА И БОТЫ
 
@@ -80,9 +91,9 @@ Esc            Меню. В настройках измените цвет и р
 СНАРЯЖЕНИЕ
 
 Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Выберите вещь мышью
-или стрелками. Перетащите её или нажмите 1–6 для переноса. Enter применяет
+или стрелками. Перетащите её или нажмите 1–8 для переноса. Enter применяет
 вещь, Q передаёт её ближайшему товарищу, X выбрасывает. Закройте рюкзак
-клавишей Tab или Esc. В игре 1–6 включают быстрые ячейки.
+клавишей Tab или Esc. В игре 1–8 включают быстрые ячейки.
 
 1   Крюк-кошка. Наведите точку на видимую твёрдую поверхность в пределах
     двух метров от героя. Нужны 24 ед. выносливости и свободный путь.
@@ -94,11 +105,11 @@ Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Вы
     над головой. Нажмите снова, чтобы сложить купол.
 4   Одноразовая аптечка. Восстанавливает до 65 единиц здоровья.
 5   Верёвка. Встаньте у края лицом к спуску. S для спуска, W для подъёма.
-6   Свободная ячейка.
+6   Свободная ячейка. Улучшения рюкзака открывают ячейки 7 и 8.
 
 Крюк, фонарик, парашют и верёвка изнашиваются. При нулевой прочности
 предмет перестаёт работать. На базе под диваном откройте рюкзак, выберите
-изношенную вещь и нажмите Enter, чтобы восстановить её до 100%.
+изношенную вещь и нажмите Enter, чтобы восстановить её до 100% за 1 SCRAP.
 Оставленные в прошлой одиночной игре инструменты ищите у верстака.
 В LAN сохраняется раскладка ячеек, а предметы выдаёт сервер.
 
@@ -144,9 +155,18 @@ Extract the entire archive. Run TinyDisaster.exe with the Engine and TinyDisaste
 folders beside it. If the Visual C++ runtime is missing, run
 Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 
-Select EN and click Route to cycle through 11 contracts. Return Pulse is the
+Select EN and click Route to cycle through contracts. Return Pulse is the
 default story. For a shorter trip, choose First Contact. Select Play solo
 or host a room.
+
+THE HIDEOUT AND CHAPTER 01
+
+After the opening, press Q under the sofa and inspect the converter in the lab.
+Repair the diagram at the bench for 2 SCRAP. Earn scrap on any route. Choose
+Feedback Circuit at the board. On success press R, upgrade to a workshop and
+build the module. Test it in the lab. Use the wheel to browse, Enter to confirm
+and Q to close. Switching routes cancels the current job. The host keeps the
+chapter and buildings. Guest records resume when returning to the same world.
 
 LAN LOBBY AND BOTS
 
@@ -211,9 +231,9 @@ in turn and stay close together.
 EQUIPMENT
 
 Tab or B opens the six-slot, 1,500 g pack. Select with the mouse or arrows.
-Drag an item or press 1–6 to move it. Enter uses an item, Q gives it to a
+Drag an item or press 1–8 to move it. Enter uses an item, Q gives it to a
 nearby teammate and X drops it. Tab or Esc closes the pack. During play,
-press 1–6 to use your quick slots.
+press 1–8 to use your quick slots.
 
 1   Grappling hook. Aim at a visible solid surface within two metres of you.
     Leave a clear path and keep 24 stamina available. Press 1 while standing
@@ -224,11 +244,11 @@ press 1–6 to use your quick slots.
     Press again to fold it.
 4   Single-use first aid kit. Restores up to 65 health.
 5   Rope. Face outwards at the edge. Hold S to descend or W to climb.
-6   Empty slot.
+6   Empty slot. Pack upgrades unlock slots 7 and 8.
 
 The hook, flashlight, parachute and rope wear out. A tool at zero durability
 stops working. At base under the sofa, open your pack, select a worn tool
-and press Enter to restore it to 100%. Look by the workbench for basic tools
+and press Enter to restore it to 100% for 1 SCRAP. Look by the workbench for basic tools
 left behind in your last solo game. LAN play keeps your slot order and uses
 the server’s inventory.
 

@@ -1,6 +1,31 @@
 # TINY DISASTER · Реестр ассетов
 
-Сверка источников для выпусков 26–28 декабря 2026 года. Для перечисленных ниже заимствованных материалов авторы указывают [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Условия допускают переработку, коммерческое использование и распространение исходников. Запись о происхождении относится и к копиям после импорта в Unreal. Она не распространяет CC0 на проект целиком.
+Сведения об источниках для выпусков 26–29 декабря 2026 года. Для материалов с пометкой [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode) разрешены переработка, коммерческое использование и распространение исходников. Запись о происхождении относится и к копиям после импорта в Unreal. У музыки, шрифтов и программных компонентов свои условия.
+
+## The Hideout · 0.7.0
+
+### Убежище
+
+Для Tiny Disaster в Blender 4.0 изготовлены 13 моделей. Это предметы восьми станций, увеличительная лампа, распределительная шина с приборами, диагностический модуль, поворотное кольцо и медаль. [Сцена Blender](Art/Hideout/Hideout.blend) и [генератор](Art/Hideout/hideout.py) используют [палитру снаряжения](Art/Gear/palette.json). [Импортёр сеток](Tools/ImportHideout.py) назначает материалы `M_Gear_*`. В игре детали крепятся к [мастерской Instinct](Art/Pop/SOURCES.md). Подвес светильников использует трос `SM_Line` из Little Survivors.
+
+Дерево, штукатурка и ткань взяты из существующих карт Kitchen Wood, White Plaster 02, Fabric 044 и Knitted Fleece. Авторы и ссылки приведены ниже. Для пластика и металла использованы [карты предметов](Art/Props/SOURCES.md) на основе Plastic 013B, Metal 032 и Surface Imperfections 008 от ambientCG. Все эти карты опубликованы по CC0.
+
+### Гардероб
+
+[Скрипт Blender](Art/Explorer/tailor.py) создал `T_Threads.png` по UV-развёртке `SK_Explorer.fbx`. Исходные модели Grab3D [Hiker](https://grab3d.com/dl/hiker/LICENSE.txt) и [Baseball Cap](https://grab3d.com/models/props/baseball-cap/) распространяются по [CC0](https://grab3d.com/license/). Красный канал маски выделяет рюкзак, зелёный — кепку, синий — ремни, застёжки и нашивку. [Материал для Unreal](Tools/ImportThreads.py) использует существующие карты цвета и нормалей исследователя.
+
+### Звуки магазина и верстака
+
+[Скрипт сведения](Tools/MixHideout.py) нарезает локальные записи CC0, меняет скорость, фильтрует частоты и ограничивает пики. [Импортёр](Tools/ImportHideoutAudio.py) загружает два коротких эффекта без зацикливания в формате PCM WAV, 48 кГц, 16 бит, моно.
+
+| Эффект | Слои из `Art/Audio` | Первоисточники |
+| --- | --- | --- |
+| Change · монеты и застёжка сумки | Impact, Grapnel, Satchel | [shelbyshark](https://freesound.org/people/shelbyshark/sounds/501231/), [Reitanna](https://freesound.org/people/Reitanna/sounds/264148/), Kenney [RPG Audio](https://kenney.nl/assets/rpg-audio) и [Impact Sounds](https://kenney.nl/assets/impact-sounds) |
+| Ratchet · храповик и удар по дереву | Satchel, Grapnel, SwitchOn, Coil | Kenney [RPG Audio](https://kenney.nl/assets/rpg-audio), [Impact Sounds](https://kenney.nl/assets/impact-sounds) и [Interface Sounds](https://kenney.nl/assets/interface-sounds) |
+
+## Instinct · 0.6.0
+
+[Реестр мастерской](Art/Pop/SOURCES.md) описывает оригинальную анимацию «Альпийский экспресс», корпуса часов, укрытия и эмалевые таблички. Для надписей на `Enamel.png` использованы растровые оттиски Ubuntu Bold и Medium компании Canonical по [Ubuntu Font Licence 1.0](https://canonical.com/legal/font-licence). Файлы шрифтов в комплект не входят. Модель [кистей жильца](Art/Resident/SOURCES.md) переработана из Man in T-Shirt and Jeans от Grab3D, CC0. [Бытовая техника и прихожая](Art/Devices/SOURCES.md) созданы в Blender на основе существующей комнаты.
 
 ## Pop
 

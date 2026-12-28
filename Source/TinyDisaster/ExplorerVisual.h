@@ -14,6 +14,7 @@ public:
     UExplorerVisual();
     UFUNCTION(BlueprintCallable, Category="Explorer")
     void SetStyle(int32 Slot);
+    static void Dress(class USkinnedMeshComponent* Mesh,int32 Seat,uint8 Outfit,uint8 Bag,uint8 Hat,uint8 Accent);
     bool LightInHand() const {return bHoldingLamp;}
     FTransform LampPose() const {return LampWorld;}
     UFUNCTION(BlueprintCallable, Category="Explorer")
@@ -59,6 +60,7 @@ private:
     float GlideWeight=0.f, BalanceWeight=0.f, AssistWeight=0.f, LiftWeight=0.f;
     bool bLimp=false;
     int32 Style = 0;
+    int32 LastLook = INDEX_NONE;
     bool bFirstPerson = false;
     bool bCarrying = false;
     float PinWeight=0.f,PainWeight=0.f;

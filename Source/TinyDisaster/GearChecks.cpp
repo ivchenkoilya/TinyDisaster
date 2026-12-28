@@ -184,8 +184,12 @@ void ATinyController::CheckGear(float Dt)
                 return;
             }
             Hero->Interact();
-            if(State->DeliveredMask!=7||Profile->Completed!=4||Profile->Experience!=1000||
-                Profile->Scrap!=24||Profile->Crumbs!=480||bSaveError){Fail(TEXT("rewards"));return;}
+            // The survey always crosses one landmark. Random nut caches can
+            // cross others. Each distinct location pays once on return.
+            const int Places=FMath::CountBits(uint32(Profile->Personal.Finds));
+            UE_LOG(LogTemp,Display,TEXT("TD gear paid sites=%d crumbs=%d scrap=%d xp=%d"),Places,Profile->Crumbs,Profile->Scrap,Profile->Experience);
+            if(Places<1||Places>3||State->DeliveredMask!=7||Profile->Completed!=4||Profile->Experience!=1000+50*Places||
+                Profile->Scrap!=24+2*Places||Profile->Crumbs!=480+25*Places||bSaveError){Fail(TEXT("rewards"));return;}
             break;
         }
         default:

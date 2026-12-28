@@ -8,6 +8,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -108,7 +109,7 @@ void ADisasterManager::BeginPlay()
 #if !UE_BUILD_SHIPPING
     bQuick=FParse::Param(FCommandLine::Get(),TEXT("TDVacuum"));
     const TCHAR* Cmd=FCommandLine::Get();
-    bManualOnly=!bQuick && (FParse::Param(Cmd,TEXT("TDHouse")) || FParse::Param(Cmd,TEXT("TDChaos")) || FParse::Param(Cmd,TEXT("TDShots"))
+    bManualOnly=!bQuick && (FParse::Param(Cmd,TEXT("TDHouse")) || FParse::Param(Cmd,TEXT("TDContracts")) || FParse::Param(Cmd,TEXT("TDChaos")) || FParse::Param(Cmd,TEXT("TDShots"))
         || FParse::Param(Cmd,TEXT("TDNetTest")) || FParse::Param(Cmd,TEXT("TDSurvivorCheck")) || FParse::Param(Cmd,TEXT("TDTeamGear"))
         || FParse::Param(Cmd,TEXT("TDSmoke")) || FParse::Param(Cmd,TEXT("TDFooting")) || FParse::Param(Cmd,TEXT("TDLan")));
 #endif
@@ -538,6 +539,37 @@ void ADisasterManager::Suction(float Dt)
 
 void ADisasterManager::Effects(float Dt)
 {
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    const bool Visible=State&&State->Route>=ATinyState::Circuit&&!State->bLobby&&
+        !State->BonusDone&&State->DeliveredMask!=7&&!State->BonusSpot.IsNearlyZero();
+    if(Visible&&!Beacon)
+    {
+        Beacon=NewObject<UStaticMeshComponent>(this);
+        Beacon->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Gear/SM_Lamp.SM_Lamp")));
+        Beacon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Beacon->SetGenerateOverlapEvents(false);
+        Beacon->SetCanEverAffectNavigation(false);
+        Beacon->RegisterComponent();
+        Signal=NewObject<UPointLightComponent>(this);
+        Signal->SetLightColor(FLinearColor(.14f,.74f,1.f));
+        Signal->SetAttenuationRadius(350);
+        Signal->SetCastShadows(false);
+        Signal->RegisterComponent();
+    }
+    if(Beacon)
+    {
+        Beacon->SetVisibility(Visible);
+        Signal->SetVisibility(Visible);
+        if(Visible)
+        {
+            const FVector Base=State->BonusSpot-FVector(0,0,91);
+            const float Offset=Beacon->GetStaticMesh()?float(-Beacon->GetStaticMesh()->GetBoundingBox().Min.X):0.f;
+            Beacon->SetWorldLocationAndRotation(Base+FVector(0,0,Offset),FRotator(90,0,0));
+            Signal->SetWorldLocation(Base+FVector(0,0,Offset*2.+6.));
+            const double Pulse=FMath::Sin(State->GetServerWorldTimeSeconds()*3.);
+            Signal->SetIntensity(float(2600.+3400.*Pulse*Pulse));
+        }
+    }
     const bool Running=Phase==EDisasterPhase::Cleaning || Phase==EDisasterPhase::Returning;
     if(VisualPhase!=Phase)
     {

@@ -52,7 +52,11 @@ void ATinyController::CheckAfterglow(float Dt)
         Pack->Wear(1,80);
         if(Pack->Has(1)){Fail(TEXT("broken hook"));return;}
         Pack->ServerRepair(5,1);
-        if(!Pack->Has(1)||Pack->HealthAt(5)!=100){Fail(TEXT("bench repair"));return;}
+        if(Pack->Has(1)||Profile->Personal.Repairs){Fail(TEXT("unpaid repair"));return;}
+        Profile->Personal.Scrap=1;
+        Pack->ServerRepair(5,1);
+        if(!Pack->Has(1)||Pack->HealthAt(5)!=100||Profile->Personal.Scrap||Profile->Personal.Repairs!=1)
+        {Fail(TEXT("bench repair"));return;}
         Pack->Wear(1,16);Selection=5;Inventory();SetPause(false);Next();break;
     }
     case 1:
@@ -91,28 +95,28 @@ void ATinyController::CheckAfterglow(float Dt)
     case 15:
     {
         constexpr float Delta=80.f;
-        const int32 Sample=TestStep-7;
-        if(Sample>0)
+        const int32 PoseSample=TestStep-7;
+        if(PoseSample>0)
         {
-            const bool Orbit=((Sample-1)&2)!=0;
-            const float Expected=(Sample&1)?Delta*Sensitivity:0.f;
+            const bool Orbit=((PoseSample-1)&2)!=0;
+            const float Expected=(PoseSample&1)?Delta*Sensitivity:0.f;
             const double Pitch=Hero->Camera->GetComponentRotation().Pitch;
             const double Aim=FRotator::NormalizeAxis(GetControlRotation().Pitch);
             UE_LOG(LogTemp,Display,TEXT("TD mouse first=%d alt=%d expected=%.3f camera=%.3f aim=%.3f"),
                 Hero->bFirstPerson,Hero->bOrbit,Expected,Pitch,Aim);
-            if(Hero->bOrbit!=Orbit||Hero->bFirstPerson!=(Sample>4)||
+            if(Hero->bOrbit!=Orbit||Hero->bFirstPerson!=(PoseSample>4)||
                 FMath::Abs(Pitch-Expected)>.04||FMath::Abs(Aim-(Orbit?0.f:Expected))>.04)
             {Fail(TEXT("vertical mouse direction or sensitivity"));return;}
         }
-        if(Sample==8)
+        if(PoseSample==8)
         {
             Hero->EndOrbit();
             UE_LOG(LogTemp,Display,TEXT("TD mouse PASS up/down in both views and Alt"));
             Next();break;
         }
-        if(Sample==4){Hero->EndOrbit();Hero->ToggleView();}
-        if((Sample%4)==2)Hero->StartOrbit();
-        InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,(Sample&1)?-Delta:Delta,1));
+        if(PoseSample==4){Hero->EndOrbit();Hero->ToggleView();}
+        if((PoseSample%4)==2)Hero->StartOrbit();
+        InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,(PoseSample&1)?-Delta:Delta,1));
         Next();break;
     }
     case 16:
