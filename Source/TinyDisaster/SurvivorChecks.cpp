@@ -1,0 +1,263 @@
+#include "TinyController.h"
+#include "TinyCharacter.h"
+#include "TinyClimb.h"
+#include "TinyMode.h"
+#include "TinyItem.h"
+#include "FieldPack.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+// -TDPlay -TDSurvivorCheck, Development only. Initial conditions are staged;
+// the routes themselves use server traces and ordinary movement/gear code.
+void ATinyController::CheckSurvival(float Dt)
+{
+#if !UE_BUILD_SHIPPING
+    if(GetNetMode()!=NM_Standalone||!IsLocalController()||TestStep<0)return;
+    TimeInGame+=Dt;
+    auto* Hero=Cast<ATinyCharacter>(GetPawn());
+    if(!Hero)return;
+    auto* Move=Hero->GetCharacterMovement();
+    auto* Pack=Hero->Pack.Get();
+    const FVector Current=Hero->GetActorLocation();
+    const bool Render=!FParse::Param(FCommandLine::Get(),TEXT("nullrhi"));
+    auto Fail=[&](const TCHAR* Reason)
+    {
+        UE_LOG(LogTemp,Error,TEXT("TD survivor FAIL step=%d %s at=%s speed=%s hp=%.1f stamina=%.1f"),
+            TestStep,Reason,*Current.ToString(),*Hero->GetVelocity().ToString(),Hero->Health,Hero->Stamina);
+        TestStep=-1;
+        FPlatformMisc::RequestExit(false);
+    };
+    if(TimeInGame>12.f){Fail(TEXT("timeout"));return;}
+    auto Advance=[&](){++TestStep;TimeInGame=0;};
+    auto Snap=[&](const TCHAR* Label)
+    {
+        if(Render)FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("Screenshots"),Label),true,false);
+        UE_LOG(LogTemp,Display,TEXT("TD survivor %s step=%d at=%s hp=%.1f stamina=%.1f view=%d"),Label,TestStep,
+            *Current.ToString(),Hero->Health,Hero->Stamina,int(Hero->bFirstPerson));
+    };
+    auto Warp=[&](const FVector& Where,double Yaw,double Pitch)
+    {
+        Move->StopMovementImmediately();
+        Hero->SetActorLocationAndRotation(Where,FRotator(0,Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+        SetControlRotation(FRotator(Pitch,Yaw,0));
+        Move->SetMovementMode(MOVE_Falling);
+    };
+    if(TestStep==0)
+    {
+        if(TimeInGame<(Render?3.f:.6f))return;
+        Pack->Restore({1,2,3,4,5,0});
+        Warp(FVector(1051,-2750,127),90.,26.);
+        Advance();return;
+    }
+    if(TestStep==1)
+    {
+        if(TimeInGame<.55f||!Move->IsMovingOnGround())return;
+        Pack->ServerUse(0,1);
+        if(!Hero->Climb->IsOnLine()||Hero->Stamina>76.f){Fail(TEXT("hook rejected"));return;}
+        SetControlRotation(FRotator(-12.,147.,0.));
+        Advance();return;
+    }
+    if(TestStep==2)
+    {
+        if(TimeInGame<3.53f)return;
+        if(!Hero->Climb->IsOnLine()){Fail(TEXT("hook interrupted"));return;}
+        Snap(TEXT("Grapple.png"));Advance();return;
+    }
+    if(TestStep==3)
+    {
+        if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
+        if(FMath::Abs(Current.Z-1442.)>15.){Fail(TEXT("wrong surface"));return;}
+        if(!Hero->bFirstPerson)
+        {
+            Hero->ToggleView();
+            SetControlRotation(FRotator(-56.,-90.,0.));
+            TimeInGame=0;
+            return;
+        }
+        if(TimeInGame<.35f)return;
+        Pack->ServerUse(4,5);
+        if(!Hero->Climb->IsOnLine()){Fail(TEXT("rappel rejected"));return;}
+        Advance();return;
+    }
+    if(TestStep==4)
+    {
+        if(TimeInGame<1.65f)return;
+        if(!Hero->Climb->IsOnLine()||!Hero->bFirstPerson){Fail(TEXT("rappel interrupted"));return;}
+        Snap(TEXT("Rappel.png"));Advance();return;
+    }
+    if(TestStep==5)
+    {
+        if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
+        if(FMath::Abs(Current.Z-124.)>15.||Hero->Health<100.f){Fail(TEXT("rappel landing"));return;}
+        Hero->ToggleView();
+        Warp(FVector(1051,-3350,1442),-162.,-12.);
+        Move->Velocity=FRotator(0,-162.,0).Vector()*230.;
+        Advance();return;
+    }
+    if(TestStep==6)
+    {
+        if(TimeInGame<.35f)return;
+        Pack->ServerUse(2,3);
+        if(!Hero->bGliding){Fail(TEXT("canopy rejected"));return;}
+        Advance();return;
+    }
+    if(TestStep==7)
+    {
+        if(TimeInGame<1.05f)return;
+        if(!Hero->bGliding||Hero->GetVelocity().Z< -315.){Fail(TEXT("canopy speed"));return;}
+        Snap(TEXT("Glide.png"));
+        Advance();return;
+    }
+    if(TestStep==8)
+    {
+        if(TimeInGame<.8f)return;
+        Hero->ToggleView();
+        Advance();return;
+    }
+    if(TestStep==9)
+    {
+        if(TimeInGame<.6f)return;
+        if(!Hero->bGliding||!Hero->bFirstPerson){Fail(TEXT("canopy view"));return;}
+        Snap(TEXT("GlideEyes.png"));Advance();return;
+    }
+    if(TestStep==10)
+    {
+        if(!Move->IsMovingOnGround())return;
+        if(Hero->bGliding||Hero->Health<100.f){Fail(TEXT("canopy landing"));return;}
+        Hero->ToggleView();
+        Warp(FVector(-5256,1200,1442),15.,-18.);
+        Advance();return;
+    }
+    if(TestStep==11)
+    {
+        if(!Move->IsMovingOnGround())return;
+        if(!Hero->IsStunned()||Hero->IsDown()||Hero->Health>65.f){Fail(TEXT("fall damage"));return;}
+        Advance();return;
+    }
+    if(TestStep==12)
+    {
+        if(TimeInGame<1.f)return;
+        const auto* Skin=Hero->FindComponentByClass<UPoseableMeshComponent>();
+        if(!Skin||Skin->GetRelativeLocation().Z> -112.){Fail(TEXT("fall pose"));return;}
+        Snap(TEXT("Tumble.png"));Advance();return;
+    }
+    if(TestStep==13)
+    {
+        if(Hero->IsStunned())return;
+        Pack->ServerUse(3,4);
+        if(Hero->Health<99.f||Pack->Has(4)){Fail(TEXT("kit"));return;}
+        Warp(FVector(-5256,1200,3000),0.,-8.);
+        Advance();return;
+    }
+    if(TestStep==14)
+    {
+        if(!Move->IsMovingOnGround())return;
+        if(!Hero->IsDown()||Hero->Health>0.f){Fail(TEXT("unconscious"));return;}
+        Hero->Replay();
+        if(!Hero->IsDown()){Fail(TEXT("early respawn"));return;}
+        Advance();return;
+    }
+    if(TestStep==15)
+    {
+        if(TimeInGame<3.15f)return;
+        Snap(TEXT("Down.png"));
+        Advance();return;
+    }
+    if(TestStep==16)
+    {
+        if(TimeInGame<.35f)return;
+        if(Hero->IsDown()&&TimeInGame<.6f){Hero->Replay();return;}
+        if(TimeInGame<.6f)return;
+        if(!ATinyState::AtBase(Current)||Hero->IsDown()||Hero->Health<100.f||Pack->Has(4)){Fail(TEXT("respawn"));return;}
+        Advance();return;
+    }
+    struct FSite{FVector At;double Top;const TCHAR* File;};
+    const FSite Sites[]={
+        {FVector(-27720,-5770,94),1638.,TEXT("EntryBench.png")},
+        {FVector(-14570,-4110,94),1983.,TEXT("SideTable.png")}
+    };
+    if(TestStep<17+3*int32(UE_ARRAY_COUNT(Sites)))
+    {
+        const auto& Site=Sites[(TestStep-17)/3];
+        switch((TestStep-17)%3)
+        {
+        case 0:Warp(Site.At,-90.,15.);break;
+        case 1:
+            if(TimeInGame<.4f||!Move->IsMovingOnGround())return;
+            Pack->ServerUse(0,1);
+            if(!Hero->Climb->IsOnLine()){Fail(Site.File);return;}
+            SetControlRotation(FRotator(-9.,30.,0.));
+            break;
+        case 2:
+            if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
+            if(FMath::Abs(Current.Z-Site.Top-92.)>50.){Fail(Site.File);return;}
+            Snap(Site.File);break;
+        }
+        Advance();return;
+    }
+    constexpr int32 RescueStep=17+3*int32(UE_ARRAY_COUNT(Sites));
+    static TWeakObjectPtr<ATinyCharacter> Companion;
+    if(TestStep==RescueStep)
+    {
+        // Lower and upper positions on the two books used by TDChaos.
+        Warp({-8640,3400,298},-90.,-42.);
+        auto* Partner=GetWorld()->SpawnActor<ATinyCharacter>(FVector(-8640,3153,94),FRotator(0,90,0));
+        if(!Partner){Fail(TEXT("companion spawn"));return;}
+        Partner->Seat=1;
+        Partner->GetCharacterMovement()->bRunPhysicsWithNoController=true;
+        Partner->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+        Companion=Partner;
+        Advance();return;
+    }
+    if(TestStep==RescueStep+1)
+    {
+        if(TimeInGame<.5f||!Move->IsMovingOnGround())return;
+        if(!Companion.IsValid()||Hero->RescueTarget()!=Companion.Get()){Fail(TEXT("pull targeting"));return;}
+        Hero->Interact();
+        if(!Companion->Climb->IsClimbing()){Fail(TEXT("pull rejected"));return;}
+        Advance();return;
+    }
+    if(TestStep==RescueStep+2)
+    {
+        if(TimeInGame<.52f)return;
+        Snap(TEXT("Assist.png"));
+        Advance();return;
+    }
+    if(TestStep==RescueStep+3)
+    {
+        if(TimeInGame<1.f)return;
+        if(!Companion.IsValid()||Companion->Climb->IsClimbing()||
+           FMath::Abs(Companion->GetActorLocation().Z-Current.Z)>25.){Fail(TEXT("pull landing"));return;}
+        Companion->Destroy();
+        Warp({-5256,1200,96},0.,-9.);
+        Advance();return;
+    }
+    if(TestStep==RescueStep+4)
+    {
+        if(TimeInGame<.45f||!Move->IsMovingOnGround())return;
+        FLooseItem Prop;
+        Prop.Model=TEXT("Battery");
+        Prop.Mass=9.5f;
+        Prop.Center=Current+FVector(285,0,25);
+        auto* Projectile=GetWorld()->SpawnActor<ATinyItem>(Prop.Center,FRotator(0,90,0));
+        if(!Projectile){Fail(TEXT("battery spawn"));return;}
+        Projectile->Setup(Prop);
+        Projectile->Body->SetPhysicsLinearVelocity(FVector(-1320,0,0));
+        Advance();return;
+    }
+    if(TestStep==RescueStep+5)
+    {
+        if(TimeInGame<.65f)return;
+        if(Hero->Health>=100.f||!Hero->IsStunned()){Fail(TEXT("battery impact"));return;}
+        Snap(TEXT("Impact.png"));
+        Advance();return;
+    }
+    UE_LOG(LogTemp,Display,TEXT("TD survivor PASS hook rappel canopy fall pose kit respawn bench lamp-table pull impact"));
+    TestStep=-1;
+    FPlatformMisc::RequestExit(false);
+#endif
+}

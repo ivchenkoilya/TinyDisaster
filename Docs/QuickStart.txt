@@ -1,0 +1,58 @@
+TINY DISASTER   /   0.2.0   /   LITTLE SURVIVORS
+Windows x64   •   Unreal Engine 5.9   •   1–4
+
+РУССКИЙ
+
+Распакуйте архив целиком и запустите TinyDisaster.exe в корне.
+Оставьте рядом папки Engine и TinyDisaster. Если Windows сообщает об
+отсутствии библиотек Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
+
+Выберите маршрут. Для знакомства с комнатой подойдёт «Первый контакт».
+Нажмите «Одиночная игра» или создайте комнату в локальной сети.
+В одной доверенной LAN гости вводят IPv4 ведущего, порт UDP 7777.
+Ведущий запускает игру из лобби. У всех должна быть одинаковая версия.
+Выход ведущего завершает сеанс. Сетевая игра продолжается при открытом меню.
+
+WASD и мышь    Идти и смотреть             Shift, Ctrl    Бег, приседание
+Пробел         Прыжок или уступ             V              Переключить вид
+Tab            Удерживать для навигации     Esc            Меню
+E              Взять, сдать, применить, помочь товарищу или подняться по лестнице
+G              Отпустить, удерживать для броска обычного предмета
+H              Нести или опустить потерявшего сознание товарища
+R              Через 3 с вернуться на базу. После победы ведущий повторяет задание.
+T              Говорить, пока удерживаете   F6             Громкость и отключение игроков
+
+I или B        Рюкзак на 6 ячеек и 1 500 г. Перетаскивайте вещи мышкой.
+В рюкзаке      Enter применить, F передать, X выбросить, 1–6 переместить.
+В игре         1 крюк у уступа, 2 фонарик, 3 парашют в падении, 4 аптечка,
+               5 верёвка на краю для спуска, 6 свободная ячейка.
+               После перестановки вещей используйте новые номера.
+
+Сдавайте цели в ящик справа от верстака под диваном. Вдвоём подойдите к
+тяжёлой батарейке с двух сторон и по очереди нажмите E. Держитесь рядом.
+Чтобы выбраться из пылесоса, шесть раз нажмите E. Базовые инструменты,
+оставленные в прошлой одиночной игре, ищите у верстака. В LAN сохраняется
+раскладка слотов, содержимое выдаёт сервер. Подробности о микрофоне в Docs/Voice.md.
+
+ENGLISH
+
+Extract all files and run TinyDisaster.exe. Keep Engine and TinyDisaster beside it.
+If the Visual C++ runtime is missing, run Engine\Extras\Redist\en-us\vc_redist.x64.exe.
+Choose EN in the menu, select a route, then play solo or host a room on a trusted LAN.
+Join the host's local IPv4 address on UDP 7777 with the same game version.
+The host starts the expedition. The network game stays live in menus and ends if the host leaves.
+
+Move with WASD, aim with the mouse, sprint with Shift, crouch with Ctrl, jump
+or mantle with Space and switch camera with V. Hold Tab for directions.
+In First Contact bring the marked battery, chip and gear to the bin by the workbench.
+Press E to pick up, deliver, climb, help, revive or share a battery. Stay close together.
+Tap E six times to escape the vacuum. G drops an item. Hold G to throw a light item.
+Carry or set down an unconscious friend with H. Respawn with R after three seconds.
+After a win the host can replay with R. Hold T to talk. F6 opens voice and mute settings.
+
+Open the six-slot 1,500 g backpack with I or B. Drag or press 1–6 to move items,
+Enter to use, F to give, X to drop. In the world 1–6 use the corresponding slots.
+Default order is grapple, light, parachute, first aid, rope, empty. Face a ledge
+to climb, deploy the canopy while falling or stand facing out at the edge to rappel.
+
+https://github.com/ivchenkoilya/TinyDisaster

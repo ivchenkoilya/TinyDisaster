@@ -2,6 +2,8 @@
 #include "TinyCharacter.h"
 #include "TinyItem.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
@@ -24,12 +26,13 @@ namespace TinyTraversal
     };
     static FVector Position(const FTinyTraversal& Path,float T)
     {
-        const float In=Path.Mode==3?.42f:.12f;
-        const float Out=Path.Mode==3?.81f:.88f;
+        const bool Mantle=Path.Mode==3||Path.Mode==6;
+        const float In=Mantle?.42f:.12f;
+        const float Out=Mantle?.81f:.88f;
         if(T<In)return FMath::Lerp(Path.Origin,Path.Align,FMath::SmoothStep(0.f,In,T));
         if(T>Out)return FMath::Lerp(Path.Crest,Path.Exit,FMath::SmoothStep(Out,1.f,T));
         const float A=(T-In)/(Out-In);
-        return FMath::Lerp(Path.Align,Path.Crest,Path.Mode==3?FMath::SmoothStep(0.f,1.f,A):A);
+        return FMath::Lerp(Path.Align,Path.Crest,Mantle?FMath::SmoothStep(0.f,1.f,A):A);
     }
 }
 
@@ -59,13 +62,13 @@ float UTinyClimb::GetPhase() const
     if(IsMantling())return A;
     const float Rungs=float(FMath::Abs(Route.Align.Z-Route.Crest.Z)/122.);
     const float T=FMath::Clamp((A-.12f)/.76f,0.f,1.f);
-    return (Route.Mode==2?1.f-T:T)*Rungs;
+    return (Route.Mode==2||Route.Mode==5?1.f-T:T)*Rungs;
 }
 
 bool UTinyClimb::Prepare(bool bMantle,FTinyTraversal& Out) const
 {
     const auto* Hero=Cast<ATinyCharacter>(GetOwner());
-    if(!Hero||IsClimbing()||Hero->bIsCrouched)return false;
+    if(!Hero||!Hero->CanAct()||Hero->Casualty||Hero->bIsCrouched||(Hero->Carry&&Hero->Carry->IsHeavy()))return false;
     const auto* Move=Hero->GetCharacterMovement();
     if(!Move->IsMovingOnGround())return false;
     const auto* Capsule=Hero->GetCapsuleComponent();
@@ -137,6 +140,11 @@ bool UTinyClimb::StartRoute(bool bMantle)
 {
     FTinyTraversal Next;
     if(!GetOwner()->HasAuthority()||!Prepare(bMantle,Next))return false;
+    return Commit(Next);
+}
+
+bool UTinyClimb::Commit(FTinyTraversal& Next)
+{
     Next.Start=Clock();
     Route=Next;
     LastBeat=-1;
@@ -163,6 +171,12 @@ void UTinyClimb::OnRep_Route()
         Move->SetMovementMode(MOVE_Falling);
     }
     bWasActive=IsClimbing();
+    if(!IsOnLine())
+    {
+        if(AnchorMesh)AnchorMesh->SetVisibility(false);
+        if(Reel)Reel->SetVisibility(false);
+        if(Cord)Cord->SetVisibility(false);
+    }
     SetComponentTickEnabled(bWasActive);
 }
 
@@ -184,6 +198,7 @@ void UTinyClimb::TickComponent(float DeltaTime,ELevelTick TickType,FActorCompone
     const bool Authority=Hero->HasAuthority();
     FHitResult Hit;
     Hero->SetActorLocationAndRotation(TinyTraversal::Position(Route,T),FRotator(0,Route.Yaw,0),Authority,&Hit,ETeleportType::TeleportPhysics);
+    if(IsOnLine()&&Hero->GetNetMode()!=NM_DedicatedServer)UpdateRope(T);
     if(!Authority)return;
     const int32 Beat=IsMantling()?0:FMath::FloorToInt(T*Route.Duration/.42f);
     if(Beat!=LastBeat){LastBeat=Beat;RungSound();}
@@ -193,4 +208,5 @@ void UTinyClimb::TickComponent(float DeltaTime,ELevelTick TickType,FActorCompone
 void UTinyClimb::RungSound_Implementation()
 {
     TinyAudio::At(GetOwner(),TEXT("Climb"),.45f);
+    if(IsOnLine()&&FMath::FloorToInt(GetPhase())%3==0)TinyAudio::At(GetOwner(),TEXT("Tension"),.55f);
 }

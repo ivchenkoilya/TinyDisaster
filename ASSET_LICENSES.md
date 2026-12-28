@@ -2,6 +2,20 @@
 
 Сверка источников для выпусков 26–28 декабря 2026 года. Для перечисленных ниже заимствованных материалов авторы указывают [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Условия допускают переработку, коммерческое использование и распространение исходников. Запись о происхождении относится и к копиям после импорта в Unreal. Она не распространяет CC0 на проект целиком.
 
+## Little Survivors
+
+Для голосового чата используется реализация Opus из модуля Voice Unreal Engine. [Уведомление Opus](Docs/Opus_License.txt) включено и в комплект для Windows. Условия для аудиокодека и движка отделены от лицензий игровых моделей и эффектов.
+
+Шесть моделей снаряжения, трос и сложенный парашют изготовлены в Blender для Tiny Disaster. [Исходники и описание](Art/Gear/README.md). На спине используется рюкзак существующего персонажа Hiker. Изображения пользователя служили визуальными ориентирами.
+
+Новые эффекты в Art/Audio сведены из трёх библиотек Kenney, каждая с [лицензией CC0](https://creativecommons.org/publicdomain/zero/1.0/). Исходники эффектов разрешено распространять и изменять. Звуковые слои обрезаны, переозвучены на разной скорости и сведены в моно 48 кГц. Рецепты — в [MixGear.py](Tools/MixGear.py).
+
+| Библиотека | Оригинальные звуки |
+| --- | --- |
+| Kenney · [RPG Audio](https://kenney.nl/assets/rpg-audio) | cloth1–4, clothBelt, beltHandle2, bookFlip1, bookFlip3, creak2, handleSmallLeather, metalClick, metalLatch |
+| Kenney · [Impact Sounds](https://kenney.nl/assets/impact-sounds) | impactMetal_light_002, impactSoft_heavy_001, impactWood_medium_000 |
+| Kenney · [Interface Sounds](https://kenney.nl/assets/interface-sounds) | switch_004 |
+
 ## The Beginning
 
 Реестры [декора гостиной](Art/Decor/SOURCES.md) и [инструментов в мастерской](Art/Workshop/SOURCES.md) содержат прямые ссылки на модели, сведения об авторах и описание изменений. Бумажный самолётик, шкала, условные знаки меню и значок Windows разработаны для Tiny Disaster. Скрипт Tools/MakeIcon.ps1 воспроизводит значок в семи размерах. Шрифты меню — штатные шрифты Unreal Engine.

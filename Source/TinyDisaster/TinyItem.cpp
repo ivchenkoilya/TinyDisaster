@@ -1,6 +1,7 @@
 #include "TinyItem.h"
 #include "TinyCharacter.h"
 #include "TinyMode.h"
+#include "TinyClimb.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/StaticMesh.h"
@@ -91,6 +92,8 @@ void ATinyItem::InitializeBody()
 void ATinyItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ATinyItem,Assistant);
+    DOREPLIFETIME(ATinyItem,bFreight);
     DOREPLIFETIME(ATinyItem,Mass);
     DOREPLIFETIME(ATinyItem,MissionPart);
     DOREPLIFETIME(ATinyItem,Model);
@@ -126,6 +129,33 @@ void ATinyItem::UpdateGrip()
         Body->WakeAllRigidBodies();
     }
 }
+bool ATinyItem::Pair(ATinyCharacter* Mate)
+{
+    if(!HasAuthority()||!IsHeavy()||Assistant||!IsValid(Holder)||!IsValid(Mate)||Holder==Mate||
+        Mate->Carry||!Mate->CanAct()||!Holder->CanAct()||Mate->Casualty||Holder->Casualty||
+        Mate->Climb->IsClimbing()||Holder->Climb->IsClimbing()||
+        FVector::DistSquared(Holder->GetActorLocation(),Mate->GetActorLocation())>310.*310.)return false;
+    FCollisionQueryParams Check(SCENE_QUERY_STAT(TinyPair),true,Mate);
+    Check.AddIgnoredActor(Holder);
+    if(GetWorld()->LineTraceTestByChannel(Mate->GetPawnViewLocation(),Holder->GetPawnViewLocation(),ECC_Visibility,Check))return false;
+    Assistant=Mate;
+    Mate->Carry=this;
+    Mate->ForceNetUpdate();
+    ForceNetUpdate();
+    Sound(true);
+    return true;
+}
+void ATinyItem::Unpair()
+{
+    if(!HasAuthority())return;
+    if(IsValid(Assistant)&&Assistant->Carry==this)
+    {
+        Assistant->Carry=nullptr;
+        Assistant->ForceNetUpdate();
+    }
+    Assistant=nullptr;
+    ForceNetUpdate();
+}
 void ATinyItem::Follow()
 {
     if(!IsValid(Holder)||!Body->GetStaticMesh())return;
@@ -143,15 +173,29 @@ void ATinyItem::Follow()
     const FVector Right=Flat.RotateVector(FVector::RightVector);
     const float Move=FMath::Clamp(float(Holder->GetVelocity().Size2D()/525.),0.f,1.f);
     const float Sway=Move*FMath::Sin(14.*Age);
-    const FVector Grip=From+Flat.Vector()*(Low?63.:58.)+Right*(Sway*1.65)
+    FVector Grip=From+Flat.Vector()*(Low?63.:58.)+Right*(Sway*1.65)
         +FVector(0,0,FMath::Clamp(View.Vector().Z*17,-15.,15.)+Sway*1.7+1.1*FMath::Sin(Age*2.4));
+    const bool Shared=IsValid(Assistant)&&Assistant->Carry==this;
+    if(Shared)
+    {
+        const FVector Other=Assistant->GetActorLocation();
+        const FVector Delta=Other-Holder->GetActorLocation();
+        if(HasAuthority()&&(Delta.SizeSquared()>345.*345.||FMath::Abs(Delta.Z)>118.||!Assistant->CanAct()||!Holder->CanAct()))
+        {
+            Unpair();
+            return;
+        }
+        Grip=(Holder->GetActorLocation()+Other)*.5+FVector(0,0,9+Sway*2);
+    }
     const FVector To=FMath::Lerp(RestingPosition,Grip,double(Alpha))+FVector(0,0,19*Sweep)+Right*(9*Sweep);
     FHitResult Hit;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(TinyGrip),false,this);
     Params.AddIgnoredActor(Holder);
+    if(Shared)Params.AddIgnoredActor(Assistant);
     const bool Disc=Model==TEXT("Button")||Model==TEXT("Coin")||Model==TEXT("BottleCap")||Model==TEXT("Nut");
     const bool Long=Body->GetStaticMesh()->GetBounds().BoxExtent.X>60;
-    const FRotator Aim(Long?11.+3*Sway:4.+Sway,View.Yaw+(Long?81.:68.)+4*Sway,Disc?59.:-16.);
+    FRotator Aim(Long?11.+3*Sway:4.+Sway,View.Yaw+(Long?81.:68.)+4*Sway,Disc?59.:-16.);
+    if(Shared)Aim=(Assistant->GetActorLocation()-Holder->GetActorLocation()).Rotation();
     const FQuat Q=FQuat::Slerp(RestingRotation,Aim.Quaternion(),FMath::SmoothStep(.13f,.92f,Progress))
         *FRotator(13*Sweep,-14*Sweep,26*Sweep).Quaternion();
     const auto Shape=FCollisionShape::MakeBox(Body->GetStaticMesh()->GetBounds().BoxExtent);
@@ -219,6 +263,8 @@ bool ATinyItem::SetGrip(ATinyCharacter* NewHolder,bool bLaunch,bool bForce)
         }
         SetActorLocationAndRotation(Point,Rotation,false,nullptr,ETeleportType::TeleportPhysics);
     }
+    if(!NewHolder&&Assistant)Unpair();
+    if(IsHeavy())bLaunch=false;
     Holder=NewHolder;
     // Carry is reconstructed in each view from replicated lift data.
     // Only free rigid bodies use networked physics transforms.

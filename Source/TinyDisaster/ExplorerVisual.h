@@ -39,6 +39,19 @@ private:
     float ModelScale = 1.f;
     float LowWeight = 0.f;
     void EvaluatePose(float Dt);
+    void SolveFall(float Dt,const class ATinyCharacter& Hero,FVector Center);
+    struct FParticle
+    {
+        FVector P=FVector::ZeroVector;
+        FVector Previous=FVector::ZeroVector;
+        FVector Bind=FVector::ZeroVector;
+        int32 Bone=INDEX_NONE;
+        double Floor=-80.;
+    };
+    TArray<FParticle> Particles;
+    float FallBlend=0.f, FallTime=0.f, FallRemainder=0.f;
+    float GlideWeight=0.f, BalanceWeight=0.f, AssistWeight=0.f, LiftWeight=0.f;
+    bool bLimp=false;
     int32 Style = 0;
     bool bFirstPerson = false;
     bool bCarrying = false;

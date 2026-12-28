@@ -1,4 +1,4 @@
-param([string]$Engine="C:\Program Files\Epic Games\UE_5.9\Engine", [switch]$Game, [switch]$Package, [string]$Archive, [switch]$Shipping)
+param([string]$Engine="C:\Program Files\Epic Games\UE_5.9\Engine", [switch]$Game, [switch]$Package, [string]$Archive, [switch]$Shipping, [switch]$FileCache)
 $ErrorActionPreference='Stop'
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
 $Base = Split-Path -Parent $Root
@@ -27,10 +27,11 @@ try{
     }
     if($Package){
         if(!$Archive){
-            $OutputName=if($Shipping){'TheBeginning'}else{'Release'}
+            $OutputName=if($Shipping){'LittleSurvivors'}else{'Release'}
             $Archive=Join-Path (Split-Path $Project) "Saved\$OutputName"
         }
         $Extra=if($Shipping){@('-nodebuginfo','-prereqs')}else{@()}
+        if($FileCache){$Extra+=@('-AdditionalCookerOptions=-ddc=(InstalledEnginePak,InstalledLocal) -SkipZenStore -ModelContextProtocolPort=39698')}
         & "$Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$Project" -noP4 -installed -platform=Win64 "-clientconfig=$Config" -skipbuild -nocompileeditor -unattended -utf8output -cook -stage -pak -iostore -compressed -archive "-archivedirectory=$Archive" -map=/Game/Maps/LivingRoom @Extra
         if($LASTEXITCODE){throw "Packaging failed ($LASTEXITCODE)"}
     }

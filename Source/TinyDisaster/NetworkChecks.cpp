@@ -1,5 +1,6 @@
 #include "TinyController.h"
 #include "TinyCharacter.h"
+#include "FieldPack.h"
 #include "TinyClimb.h"
 #include "TinyItem.h"
 #include "TinyMode.h"
@@ -318,6 +319,11 @@ void ATinyController::CheckNetwork(float Dt)
             Next();break;
         case 3:
             if(Elapsed<1.)return;
+            // Leave with one resource after consuming the kit. Rejoining must
+            // neither mint a new kit nor retain a copy of the dropped resource.
+            if(!Ready||!Team[3]->Pack->Has(4)){Fail(TEXT("missing starting kit"));return;}
+            Team[3]->Pack->Cells[Team[3]->Pack->Cells.Find(4)]=7;
+            Team[3]->Pack->Commit();
             if(!Give(2,3,FVector(-5256,1200,96))){Fail(TEXT("disconnect grip"));return;}
             Next();break;
         case 4:
@@ -329,6 +335,13 @@ void ATinyController::CheckNetwork(float Dt)
             Next();break;
         case 6:
             if(Elapsed<3.)return;
+            {
+                int32 Returned=0;
+                for(TActorIterator<AFieldDrop> It(World);It;++It)if(It->Kind==7)++Returned;
+                if(!Ready||Team[3]->Pack->Has(4)||Team[3]->Pack->Has(7)||Returned!=1)
+                {Fail(TEXT("reconnect duplicated or lost gear"));return;}
+                UE_LOG(LogTemp,Display,TEXT("TD reconnect kit=0 nuts=0 droppedNuts=%d"),Returned);
+            }
             if(!Ready || !Free || !Give(2,3,Depot)){Fail(TEXT("replacement grip"));return;}
             Next();break;
         case 7:

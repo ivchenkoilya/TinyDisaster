@@ -8,6 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInterface.h"
 
 namespace TDExplorer
@@ -167,7 +168,19 @@ void UExplorerVisual::EvaluatePose(float Dt)
         return;
     }
 
+    // A casualty lies across the carrier's shoulders, directly in front of
+    // the eyes in first person. Suppress only that client's local render.
+    const auto* Carrier=Hero->Carrier.Get();
+    const bool HidePatient=IsValid(Carrier)&&Carrier->IsLocallyControlled()&&
+        Carrier->Explorer&&Carrier->Explorer->bFirstPerson;
+    if(Body->bHiddenInGame!=HidePatient)Body->SetHiddenInGame(HidePatient);
     const auto* Climber=Hero->Climb.Get();
+    const auto* State=GetWorld()->GetGameState();
+    const double Now=State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds();
+    GlideWeight=FMath::FInterpConstantTo(GlideWeight,Hero->bGliding?1.f:0.f,Dt,4.f);
+    BalanceWeight=FMath::FInterpConstantTo(BalanceWeight,Hero->bBalancing?1.f:0.f,Dt,4.f);
+    AssistWeight=FMath::FInterpConstantTo(AssistWeight,Hero->AssistUntil>Now?1.f:0.f,Dt,6.f);
+    LiftWeight=FMath::FInterpConstantTo(LiftWeight,Hero->Casualty?1.f:0.f,Dt,4.f);
     const bool Ascending=Climber && Climber->IsClimbing();
     ClimbWeight=FMath::FInterpConstantTo(ClimbWeight,Ascending?1.f:0.f,Dt,7.f);
     if(Ascending)
@@ -186,17 +199,27 @@ void UExplorerVisual::EvaluatePose(float Dt)
     // follows the replicated prop even if the capsule changes mid-pickup.
     const ATinyItem* Item = Hero->Carry.Get();
     const bool bGripping = bCarrying && IsValid(Item) && Item->Body && Item->Body->GetStaticMesh();
+    const bool Paired=bGripping&&IsValid(Item->Assistant)&&IsValid(Item->Holder);
+    FVector CargoAxis=FVector::ZeroVector;
     if (bGripping)
     {
         const FTransform Local = Item->Body->GetComponentTransform().GetRelativeTransform(GetComponentTransform());
         const FBox PropBounds = Item->Body->GetStaticMesh()->GetBoundingBox().TransformBy(Local);
         GripRadius = PropBounds.GetExtent();
         GripPosition = PropBounds.GetCenter() + FVector(0,0,StandHeight);
+        if(Paired)
+        {
+            // In a shared lift each player reaches for their own end cap.
+            // Retain the free arm's gait when walking side by side.
+            CargoAxis=Local.GetRotation().GetForwardVector()*(Item->Holder==Hero?1.:-1.);
+            const double HalfLength=Item->Body->GetStaticMesh()->GetBounds().BoxExtent.X;
+            GripPosition-=CargoAxis*FMath::Max(0.,HalfLength-8.);
+        }
     }
     Hold = FMath::FInterpConstantTo(Hold, bGripping ? 1.f : 0.f, Dt, bGripping ? 6.f : 4.5f);
     const float GripWeight = FMath::SmoothStep(0.f, 1.f, Hold);
     const float Bend = GripWeight * (1.f - FMath::SmoothStep(30.f, 98.f, float(GripPosition.Z)));
-    const float TargetLow = FMath::Max(Bend, FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f));
+    const float TargetLow = FMath::Max3(Bend,AssistWeight, FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f));
     LowWeight = Dt > 0.f ? FMath::FInterpTo(LowWeight, TargetLow, Dt, 17.f) : TargetLow;
     Motion = FMath::FInterpTo(Motion, FMath::Clamp(Speed / 110.f, 0.f, 1.f), Dt, 13.f);
     Run = FMath::FInterpTo(Run, FMath::Clamp((Speed - 340.f) / 320.f, 0.f, 1.f), Dt, 9.f);
@@ -254,7 +277,8 @@ void UExplorerVisual::EvaluatePose(float Dt)
         static const FName HeadName(TEXT("Head"));
         if (TorsoMask[I])
         {
-            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f)-4.f*LandWeight,0,Bank*3.2f).Quaternion() * Delta;
+            Delta = FRotator(-GripWeight * (9.f + Bend * 13.f)-4.f*LandWeight-LiftWeight*13.f-AssistWeight*14.f,
+                0,Bank*3.2f+BalanceWeight*4.f*FMath::Sin(Rest*1.7f)).Quaternion() * Delta;
         }
         if (Joints[Joint] == HeadName)
         {
@@ -285,7 +309,8 @@ void UExplorerVisual::EvaluatePose(float Dt)
     }
     // Two-bone solve with outward elbows. Never scale bones to reach a
     // distant item. Preserve the previous contact briefly on release.
-    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f) && Arm < 2; ++Arm)
+    const float Special=FMath::Max(FMath::Max3(GlideWeight,AssistWeight,LiftWeight),BalanceWeight*(1.f-GripWeight));
+    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f || Special>0.f) && Arm < 2; ++Arm)
     {
         const int32 U = UpperArms[Arm], F = Forearms[Arm], W = Wrists[Arm];
         if (F < 0 || W < 0 || Ref.GetParentIndex(F) != U || Ref.GetParentIndex(W) != F) continue;
@@ -295,17 +320,34 @@ void UExplorerVisual::EvaluatePose(float Dt)
         const double A = Upper.Size(), B = Lower.Size();
         const FVector Shoulder = MeshBasis.UnrotateVector(Points[U]) * ModelScale + Center - Origin + FVector(0,0,StandHeight);
         const double Width = FMath::Clamp(GripRadius.Y * .65 + 4., 7., 23.);
-        const FVector GripTarget = GripPosition + FVector(-FMath::Clamp(GripRadius.X * .58, 3., 17.) - 8.,
+        FVector GripTarget = GripPosition + FVector(-FMath::Clamp(GripRadius.X * .58, 3., 17.) - 8.,
             Side * Width, -FMath::Clamp(GripRadius.Z * .56, 1., 13.));
+        float Grip=GripWeight;
+        if(Paired)
+        {
+            const float SideBySide=FMath::SmoothStep(.32f,.78f,float(FMath::Abs(CargoAxis.Y)));
+            if(CargoAxis.Y*Side<0.)Grip*=1.f-SideBySide;
+            const FVector Cross=FVector::CrossProduct(FVector::UpVector,CargoAxis).GetSafeNormal2D();
+            GripTarget=GripPosition+Cross*(Side*17.*(1.-SideBySide))+FVector(0,0,-16.);
+        }
         // Each arm reaches a rung half a stride before its opposite boot.
         // Keep the right arm under cargo while the other hand climbs.
         const float Hand=Cling*(Arm==1?1.f-GripWeight:1.f);
-        const float Influence=FMath::Max(GripWeight,Hand);
+        const float Influence=FMath::Max3(Grip,Hand,Special);
         if(Influence<.0001f)continue;
         const float Stroke=Side*FMath::Cos(Cycle);
         const FVector Rung=ClimbMantle?FVector(46.+Push*7.,Side*21.,161.-Push*42.):
             FVector(44.+4.*FMath::Sin(Cycle)*Side,Side*22.,151.+25.*Stroke);
-        const FVector Contact=FMath::Lerp(GripTarget,Rung,double(FMath::Clamp(Hand/Influence,0.f,1.f)));
+        FVector Contact=FMath::Lerp(GripTarget,Rung,double(FMath::Clamp(Hand/Influence,0.f,1.f)));
+        if(Climber&&Climber->IsOnLine())Contact.Y=Side*5.;
+        if(Special>0.f)
+        {
+            const FVector Pose=GlideWeight>0.f?FVector(16.,Side*44.,186.):
+                LiftWeight>0.f?FVector(27.,Side*35.,138.):
+                AssistWeight>0.f?FVector(77.,Side*12.,57.):
+                FVector(8.,Side*85.,137.+Side*9.*FMath::Cos(Rest*1.7f));
+            Contact=FMath::Lerp(Contact,Pose,double(Special/Influence));
+        }
         const FVector Reach = Contact - Shoulder;
         const FVector Direction = Reach.GetSafeNormal();
         if (Direction.IsNearlyZero() || FMath::Min(A,B) < 1.) continue;
@@ -330,5 +372,160 @@ void UExplorerVisual::EvaluatePose(float Dt)
         SetReach(F,ForeQ);
         SetReach(W,HandQ);
     }
+    SolveFall(Dt,*Hero,Center);
     Body->MarkRefreshTransformDirty();
+}
+
+// The imported poseable mesh has no physics asset. A constrained particle
+// rig drives the same skin on every peer. The server still owns the capsule,
+// damage, carrier and wake time. Pose variations cannot push gameplay objects.
+void UExplorerVisual::SolveFall(float Dt,const ATinyCharacter& Hero,FVector Center)
+{
+    using namespace TDExplorer;
+    const bool Collapse=Hero.IsDown()||Hero.IsStunned();
+    if(!Collapse&&!bLimp&&FallBlend<=0.f)return;
+    const FReferenceSkeleton& Ref=Body->GetSkinnedAsset()->GetRefSkeleton();
+    const bool Transport=IsValid(Hero.Carrier);
+    constexpr float Step=1.f/90.f;
+    if(Collapse&&!bLimp)
+    {
+        TinyAudio::At(GetOwner(),TEXT("Tumble"),.66f);
+        Particles.Reset();
+        Particles.SetNum(NumJoints);
+        const FVector Impact=GetComponentQuat().UnrotateVector(Hero.Knockback);
+        const FVector Tilt=Impact.SizeSquared2D()>100.?Impact.GetSafeNormal2D():FVector(-1.,.17,0.);
+        TArray<FTransform,TInlineAllocator<32>> Initial;
+        for(int32 I=0;I<RestPose.Num();++I)
+        {
+            const int32 Parent=Ref.GetParentIndex(I);
+            Initial.Add(Body->BoneSpaceTransforms[I]);
+            if(Parent!=INDEX_NONE)Initial[I]*=Initial[Parent];
+            const int32 Joint=JointIndices[I];
+            if(Joint==INDEX_NONE)continue;
+            auto& Node=Particles[Joint];
+            Node.Bone=I;
+            Node.Bind=MeshBasis.UnrotateVector(RestPose[I].GetLocation())*ModelScale-Origin;
+            Node.P=MeshBasis.UnrotateVector(Initial[I].GetLocation())*ModelScale-Origin+Center;
+            Node.Previous=Node.P-(Tilt*(96.+Node.Bind.Z*2.4)+FVector(0,0,FMath::Max(-260.,Impact.Z)))*Step;
+        }
+        FallTime=FallRemainder=0.f;
+    }
+    bLimp=Collapse;
+    if(Particles.Num()!=NumJoints||Particles.ContainsByPredicate([](const FParticle& P){return P.Bone==INDEX_NONE;}))return;
+    const float Blend=FallBlend=FMath::FInterpConstantTo(FallBlend,Collapse?1.f:0.f,Dt,Collapse?8.f:3.9f);
+    if(Blend<=0.f){Particles.Reset();return;}
+    // Joint order is exported with ExplorerPose.inl. Parent links preserve
+    // lengths, crossed torso braces hold shoulder width and limit twist.
+    enum : int32 { Hip=0, LThigh=1, LKnee=2, LFoot=3, RThigh=5, RKnee=6, RFoot=7,
+        LArm=13, LElbow=14, LHand=15, Neck=16, Head=17, RArm=21, RElbow=22, RHand=23 };
+    const bool Airborne=Hero.GetCharacterMovement()->IsFalling();
+    if(Transport)
+    {
+        const FQuat Across=FRotator(0,0,90).Quaternion();
+        for(auto& Node:Particles)
+        {
+            const double Sag=FMath::Square(Node.Bind.Z)*.006;
+            Node.P=Across.RotateVector(Node.Bind)+FVector(4.,-7.,26.-Sag);
+            Node.Previous=Node.P;
+        }
+        FallTime=0.f;
+    }
+    else if(Collapse&&(FallTime<2.4f||Airborne))
+    {
+        FallTime=Airborne?0.f:FallTime+Dt;
+        FallRemainder+=FMath::Min(Dt,.085f);
+        const double Ground=-Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const auto ToWorld=GetComponentTransform();
+        const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+        FCollisionQueryParams Ignore(SCENE_QUERY_STAT(TinyFall),false,&Hero);
+        for(int32 J=0;J<NumJoints;++J)
+        {
+            auto& Particle=Particles[J];
+            const FVector P=ToWorld.TransformPosition(FVector(Particle.P.X,Particle.P.Y,Ground));
+            FHitResult Hit;
+            const double Radius=(J==Hip||J==Head||J==Neck)?17.:(J==LArm||J==RArm?11.:7.);
+            double Floor=Ground;
+            if(GetWorld()->LineTraceSingleByObjectType(Hit,P+FVector(0,0,80.),P-FVector(0,0,130.),Solid,Ignore))
+                Floor+=Hit.ImpactPoint.Z-P.Z;
+            Particle.Floor=Floor+Radius;
+        }
+        const auto Link=[this](int32 A,int32 B,double Weight,double Minimum=1.)
+        {
+            const double Span=FVector::Dist(Particles[A].Bind,Particles[B].Bind);
+            FVector D=Particles[B].P-Particles[A].P;
+            const double Length=D.Size();
+            if(Length<.001)return;
+            const FVector Bias=D*((Length-FMath::Clamp(Length,Span*Minimum,Span))*.5*Weight/Length);
+            Particles[B].P-=Bias;
+            Particles[A].P+=Bias;
+        };
+        while(FallRemainder>=Step)
+        {
+            FallRemainder-=Step;
+            for(auto& Node:Particles)
+            {
+                const FVector Speed=(Node.P-Node.Previous)*.986;
+                Node.Previous=Node.P;
+                Node.P+=Speed+FVector(0,0,-980.*Step*Step);
+            }
+            for(int Pass=0;Pass<7;++Pass)
+            {
+                for(int J=1;J<NumJoints;++J)
+                {
+                    const int32 Parent=Ref.GetParentIndex(Particles[J].Bone);
+                    if(Parent!=INDEX_NONE&&JointIndices[Parent]!=INDEX_NONE)Link(J,JointIndices[Parent],1.);
+                }
+                Link(LArm,RArm,1.);Link(LThigh,RThigh,1.);
+                Link(LArm,RThigh,.95);Link(RArm,LThigh,.95);
+                Link(Hip,Neck,.92,.92);Link(Head,Hip,.6,.92);
+                Link(LThigh,LFoot,.7,.72);Link(RThigh,RFoot,.7,.72);
+                Link(LArm,LHand,.5,.49);Link(RArm,RHand,.5,.49);
+                Link(LKnee,RKnee,.35,.8);Link(LFoot,RFoot,.25,.85);
+                // Keep the centre of mass close to the authoritative body.
+                FVector& Root=Particles[Hip].P;
+                const FVector Drift(Root.X,Root.Y,0.);
+                if(Drift.SizeSquared()>18.*18.)Root-=Drift.GetSafeNormal()*(Drift.Size()-18.);
+                for(auto& Node:Particles)
+                {
+                    if(Node.P.Z>=Node.Floor)continue;
+                    Node.P.Z=Node.Floor;
+                    Node.Previous.Z=Node.P.Z;
+                    Node.Previous.X=FMath::Lerp(Node.Previous.X,Node.P.X,.32);
+                    Node.Previous.Y=FMath::Lerp(Node.Previous.Y,Node.P.Y,.32);
+                }
+            }
+        }
+    }
+
+    Body->SetRelativeLocation(FMath::Lerp(Center,Particles[Hip].P,double(Blend))-Origin);
+    const FVector Spine=(Particles[Neck].P-Particles[Hip].P).GetSafeNormal();
+    const FVector Width=(Particles[RArm].P-Particles[LArm].P).GetSafeNormal();
+    const FQuat Torso=FRotationMatrix::MakeFromZY(Spine,Width).ToQuat();
+    TArray<FQuat,TInlineAllocator<32>> Posed;
+    for(int32 I=0;I<RestPose.Num();++I)
+    {
+        const int32 Parent=Ref.GetParentIndex(I);
+        const FQuat ParentQ=Parent==INDEX_NONE?FQuat::Identity:Posed[Parent];
+        auto& Local=Body->BoneSpaceTransforms[I];
+        const int32 Joint=JointIndices[I];
+        if(Joint==INDEX_NONE){Posed.Add(ParentQ*Local.GetRotation());continue;}
+        FQuat Rotation=Torso;
+        int32 From=Joint,To=INDEX_NONE;
+        switch(Joint)
+        {
+        case LThigh:case LKnee:case RThigh:case RKnee:
+        case LArm:case LElbow:case RArm:case RElbow:case Neck:To=Joint+1;break;
+        case LHand:case RHand:case LFoot:case RFoot:From=Joint-1;To=Joint;break;
+        default:break;
+        }
+        if(To!=INDEX_NONE)
+        {
+            const FVector A=Torso.RotateVector(Particles[To].Bind-Particles[From].Bind);
+            const FVector B=Particles[To].P-Particles[From].P;
+            if(!A.IsNearlyZero()&&!B.IsNearlyZero())Rotation=FQuat::FindBetweenVectors(A,B)*Torso;
+        }
+        const FQuat Q=MeshBasis*Rotation*MeshBasis.Inverse()*RestPose[I].GetRotation();
+        Local.SetRotation(FQuat::Slerp(Local.GetRotation(),ParentQ.Inverse()*Q,Blend).GetNormalized());
+        Posed.Add(ParentQ*Local.GetRotation());
+    }
 }

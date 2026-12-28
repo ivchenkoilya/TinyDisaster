@@ -339,7 +339,7 @@ namespace TDMenu
                 + SHorizontalBox::Slot().FillWidth(1)
                 [ Label(L(TEXT("ЗАВЕРШЕНО ЭКСПЕДИЦИЙ  "),TEXT("EXPEDITIONS COMPLETED  "))+FString::Printf(TEXT("%02d"),Count),
                         10,Muted,TEXT("Bold"),80) ]
-                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.1.0"),10,Muted,TEXT("Bold"),90) ]
+                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.2.0"),10,Muted,TEXT("Bold"),90) ]
             ];
         }
 
@@ -347,7 +347,7 @@ namespace TDMenu
         {
             Row(SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                [ Label(Full?TEXT("THE BEGINNING"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
+                [ Label(Full?TEXT("LITTLE SURVIVORS"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Scale) ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
                 [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Honey,TEXT("Bold"),60) ],Full?9:0);
@@ -462,17 +462,20 @@ namespace TDMenu
                 {TEXT("Ctrl"),L(TEXT("Присесть"),TEXT("Crouch"))},
                 {TEXT("V"),L(TEXT("Сменить камеру"),TEXT("Switch camera"))},
                 {TEXT("E"),L(TEXT("Взять / лестница / спасти"),TEXT("Pick up / ladder / rescue"))},
-                {TEXT("G"),L(TEXT("Положить предмет"),TEXT("Put item down"))},
-                {L(TEXT("Удерживать G"),TEXT("Hold G")),L(TEXT("Бросить предмет"),TEXT("Throw item"))},
+                {TEXT("G"),L(TEXT("Положить / держать для броска"),TEXT("Drop / hold to throw"))},
+                {TEXT("H"),L(TEXT("Нести товарища"),TEXT("Carry teammate"))},
+                {TEXT("I    /    B"),L(TEXT("Рюкзак"),TEXT("Backpack"))},
+                {TEXT("1 – 6"),L(TEXT("Быстрые слоты"),TEXT("Quick slots"))},
+                {TEXT("T    /    F6"),L(TEXT("Говорить / голосовой чат"),TEXT("Talk / voice options"))},
                 {L(TEXT("Удерживать Tab"),TEXT("Hold Tab")),L(TEXT("Задание и ориентиры"),TEXT("Objective and landmarks"))},
-                {TEXT("R"),L(TEXT("Повторить после победы"),TEXT("Replay after success"))},
+                {TEXT("R"),L(TEXT("Возродиться / повторить"),TEXT("Respawn / replay"))},
                 {TEXT("Esc"),L(TEXT("Открыть или закрыть меню"),TEXT("Open or close menu"))}
             };
             for(const auto& Entry:Rows)
             {
                 Row(SNew(SHorizontalBox)
                     + SHorizontalBox::Slot().FillWidth(.4f)[ Label(Entry[0],14,Honey,TEXT("Bold")) ]
-                    + SHorizontalBox::Slot().FillWidth(.6f)[ Label(Entry[1],14) ],14);
+                    + SHorizontalBox::Slot().FillWidth(.6f)[ Label(Entry[1],13) ],9);
             }
             Row(SNew(SBox).HeightOverride(21));
             Back();
@@ -557,9 +560,11 @@ namespace TDMenu
                         [ SNew(SSketch).Symbol(EMark::Route) ]
                     ]);
                 Row(SNew(SBox).HeightOverride(89).VAlign(VAlign_Center)
-                    [ Label(TEXT("DISASTER"),76,Honey,TEXT("Black"),-12) ]);
+                    [ Label(TEXT("DISASTER"),72,Honey,TEXT("Black"),-12) ]);
                 Ruler(true);
-                Button(EMark::Start,L(TEXT("Одиночная игра"),TEXT("Play solo")),[](ATinyController& Owner){ Owner.StartSolo(); },true,38);
+                Button(EMark::Compass,L(TEXT("Маршрут   ·   "),TEXT("Route   ·   "))+ATinyState::Title(C.SelectedMission,C.bEnglish),
+                    [this](ATinyController& Owner){Owner.SelectedMission=(Owner.SelectedMission+1)%5;Show(EPage::Main,false);},false,17);
+                Button(EMark::Start,L(TEXT("Одиночная игра"),TEXT("Play solo")),[](ATinyController& Owner){ Owner.StartSolo(); },true,8);
                 Button(EMark::Team,L(TEXT("Создать комнату"),TEXT("Host a LAN game")),[](ATinyController& Owner){ Owner.Host(); });
                 Button(EMark::Enter,L(TEXT("Присоединиться"),TEXT("Join a LAN game")),[this](ATinyController&){ Show(EPage::Join); });
             }

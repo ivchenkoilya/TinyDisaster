@@ -238,8 +238,9 @@ if stage in ['all','mesh','room','models']:
         if f.stem!='Neighbourhood':mesh(f,True)
 if stage in ['all','props','models']:
     for f in sorted((root/'Props').glob('*.fbx')):mesh(f,False)
-if stage in ['all','audio','models','domestic']:
+if stage in ['all','audio','models','domestic','foley']:
     for f in sorted((root/'Audio').glob('*.wav')):
+        if stage=='foley' and f.stem not in ['Grapnel','Tension','Canopy','SwitchOn','Satchel','Bandage','Coil','Tumble']:continue
         if stage=='domestic' and f.stem not in ['Vacuum','VacuumAlert','VacuumCatch','Climb','Confirm']:continue
         snd=ingest(f,'/Game/Audio')
         if f.stem in ['Room','Vacuum']:

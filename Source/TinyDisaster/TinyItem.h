@@ -25,6 +25,11 @@ public:
     UPROPERTY(Replicated) float Mass=1;
     UPROPERTY(Replicated) uint8 MissionPart=0;
     UPROPERTY(ReplicatedUsing=UpdateGrip) TObjectPtr<ATinyCharacter> Holder;
+    UPROPERTY(Replicated) TObjectPtr<ATinyCharacter> Assistant;
+    UPROPERTY(Replicated) bool bFreight=false;
+    bool IsHeavy() const { return bFreight; }
+    bool Pair(ATinyCharacter* Mate);
+    void Unpair();
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     void Setup(const FLooseItem& Item);
     UFUNCTION() void InitializeBody();

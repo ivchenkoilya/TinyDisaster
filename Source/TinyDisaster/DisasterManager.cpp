@@ -105,7 +105,7 @@ void ADisasterManager::BeginPlay()
     bQuick=FParse::Param(FCommandLine::Get(),TEXT("TDVacuum"));
     const TCHAR* Cmd=FCommandLine::Get();
     bManualOnly=!bQuick && (FParse::Param(Cmd,TEXT("TDChaos")) || FParse::Param(Cmd,TEXT("TDShots"))
-        || FParse::Param(Cmd,TEXT("TDNetTest"))
+        || FParse::Param(Cmd,TEXT("TDNetTest")) || FParse::Param(Cmd,TEXT("TDSurvivorCheck")) || FParse::Param(Cmd,TEXT("TDTeamGear"))
         || FParse::Param(Cmd,TEXT("TDSmoke")) || FParse::Param(Cmd,TEXT("TDFooting")) || FParse::Param(Cmd,TEXT("TDLan")));
 #endif
 }
@@ -429,7 +429,7 @@ void ADisasterManager::Suction(float Dt)
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
     {
         auto* Hero=*It;
-        if(IsTrapped(Hero)||Grace.FindRef(Hero)>Clock()||!Hero->GetController())continue;
+        if(IsTrapped(Hero)||Grace.FindRef(Hero)>Clock()||!Hero->GetController()||Hero->IsDown()||Hero->IsStunned())continue;
         const FVector P=Hero->GetActorLocation(),R=P-Destination;
         const double D=R.Size2D();
         if(D>1290||P.Z>187||Vacuum::Safe(P)||(Hero->Climb&&Hero->Climb->IsClimbing()))continue;
@@ -444,6 +444,9 @@ void ADisasterManager::Suction(float Dt)
             continue;
         }
         if(Passengers.Num()>=4)continue;
+        Hero->SetDown(true);
+        Hero->Harm(18.f);
+        if(Hero->IsDown())continue;
         int32 Slot=0;
         while(Passengers.ContainsByPredicate([Slot](const FVacuumPassenger& V){return V.Position==Slot;}))++Slot;
         auto& V=Passengers.AddDefaulted_GetRef();

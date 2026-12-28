@@ -19,6 +19,8 @@ public:
     UPROPERTY(SaveGame) int32 Experience=0;
     UPROPERTY(SaveGame) int32 Completed=0;
     UPROPERTY(SaveGame) int32 BestSeconds=0;
+    UPROPERTY(SaveGame) TArray<uint8> Loadout;
+    UPROPERTY(SaveGame) TArray<uint8> NetworkOrder;
 };
 
 USTRUCT(BlueprintType)
@@ -45,6 +47,14 @@ class TINYDISASTER_API ATinyState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
+    // 0 components, 1 freight, 2 survey, 3 salvage, 4 active vacuum.
+    UPROPERTY(Replicated) uint8 Mission=0;
+    UPROPERTY(Replicated) FVector Survey=FVector::ZeroVector;
+    int32 Required() const {return Mission==0||Mission==3?3:1;}
+    int32 Progress() const {return DeliveredMask==7?Required():FMath::CountBits(uint32(DeliveredMask));}
+    static const TCHAR* Title(int Index,bool English);
+    const TCHAR* Task(bool English) const;
+    bool NearSurvey(const FVector& P) const {return Mission==2&&FVector::Dist2D(P,Survey)<380.&&FMath::Abs(P.Z-Survey.Z)<140.;}
     UPROPERTY(Replicated) bool bLobby = false;
     UPROPERTY(Replicated) uint8 DeliveredMask=0;
     UPROPERTY(Replicated) int32 Round=0;
@@ -69,12 +79,15 @@ public:
     virtual void Logout(AController* Exiting) override;
     virtual void RestartPlayer(AController* NewPlayer) override;
     virtual void BeginPlay() override;
+    void ReturnPack(ATinyCharacter* Hero);
     void Launch();
     bool IsTitle() const;
     void StartExpedition();
     bool Deposit(ATinyCharacter* Hero);
     void CheckParts();
 private:
+    TMap<int32,TArray<uint8>> Issued;
+    void Mark(uint8 Bits, ATinyCharacter* Hero);
     FTimerHandle RecoveryTimer;
     TWeakObjectPtr<ATinyItem> Parts[3];
     FTransform Homes[3];

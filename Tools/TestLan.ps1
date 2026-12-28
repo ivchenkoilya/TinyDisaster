@@ -1,4 +1,6 @@
-param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest)
+param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest,
+    [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost)
+if($Survivors -and ($Expedition -or $Reconnect -or $Guest)){throw 'Choose one LAN scenario for the survivors check'}
 if($Guest){
     if($Expedition -or $Reconnect -or ($PSBoundParameters.ContainsKey('Clients') -and $Clients -ne 1)){throw 'Guest check requires exactly one client and no other scenario'}
     $Clients=1
@@ -37,7 +39,13 @@ try {
         $Log=Join-Path $Out "$RunId-$I.log"
         $Records+=$Log
         $Line=$Prefix+$Url+' -game -TDLan -nosound -nullrhi -unattended -NoLiveCoding -NoCrashDialog -NoSplash -NoShaderCompile -NoP4 -multihome=127.0.0.1 -port='+$Port+' -ModelContextProtocolPort='+(39700+$I)+' -ExecCmds="t.MaxFPS 45" -abslog="'+$Log+'"'
+        if($RenderHost -and $I -eq 0){
+            $Line=$Line.Replace('-nullrhi','-RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -TDMedium').Replace('-NoShaderCompile','')
+        }
+        if($FileCache -and $Prefix){$Line+=' "-ddc=(InstalledEnginePak,InstalledLocal)"'}
         if($Expedition){$Line=$Line.Replace('-TDLan','-TDNetTest')}
+        if($Survivors){$Line=$Line.Replace('-TDLan',"-TDTeamGear -TDPlay -TDPlayers=$($Clients+1)")}
+        if($Voice){$Line=$Line.Replace('-nosound','-TDAcousticsAuto -AudioMixer -enablesound -muteaudio')}
         if($Guest){$Line=$Line.Replace('-TDLan','-TDNetTest -TDGuest -forcelogflush')}
         if($Reconnect){
             $Line=$Line.Replace('-TDLan','-TDNetTest -TDReconnect -forcelogflush')
@@ -48,7 +56,7 @@ try {
         if($I -eq 0){
             $Deadline=(Get-Date).AddSeconds(100)
             while((Get-Date) -lt $Deadline -and !$Proc.HasExited){
-                if((Test-Path $Log) -and (Select-String -Path $Log -Pattern 'listening on port|listening on|TD screen=3' -Quiet)){break}
+                if((Test-Path $Log) -and (Select-String -Path $Log -Pattern 'IpNetDriver listening on port|TD screen=3' -Quiet)){break}
                 Start-Sleep -Milliseconds 250
             }
         }
@@ -63,7 +71,39 @@ foreach($Log in $Records){
     Select-String -Path $Log -Pattern 'TD (screen|check|layout|login|logout|pickup|release|launched|reconnect|guest|net FAIL)|NetworkFailure|Fatal error' | Select-Object -ExpandProperty Line
 }
 if(!(Select-String -Path $Records[0] -Pattern ('players='+($Clients+1)) -Quiet)){throw 'Room did not fill'}
-if($Guest){
+if($Voice){
+    # Only original peers are present at the time of the synthetic burst.
+    $Senders=0
+    $Listeners=foreach($Log in $Records[0..$Clients]){
+        if(Select-String -LiteralPath $Log -Pattern 'Creating capture .*\[16000:1\]|Fatal error' -Quiet){throw "Unexpected microphone activation or crash in $Log"}
+        $Sent=Select-String -LiteralPath $Log -Pattern 'TD voice test sent source=1 frames=60 input=synthetic' -Quiet
+        $Decoded=Select-String -LiteralPath $Log -Pattern 'TD voice test decoded source=1 listener=([0-3]) verified=10 rate=16000 frequency=550' | Select-Object -Last 1
+        if($Sent){
+            if($Decoded){throw "Sender heard its own test burst in $Log"}
+            $Senders++
+            continue
+        }
+        if(!$Decoded){throw "Missing decoded 550 Hz test signal in $Log"}
+        $Seat=$Decoded.Matches[0].Groups[1].Value
+        if($Seat -eq '1' -or !(Select-String -LiteralPath $Log -Pattern "TD voice test mixer source=1 listener=$Seat " -Quiet)){
+            throw "Signal decoded but audio mixer did not confirm consumption in $Log"
+        }
+        Write-Host $Decoded.Line
+        $Seat
+    }
+    if($Senders -ne 1 -or @($Listeners | Sort-Object -Unique).Count -ne $Clients){throw 'Incorrect number of unique senders or listeners'}
+    Write-Host "TD voice synthetic signal verified at $Clients listeners"
+}
+if($Survivors){
+    $Seats=foreach($Log in $Records){
+        if(Select-String -LiteralPath $Log -Pattern 'TD team FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD team PASS seat=(\d+)\b' | Select-Object -Last 1
+        if(!$Pass){throw "Survivor check did not finish in $Log"}
+        Write-Host $Pass.Line
+        [int]$Pass.Matches[0].Groups[1].Value
+    }
+    if((($Seats | Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Duplicate or missing survivor seat'}
+}elseif($Guest){
     foreach($I in 0,1){
         $Log=$Records[$I]
         if(Select-String -LiteralPath $Log -Pattern 'TD net FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
@@ -90,7 +130,7 @@ if($Guest){
         $Seat
     }
     if($Vacated -ne 1 -or ($Seats|Sort-Object -Unique).Count -ne 4){throw 'Duplicate or missing player'}
-    Write-Host 'TD reconnect validated four unique seats, one dropped item and two deliveries'
+    Write-Host 'TD reconnect validated four seats, one chip, one dropped nut, no refilled kit and two deliveries'
 }elseif($Expedition){
     if(!(Select-String -Path $Records[0] -Pattern 'TD net rescue helper=1 freedSeat=0' -Quiet)){throw 'Rescue failed'}
     $Seats=foreach($Log in $Records){

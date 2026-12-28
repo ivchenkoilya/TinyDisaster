@@ -19,7 +19,34 @@ public:
     UPROPERTY() TObjectPtr<UTinyMenu> Menu;
     UPROPERTY() TObjectPtr<UExpeditionProfile> Profile;
     UFUNCTION(Client,Reliable) void ClientReward(int32 Seconds);
+    UFUNCTION(Client,Reliable) void ClientStore(const TArray<uint8>& Items);
+    uint8 SelectedMission=0;
+    int32 Selection=0;
     bool bSaveError=false;
+    void Inventory();
+    void Slot1(){Quick(0);}
+    void Slot2(){Quick(1);}
+    void Slot3(){Quick(2);}
+    void Slot4(){Quick(3);}
+    void Slot5(){Quick(4);}
+    void Slot6(){Quick(5);}
+    void Quick(int Index);
+    void CursorDown();
+    void CursorUp();
+    void UseSelection();
+    void DropSelection();
+    void PassSelection();
+    void Navigate(int Step);
+    void Left(){Navigate(5);}
+    void Right(){Navigate(1);}
+    void Vertical(){Navigate(3);}
+    int32 Hover() const;
+    double OpenedAt=0.;
+    int32 Drag=-1;
+    TWeakObjectPtr<APawn> Initialized;
+    void CheckSurvival(float Dt);
+    void CheckTeamGear(float Dt);
+    void CheckGear(float Dt);
     bool bEnglish=false;
     void SetEnglish(bool Enabled);
     FString L(const TCHAR* Ru,const TCHAR* En) const {return FString(bEnglish?En:Ru);}
@@ -68,4 +95,5 @@ class TINYDISASTER_API ATinyHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawPack(ATinyController* PC,class ATinyCharacter* Hero);
 };

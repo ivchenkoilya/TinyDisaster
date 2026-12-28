@@ -1,4 +1,6 @@
 #include "TinyCharacter.h"
+#include "FieldPack.h"
+#include "TinyVoice.h"
 #include "TinyItem.h"
 #include "TinyMode.h"
 #include "TinyClimb.h"
@@ -25,6 +27,8 @@ ATinyCharacter::ATinyCharacter()
     bAlwaysRelevant=true;
     PrimaryActorTick.bCanEverTick=true;
     GetCapsuleComponent()->InitCapsuleSize(34,90);
+    GetCapsuleComponent()->SetNotifyRigidBodyCollision(true);
+    GetCapsuleComponent()->OnComponentHit.AddDynamic(this,&ATinyCharacter::Struck);
     auto* Move=GetCharacterMovement();
     Move->GetNavAgentPropertiesRef().bCanCrouch=true;
     Move->SetCrouchedHalfHeight(57);
@@ -47,6 +51,8 @@ ATinyCharacter::ATinyCharacter()
     bUseControllerRotationYaw=false;
     Explorer=CreateDefaultSubobject<UExplorerVisual>(TEXT("Explorer"));
     Climb=CreateDefaultSubobject<UTinyClimb>(TEXT("Climb"));
+    Pack=CreateDefaultSubobject<UFieldPack>(TEXT("FieldPack"));
+    CreateDefaultSubobject<UTinyVoice>(TEXT("VoicePreview"));
     Explorer->SetupAttachment(RootComponent);
     Boom=CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
     Boom->SetupAttachment(RootComponent);
@@ -72,7 +78,13 @@ void ATinyCharacter::BeginPlay()
 }
 void ATinyCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
-    if(HasAuthority() && Reason==EEndPlayReason::Destroyed)Drop(false);
+    if(HasAuthority() && Reason==EEndPlayReason::Destroyed)
+    {
+        SetDown(true);
+        if(IsValid(Carrier))Carrier->SetDown(true);
+        Drop(false);
+        if(auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>())Mode->ReturnPack(this);
+    }
     Super::EndPlay(Reason);
 }
 void ATinyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -80,6 +92,17 @@ void ATinyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATinyCharacter,Seat);
     DOREPLIFETIME(ATinyCharacter,Carry);
+    DOREPLIFETIME(ATinyCharacter,Health);
+    DOREPLIFETIME(ATinyCharacter,Stamina);
+    DOREPLIFETIME(ATinyCharacter,WakeAt);
+    DOREPLIFETIME(ATinyCharacter,StunUntil);
+    DOREPLIFETIME(ATinyCharacter,Knockback);
+    DOREPLIFETIME(ATinyCharacter,bGliding);
+    DOREPLIFETIME(ATinyCharacter,bBalancing);
+    DOREPLIFETIME(ATinyCharacter,bExhausted);
+    DOREPLIFETIME(ATinyCharacter,Casualty);
+    DOREPLIFETIME(ATinyCharacter,Carrier);
+    DOREPLIFETIME(ATinyCharacter,AssistUntil);
 }
 bool ATinyCharacter::Playing() const
 {
@@ -125,23 +148,24 @@ void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
     Key(EKeys::SpaceBar,&ATinyCharacter::DoJump,&ATinyCharacter::StopJumping);
     Key(EKeys::V,&ATinyCharacter::ToggleView);
     Key(EKeys::E,&ATinyCharacter::Interact);
+    Key(EKeys::H,&ATinyCharacter::Shoulder);
     Key(EKeys::R,&ATinyCharacter::Replay);
     Key(EKeys::G,&ATinyCharacter::BeginRelease,&ATinyCharacter::Release);
     Sub->AddMappingContext(Keys,0);
 }
 void ATinyCharacter::Forward(const FInputActionValue& V)
 {
-    if(Playing())AddMovementInput(FRotator(0,GetControlRotation().Yaw,0).Vector(),V.Get<float>());
+    if(Playing()&&CanAct())AddMovementInput(FRotator(0,GetControlRotation().Yaw,0).Vector(),V.Get<float>());
 }
 void ATinyCharacter::Strafe(const FInputActionValue& V)
 {
-    if(Playing())AddMovementInput(FRotator(0,GetControlRotation().Yaw+90,0).Vector(),V.Get<float>());
+    if(Playing()&&CanAct())AddMovementInput(FRotator(0,GetControlRotation().Yaw+90,0).Vector(),V.Get<float>());
 }
 void ATinyCharacter::Turn(const FInputActionValue& V){if(Playing())AddControllerYawInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
 void ATinyCharacter::Look(const FInputActionValue& V){if(Playing())AddControllerPitchInput(CastChecked<ATinyController>(Controller)->Sensitivity*V.Get<float>());}
 void ATinyCharacter::DoJump()
 {
-    if(!Playing()||Climb->IsClimbing())return;
+    if(!Playing()||!CanAct()||Casualty||bExhausted||(Carry&&Carry->IsHeavy()))return;
     if(GetCharacterMovement()->IsFalling())
     {
         JumpBuffer=GetVelocity().Z<0?.115f:0.f;
@@ -153,11 +177,12 @@ void ATinyCharacter::DoJump()
 void ATinyCharacter::ServerMantle_Implementation()
 {
     const auto* State=GetWorld()->GetGameState<ATinyState>();
-    if(!State || State->bLobby || State->DeliveredMask==7)return;
+    if(!State || State->bLobby || State->DeliveredMask==7 || !CanAct() || Casualty || bExhausted || (Carry&&Carry->IsHeavy()))return;
     if(GetCharacterMovement()->IsMovingOnGround()&&!Climb->IsClimbing()&&!Climb->TryMantle())Jump();
 }
 void ATinyCharacter::Replay()
 {
+    if(Playing()&&IsDown()){ServerGetUp();return;}
     const auto* PC=Cast<ATinyController>(Controller);
     const auto* State=GetWorld()->GetGameState<ATinyState>();
     if(PC && !PC->Screen && PC->IsRoomHost() && State && State->DeliveredMask==7)ServerReplay();
@@ -168,13 +193,14 @@ void ATinyCharacter::ServerReplay_Implementation()
     auto* State=GetWorld()->GetGameState<ATinyState>();
     if(Mode&&State&&Seat==0&&State->DeliveredMask==7)Mode->StartExpedition();
 }
-void ATinyCharacter::Duck(){if(Playing())Crouch();}
+void ATinyCharacter::Duck(){if(Playing()&&CanAct()&&!Casualty)Crouch();}
 void ATinyCharacter::Stand(){UnCrouch();}
 void ATinyCharacter::StartRunning(){if(Playing()) Sprint(true);}
 void ATinyCharacter::StopRunning(){Sprint(false);}
 void ATinyCharacter::Sprint(bool bActive)
 {
-    GetCharacterMovement()->MaxWalkSpeed=bActive?740:420;
+    bRunning=bActive;
+    UpdatePace();
     if(!HasAuthority())ServerSprint(bActive);
 }
 void ATinyCharacter::ServerSprint_Implementation(bool bActive){Sprint(bActive);}
@@ -202,6 +228,7 @@ void ATinyCharacter::ClientVacuumSeat_Implementation(int32 Slot,FVector Position
 void ATinyCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
+    TickSurvival(Dt);
     if(LastSeat!=Seat){LastSeat=Seat; Explorer->SetStyle(Seat);}
     if(bLastCarry!=(Carry!=nullptr))
     {
@@ -234,7 +261,8 @@ void ATinyCharacter::Tick(float Dt)
             }
         }
         if(bPressed)HeldTime+=Dt;
-        const float Eye=bFirstPerson?(bIsCrouched?39:68):(bIsCrouched?52:69);
+        const float Eye=(IsDown()||IsStunned())&&!Carrier?-28:(bFirstPerson?(bIsCrouched?39:68):(bGliding?113:(bIsCrouched?52:69)));
+        if(!bFirstPerson)Boom->TargetArmLength=FMath::FInterpTo(Boom->TargetArmLength,bGliding?590.f:388.f,Dt,6.f);
         const float Pace=GetVelocity().Size2D();
         const bool Grounded=GetCharacterMovement()->IsMovingOnGround();
         const float Run=FMath::Clamp((Pace-400.f)/340.f,0.f,1.f);
@@ -303,9 +331,28 @@ void ATinyCharacter::Tick(float Dt)
         }
     }
 }
-void ATinyCharacter::OnJumped_Implementation(){Super::OnJumped_Implementation();TinyAudio::At(this,TEXT("Jump"),.31f);}
+bool ATinyCharacter::CanJumpInternal_Implementation() const
+{
+    return CanAct()&&!Casualty&&!bExhausted&&!(Carry&&Carry->IsHeavy())&&Super::CanJumpInternal_Implementation();
+}
+void ATinyCharacter::OnJumped_Implementation()
+{
+    Super::OnJumped_Implementation();
+    if(HasAuthority())
+    {
+        Stamina=FMath::Max(0.f,Stamina-9.f);
+        RegenAfter=GetWorld()->GetTimeSeconds()+.75;
+    }
+    TinyAudio::At(this,TEXT("Jump"),.31f);
+}
 void ATinyCharacter::Landed(const FHitResult& Hit)
 {
+    const float Speed=float(-GetVelocity().Z);
+    if(HasAuthority())
+    {
+        if(bGliding){bGliding=false;ForceNetUpdate();}
+        if(Speed>865.f)Harm(FMath::Min(125.f,(Speed-865.f)*.077f),GetVelocity()*.18);
+    }
     Landing=FMath::Clamp(float(-GetVelocity().Z-170.)*.019f,0.f,9.f);
     Super::Landed(Hit);
     if(Landing>1)TinyAudio::At(this,TEXT("Land"),.6f);
@@ -340,12 +387,16 @@ void ATinyCharacter::Interact()
 void ATinyCharacter::ServerAction_Implementation()
 {
     auto* State=GetWorld()->GetGameState<ATinyState>();
-    if(!State||State->bLobby||State->DeliveredMask==7||Climb->IsClimbing())return;
+    if(!State||State->bLobby||State->DeliveredMask==7||Climb->IsClimbing()||IsDown()||IsStunned())return;
+    if(Casualty){SetDown();return;}
     if(auto* Danger=ADisasterManager::Find(GetWorld()))
         if(Danger->Intervene(this)||Danger->IsTrapped(this))return;
     if(GetCharacterMovement()->MovementMode==MOVE_None)return;
     auto* Mode=GetWorld()->GetAuthGameMode<ATinyMode>();
     if(Mode&&Mode->Deposit(this))return;
+    if(!Carry&&HelpTeammate())return;
+    if(!Carry&&Pack->Interact())return;
+    if(Carry&&Carry->IsHeavy()){Drop(false,false);return;}
     if(Climb->TryClimb())return;
     if(Carry)Drop(false,false);
     else if(auto* Item=Target())ServerUse(Item);
@@ -354,7 +405,7 @@ void ATinyCharacter::ServerUse_Implementation(ATinyItem* Item)
 {
     const auto* State=GetWorld()->GetGameState<ATinyState>();
     if(!State||State->bLobby||State->DeliveredMask==7)return;
-    if(!IsValid(Item)||Carry||Item->Holder||GetWorld()->GetTimeSeconds()<NextUse||Target()!=Item)return;
+    if(!CanAct()||Casualty||!IsValid(Item)||Carry||Item->Holder||GetWorld()->GetTimeSeconds()<NextUse||Target()!=Item)return;
     if(GetCharacterMovement()->MovementMode==MOVE_None)return;
     NextUse=GetWorld()->GetTimeSeconds()+.15;
     if(!Item->SetGrip(this))return;
@@ -376,6 +427,7 @@ void ATinyCharacter::ServerRelease_Implementation(bool bThrow){Drop(bThrow,false
 void ATinyCharacter::Drop(bool bThrow,bool bForce)
 {
     if(!HasAuthority())return;
+    if(IsValid(Carry) && Carry->Assistant==this){Carry->Unpair(); Carry=nullptr;}
     if(IsValid(Carry) && Carry->Holder==this)
     {
         if(!Carry->SetGrip(nullptr,bThrow,bForce))return;
