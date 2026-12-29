@@ -51,10 +51,10 @@ void ATinyController::CheckHideout(float Dt)
         auto* Migrated=UExpeditionProfile::Open(this);
         Migrated->Migrate();
         const auto& FromDisk=Migrated->Personal;
-        if(Migrated->Version!=3||FromDisk.Kit!=Old->Loadout||FromDisk.Condition!=Old->Condition||
+        if(Migrated->Version!=4||FromDisk.Kit!=Old->Loadout||FromDisk.Condition!=Old->Condition||
            FromDisk.Crumbs!=87||FromDisk.Level()!=2||FromDisk.SharedKit.Num()!=6||
            FromDisk.SharedKit!=TArray<uint8>({4,1,3,5,0,2})){Fail(TEXT("migration"));return;}
-        Migrated->Version=4;
+        Migrated->Version=5;
         Migrated->Migrate();
         if(Migrated->Write()||!LocalBook->Write()){Fail(TEXT("version guard"));return;}
         if(!S->AtBase(H->GetActorLocation())){Fail(TEXT("spawn"));return;}

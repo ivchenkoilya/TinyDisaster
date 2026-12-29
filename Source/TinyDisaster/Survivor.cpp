@@ -175,7 +175,12 @@ void ATinyCharacter::TickSurvival(float Dt)
     if(IsDown())
     {
         if(Match->RescueCargo.Get()==this)return;
-        if(Carrier&&ATinyState::AtBase(Carrier->GetActorLocation())&&Carrier->SetDown())Recover(false);
+        if(Carrier&&ATinyState::AtBase(Carrier->GetActorLocation())&&Carrier->SetDown())
+        {
+            if(auto* S=GetWorld()->GetGameState<ATinyState>();S&&S->DeliveredMask!=7&&Seat<4)
+                ++S->RunPlan.Rescues;
+            Recover(false);
+        }
         else if(Now>=WakeAt)Die();
         return;
     }
@@ -230,7 +235,7 @@ void ATinyCharacter::Harm(float Damage,FVector Impact)
     const auto* Match=GetWorld()->GetGameState<ATinyState>();
     if(!HasAuthority()||!Match||Match->bLobby||Match->DeliveredMask==7||Match->Round==0||Damage<=0.f||IsDown())return;
     LastHurt=GetWorld()->GetTimeSeconds();
-    Damage*=1.f-.09f*Pack->Rank(5);
+    Damage=Pack->Absorb(Damage)*(1.f-.09f*Pack->Rank(5));
     Health=FMath::Max(0.f,Health-Damage);
     const bool Fallen=Health<=0.f;
     if(Fallen||(!Impact.IsNearlyZero()&&(Damage>=35.f||bBalancing||Impact.Size2D()>405.)))
@@ -279,6 +284,8 @@ void ATinyCharacter::Die()
     Drop(false);
     StopJumping();
     GetCharacterMovement()->StopMovementImmediately();
+    if(auto* S=GetWorld()->GetGameState<ATinyState>();S&&S->DeliveredMask!=7&&Seat<4)
+        ++S->RunPlan.Deaths;
     RespawnAt=GetWorld()->GetTimeSeconds()+3.;
     Health=Stamina=0.f;
     ForceNetUpdate();
@@ -363,7 +370,12 @@ bool ATinyCharacter::HelpTeammate()
 {
     ATinyCharacter* TargetHero=RescueTarget();
     if(!TargetHero||!HasAuthority())return false;
-    if(TargetHero->IsDown())TargetHero->Recover(false);
+    if(TargetHero->IsDown())
+    {
+        if(auto* S=GetWorld()->GetGameState<ATinyState>();S&&S->DeliveredMask!=7&&TargetHero->Seat<4)
+            ++S->RunPlan.Rescues;
+        TargetHero->Recover(false);
+    }
     else if(TargetHero->IsStunned()){TargetHero->StunUntil=0.; TargetHero->ForceNetUpdate();}
     else if(!TargetHero->Climb->TryPull(this))return false;
     AssistUntil=GetWorld()->GetTimeSeconds()+1.1;

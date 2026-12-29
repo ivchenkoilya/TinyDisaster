@@ -7,6 +7,7 @@
 class ATinyCharacter;
 class ATinyItem;
 class USpotLightComponent;
+class UPointLightComponent;
 class UTexture2D;
 
 struct FToolSpec
@@ -29,6 +30,12 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
     UPROPERTY(ReplicatedUsing=ShowItem) uint8 Kind=0;
     UPROPERTY(Replicated) int32 Contract=0;
+    // A timed deployment is spent on use, never a second pickable tool.
+    UPROPERTY(ReplicatedUsing=ShowItem) double ActiveUntil=0.;
+    UPROPERTY(Replicated) uint8 Grade=0;
+    UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Glow;
+    int32 LastPulse=INDEX_NONE;
+    virtual void Tick(float DeltaSeconds) override;
     uint8 Remaining=100;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     UFUNCTION() void ShowItem();
@@ -45,11 +52,14 @@ public:
     virtual void TickComponent(float Dt,ELevelTick TickType,FActorComponentTickFunction* Tick) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     static const FToolSpec& Spec(uint8 Id);
-    enum : int32 { Capacity=1500, Slots=6, LargestPack=8, ToolCount=14 };
-    enum : uint8 { Sponge=8, Skiff=9, Paddle=10, Foil=11, Winch=12, Sling=13 };
-    static bool KitchenTool(uint8 Id){return Id>=Sponge&&Id<ToolCount;}
+    enum : int32 { Capacity=1500, Slots=6, LargestPack=8, ToolCount=21, SpareLimit=4 };
+    enum : uint8 { Sponge=8, Skiff=9, Paddle=10, Foil=11, Winch=12, Sling=13,
+                   Searchlight=14, Lantern, Beacon, Rattle, Shell, Felt, DryCell };
+    static bool KitchenTool(uint8 Id){return Id>=Sponge&&Id<=Sling;}
+    static bool NightTool(uint8 Id){return Id>=Searchlight&&Id<DryCell;}
+    static bool Flashlight(uint8 Id){return Id==2||Id==Searchlight;}
     // 10–21 in the workshop turntable are reserved for scenery.
-    static int PreviewKey(uint8 Id){return KitchenTool(Id)?20+Id:Id;}
+    static int PreviewKey(uint8 Id){return Id==DryCell?27:Id>=Sponge?20+Id:Id;}
     UPROPERTY(Replicated) TArray<uint8> Cells;
     UPROPERTY(Replicated) TArray<uint8> Condition;
     // Upgrades belong to the operator. Condition travels with each individual tool.
@@ -59,6 +69,18 @@ public:
     UPROPERTY(Replicated) uint8 Hat=0;
     UPROPERTY(Replicated) uint8 Accent=0;
     UPROPERTY(Replicated) bool bLight=false;
+    UPROPERTY(Replicated) uint8 Spares=2;
+    int LampSlot() const;
+    int LampCharge() const {return HealthAt(LampSlot());}
+    float BeamPower() const;
+    void DrainBattery(float Dt,float Night);
+    float StealthFactor() const {return (Worn&8)?.55f-.1f*Rank(Felt):1.f;}
+    float Absorb(float Damage);
+    static void SeedBatteries(UWorld* World);
+    static float AreaLight(UWorld* World,FVector Point);
+    static bool Decoy(UWorld* World,FVector Listener,FVector& Target);
+    bool CanUseNightTool(uint8 Id) const;
+    UFUNCTION(Server,Reliable) void ServerBattery(bool Pass,uint8 Expected,uint8 Slot,bool SwitchOn);
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Icons;
     void Configure(const TArray<uint8>& Tiers,uint8 Coat,uint8 Satchel,uint8 Cap,uint8 Trim);
     int Rank(uint8 Id) const {return Grades.IsValidIndex(Id)?Grades[Id]:0;}
@@ -66,11 +88,11 @@ public:
     int MaxWeight() const {return Capacity+400*Rank(6);}
     int HookRange() const {return 7200+1080*Rank(1);}
     int HookSpeed() const {return 1040+160*Rank(1);}
-    int BeamRange() const {return 2600+650*Rank(2);}
-    int LampMinutes() const {return 10+5*Rank(2);}
+    int BeamRange() const {return LitKind==Searchlight?3800+720*Rank(Searchlight):2600+650*Rank(2);}
+    int LampMinutes(uint8 Id=2) const {return (Id==Searchlight?15:10)+5*Rank(Id);}
     int SinkRate() const {return 252-28*Rank(3);}
     int Healing() const {return 65+13*Rank(4);}
-    static bool Durable(uint8 Id){return Id==1||Id==2||Id==3||Id==5||KitchenTool(Id);}
+    static bool Durable(uint8 Id){return Id==1||Id==2||Id==3||Id==5||KitchenTool(Id)||NightTool(Id);}
     bool IsFitted(int Slot) const;
     bool CanUseKitchenTool(uint8 Id) const;
     float HaulSpeed() const {return (Worn&2)?220.f+40.f*Rank(Sling):150.f;}
@@ -111,6 +133,17 @@ private:
     UPROPERTY(Replicated) int8 DeckSlot=-1;
     UPROPERTY(Replicated) int8 FoilSlot=-1;
     UPROPERTY(Replicated) int8 HaulSlot=-1;
+    UPROPERTY(Replicated) int8 ShellSlot=-1;
+    UPROPERTY(Replicated) int8 FeltSlot=-1;
+    UPROPERTY(Replicated) uint8 LitKind=0;
+    UPROPERTY(Replicated) uint8 GlowCharge=0;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Plating;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> LeftSole;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> RightSole;
+    TWeakObjectPtr<class UPoseableMeshComponent> BootRig;
+    TWeakObjectPtr<AFieldDrop> Deployed[3];
+    float FeltWear=0.f,ShellBlend=0.f;
+    bool UseNightTool(uint8 Cell,uint8 Id);
     UPROPERTY(Replicated) uint8 Worn=0;
     UPROPERTY(Replicated) uint8 Hull=0;
     UPROPERTY(Replicated) double StrokeEnd=0.;
@@ -149,6 +182,8 @@ private:
     UPROPERTY(Replicated) int32 LitSlot=INDEX_NONE;
     float LampSeconds=0.f;
     int BeamGrade=-1;
+    uint8 TorchMesh=2;
+    float LastPower=-1.f;
     float KitTime=0.f;
     double NextAction=0.;
 };

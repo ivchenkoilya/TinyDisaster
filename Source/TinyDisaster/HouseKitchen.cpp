@@ -71,7 +71,15 @@ void UHouseLife::PlanMeal()
     const FVector SinkSide(-44300,-8580,0),SeatSide(-41850,-5110,0),Chair(-43600,-4970,0);
     // The same approach, handle and doorway are used by living-room errands.
     Go(Handle,false,2750);Act(14,1.65f,0);
-    Go(Threshold,false,2220);Go(Lobby);Go(Landing);Go(Entry);Go(Tile);Go(Aisle);
+    const bool NeedsLight=Night()>.46f&&!Robot()->Kitchen->On(EKitchenDevice::Lamp);
+    auto Pendant=[&]()
+    {
+        if(!NeedsLight)return;
+        Go({-36700,-4150,0});
+        Act(10,1.65f,0);
+        Go(Tile);
+    };
+    Go(Threshold,false,2220);Go(Lobby);Go(Landing);Go(Entry);Go(Tile);Pendant();Go(Aisle);
     Go(Freezer);Act(OpenFridge,2.54f,-145);
     Go(ColdReach);Act(Fetch,2.12f);
     Go(Bench,true);Act(SetCounter,2.28f);
@@ -97,7 +105,7 @@ void UHouseLife::PlanMeal()
     Go(SinkSide);Act(PickSink,1.9f);
     Go(ColdReach,true);Act(Stow,2.17f);
     Go(Freezer);Act(CloseFridge,2.54f,-145);
-    Go(Aisle);Go(Tile);Go(Entry);Go(Landing);Go(Lobby);Go(Threshold);Go({-40400,4500,0});
+    Go(Aisle);Go(Tile);Pendant();Go(Entry);Go(Landing);Go(Lobby);Go(Threshold);Go({-40400,4500,0});
     Act(0,1.28f,180);
     if(DishStop==Chilled)DishEmpty=false;
     UE_LOG(LogTemp,Display,TEXT("TD meal plan nodes=%d"),Visits.Num());

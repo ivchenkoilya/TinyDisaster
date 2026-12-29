@@ -202,6 +202,11 @@ const TCHAR* ATinyState::Title(int Index,bool English)
 
 const TCHAR* ATinyState::Task(bool English) const
 {
+    if(RunPlan.Card==4&&Mission==KitchenChip)return English?TEXT("Recover the pulse counter"):TEXT("Забрать счётчик импульсов");
+    if(RunPlan.Card==4&&Mission==ReadMeter)return English?TEXT("Read the scale reference"):TEXT("Снять эталон с весов");
+    if(RunPlan.Card&&RunPlan.Main==KitchenChip&&Mission==AmbientProbe)
+        return RunPlan.Card==4?(English?TEXT("Test the counter"):TEXT("Проверить счётчик")):
+            (English?TEXT("Replace the relay"):TEXT("Заменить реле"));
     if(Mission==SearchParty&&Route==FloodRescue&&!Fitted)return TDContracts::KitchenOperation(FloodRescue).Task.Local(English);
     if(Mission>=KitchenChip&&Mission<=AmbientProbe)return TDContracts::KitchenOperation(Mission).Task.Local(English);
     if(Mission==Extraction&&!CanFile())return English?TEXT("Regroup under the sofa"):TEXT("Собраться под диваном");
@@ -223,6 +228,10 @@ const TCHAR* ATinyState::Task(bool English) const
 
 const TCHAR* ATinyState::Hint(bool English) const
 {
+    if(RunPlan.Card==4&&Mission==KitchenChip)
+        return English?TEXT("Recover the counter in the cabinet and bring it home."):TEXT("Заберите счётчик из шкафа. Верните на базу.");
+    if(RunPlan.Card&&RunPlan.Main==KitchenChip&&Mission==AmbientProbe)
+        return English?TEXT("Press {E} at the counter to test the circuit."):TEXT("На столешнице нажмите {E} для проверки цепи.");
     if(Mission==AmbientProbe&&Route==MealWatch)
         return English?TEXT("Take a baseline reading on the dining table with {E}."):TEXT("Нажмите {E} на обеденном столе для первого замера.");
     if(Mission==SearchParty&&Route==FloodRescue&&!Fitted)return TDContracts::KitchenOperation(FloodRescue).Hint.Local(English);
@@ -240,6 +249,9 @@ const TCHAR* ATinyState::Hint(bool English) const
 const TCHAR* ATinyState::BonusText(bool English) const
 {
     if(Route<Circuit)return TEXT("");
+    if(RunPlan.Card&&BonusDone)return English?TEXT("Optional objective complete"):TEXT("Дополнительная цель выполнена");
+    if(RunPlan.Optional==1)return English?TEXT("Bonus · turn on your light at the beacon"):TEXT("Бонус · включите фонарь у маяка");
+    if(RunPlan.Optional==2)return English?TEXT("Bonus · crouch to read the sensor"):TEXT("Бонус · присядьте у датчика");
     if(BonusDone)return English?TEXT("Radio check complete"):TEXT("Связь проверена");
     if(Route>=KitchenChip)return English?TEXT("Optional · test the radio under the cabinets"):TEXT("Бонус · проверьте связь под шкафами");
     return English?TEXT("Optional · test the radio at the beacon"):TEXT("Бонус · проверьте связь у маяка");

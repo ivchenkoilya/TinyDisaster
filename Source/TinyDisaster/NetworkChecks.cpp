@@ -323,6 +323,14 @@ void ATinyController::CheckNetwork(float Dt)
             // Leave with one resource after consuming the kit. Rejoining must
             // neither mint a new kit nor retain a copy of the dropped resource.
             if(!Ready||!Team[3]->Pack->Has(4)){Fail(TEXT("missing starting kit"));return;}
+            {
+                auto* Bag=Team[3]->Pack.Get();
+                if(Bag->Spares!=2||Bag->WorkingSlot(2)<0){Fail(TEXT("starter lamp missing"));return;}
+                Bag->Wear(2,77);
+                Bag->ServerBattery(false,2,Bag->WorkingSlot(2),false);
+                if(Bag->Spares!=1||Bag->LampCharge()!=100){Fail(TEXT("cell not spent"));return;}
+                Bag->Wear(2,41);
+            }
             Team[3]->Pack->Cells[Team[3]->Pack->Cells.Find(4)]=7;
             Team[3]->Pack->Commit();
             if(!Give(2,3,FVector(-5256,1200,96))){Fail(TEXT("disconnect grip"));return;}
@@ -341,6 +349,10 @@ void ATinyController::CheckNetwork(float Dt)
                 for(TActorIterator<AFieldDrop> It(World);It;++It)if(It->Kind==7)++Returned;
                 if(!Ready||Team[3]->Pack->Has(4)||Team[3]->Pack->Has(7)||Returned!=1)
                 {Fail(TEXT("reconnect duplicated or lost gear"));return;}
+                const auto* Bag=Team[3]->Pack.Get();
+                if(Bag->Spares!=1||Bag->LampCharge()!=59||Bag->Cells.FilterByPredicate([](uint8 Id){return Id==2;}).Num()!=1)
+                {Fail(TEXT("reconnect duplicated lamp or power"));return;}
+                UE_LOG(LogTemp,Display,TEXT("TD reconnect lamp=1 charge=%d spares=%d"),Bag->LampCharge(),Bag->Spares);
                 UE_LOG(LogTemp,Display,TEXT("TD reconnect kit=0 nuts=0 droppedNuts=%d"),Returned);
             }
             if(!Ready || !Free || !Give(2,3,Depot)){Fail(TEXT("replacement grip"));return;}

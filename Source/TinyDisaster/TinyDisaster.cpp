@@ -45,7 +45,7 @@ public:
                 +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
                 [ SNew(STextBlock).Text(FText::FromString(TEXT("TINY DISASTER"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",31)).ColorAndOpacity(FLinearColor(.98f,.92f,.81f)) ]
                 +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,5,0,33)
-                [ SNew(STextBlock).Text(FText::FromString(TEXT("T H E    H I D E O U T"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",11)).ColorAndOpacity(Gold) ]
+                [ SNew(STextBlock).Text(FText::FromString(TEXT("A F T E R    D A R K"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",11)).ColorAndOpacity(Gold) ]
                 +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
                 [ SNew(SThrobber).NumPieces(5) ]
                 +SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,22,0,0)

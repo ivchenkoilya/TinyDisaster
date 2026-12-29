@@ -15,11 +15,22 @@ struct FExplorerRecord
     UPROPERTY(SaveGame) int32 Best=0;
     UPROPERTY(SaveGame) int32 Crafted=0;
     UPROPERTY(SaveGame) int32 Repairs=0;
+    UPROPERTY(SaveGame) uint8 Spares=2;
     UPROPERTY(SaveGame) int32 Medals=0;
     UPROPERTY(SaveGame) int32 Finds=0;
     UPROPERTY(SaveGame) int32 Pending=0;
     UPROPERTY(SaveGame) int32 Paint=0;
     UPROPERTY(SaveGame) int32 Routes=0;
+    UPROPERTY(SaveGame) int32 Collection=0;
+    UPROPERTY(SaveGame) int32 LastFinds=0;
+    UPROPERTY(SaveGame) int32 EndlessRuns=0;
+    UPROPERTY(SaveGame) int32 FailedRuns=0;
+    UPROPERTY(SaveGame) int32 DailyStamp=0;
+    UPROPERTY(SaveGame) int32 WeeklyStamp=0;
+    UPROPERTY(SaveGame) TArray<uint8> Challenges;
+    UPROPERTY(SaveGame) int32 Claims=0;
+    bool Calendar(int32 Today);
+    void Tally(int Goal,int Count=1);
     UPROPERTY(SaveGame) TArray<uint8> Tiers;
     UPROPERTY(SaveGame) TArray<uint8> Dress;
     UPROPERTY(SaveGame) TArray<uint8> Materials;
@@ -37,7 +48,7 @@ struct FHideoutCost
     FString Label() const;
 };
 
-enum class EBench : uint8 { Read, Buy, Build, Mend, Treat, Dress, Improve, Mission, Analyze, Parts, Salvage, Collect, Order };
+enum class EBench : uint8 { Read, Buy, Build, Mend, Treat, Dress, Improve, Mission, Analyze, Parts, Salvage, Collect, Order, Configure, Card, Claim, Service };
 struct FBenchEntry
 {
     int32 Id;

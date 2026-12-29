@@ -36,18 +36,54 @@ namespace TDContracts
                     {
                         if(R.Condition.IsValidIndex(I)&&!R.Condition[I])continue;
                         Result.bCanClimb|=R.Kit[I]==1;
-                        Result.bHasLamp|=R.Kit[I]==2;
+                        Result.bHasLamp|=R.Kit[I]==2||R.Kit[I]==UFieldPack::Searchlight;
+                        Result.bCold|=R.Kit[I]==UFieldPack::Foil;
+                        Result.bSling|=R.Kit[I]==UFieldPack::Sling;
+                        Result.bRaft|=R.Kit[I]==UFieldPack::Sponge;
+                        Result.bPockets|=!R.Kit[I];
                     }
                     Result.bAdvanced=Result.bCanClimb&&R.Tiers.IsValidIndex(1)&&R.Tiers[1]>=2;
                     continue;
                 }
             }
             Result.bCanClimb|=It->Pack->Has(1);
-            Result.bHasLamp|=It->Pack->Has(2);
+            Result.bHasLamp|=It->Pack->Has(2)||It->Pack->Has(UFieldPack::Searchlight);
+            Result.bCold|=It->Pack->Has(UFieldPack::Foil);
+            Result.bSling|=It->Pack->Has(UFieldPack::Sling);
+            Result.bRaft|=It->Pack->Has(UFieldPack::Sponge);
+            Result.bPockets|=It->Pack->Fits(7);
             Result.bAdvanced|=It->Pack->Has(1)&&It->Pack->Rank(1)>=2;
         }
         Result.Count=FMath::Clamp(Players,1,4);
         return Result;
+    }
+
+    // Survey and pickup anchors represent known reachable patches of a
+    // particular surface. Reject a different shelf, a slope, a prop blocking
+    // the landing, or a position with no unobstructed standing approach.
+    bool ClearPatch(UWorld* World,const FVector& Foot,FVector& Found)
+    {
+        const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+        FHitResult Floor;
+        if(!World->LineTraceSingleByObjectType(Floor,Foot+FVector(0,0,93),Foot-FVector(0,0,70),Solid)
+           ||Floor.bStartPenetrating||Floor.ImpactNormal.Z<.94||FMath::Abs(Floor.ImpactPoint.Z-Foot.Z)>62.)return false;
+        const FVector P=Floor.ImpactPoint;
+        if(World->OverlapBlockingTestByChannel(P+FVector(0,0,113),FQuat::Identity,ECC_Pawn,
+            FCollisionShape::MakeCapsule(83,106)))return false;
+        for(int I=0;I<8;++I)
+        {
+            const FVector Q=P+FRotator(0,45.*I,0).Vector()*156.;
+            FHitResult Landing;
+            if(!World->LineTraceSingleByObjectType(Landing,Q+FVector(0,0,47),Q-FVector(0,0,69),Solid)||
+                Landing.bStartPenetrating||Landing.ImpactNormal.Z<.9)continue;
+            const FVector Stand=Landing.ImpactPoint+FVector(0,0,102);
+            if(World->OverlapBlockingTestByChannel(Stand,FQuat::Identity,ECC_Pawn,
+                FCollisionShape::MakeCapsule(45,94)))continue;
+            if(World->LineTraceTestByObjectType(Stand+FVector(0,0,42),P+FVector(0,0,23),Solid))continue;
+            Found=P;
+            return true;
+        }
+        return false;
     }
 
     // Wide gaps on the resident's walking route. Re-trace each candidate
@@ -58,7 +94,7 @@ namespace TDContracts
             {-21130,-345,0},{-24810,180,0},{-26850,0,0},{-29400,1750,0}};
         constexpr int32 SiteCount=int32(UE_ARRAY_COUNT(Sites));
         const int32 Offset=FMath::RandHelper(SiteCount);
-        FVector Best(-12740,890,0);
+        FVector Best=FVector::ZeroVector;
         double Score=-DBL_MAX;
         for(int32 J=0;J<SiteCount;++J)
         {
@@ -75,6 +111,13 @@ namespace TDContracts
                 Closest=FMath::Min(Closest,FVector::Dist2D(It->GetActorLocation(),P));
             const double Fitness=Closest+((Index>=3)==Far?4700.:0.)-(FVector::Dist2D(P,Previous)<300.?15000.:0.);
             if(Fitness>Score){Score=Fitness;Best=P;}
+        }
+        // Fallback corridor clear of all authored furniture. The same
+        // support test applies even if the usual sites are occupied.
+        if(Best.IsZero())
+        {
+            for(int I=0;I<25;++I)
+                if(ClearPatch(World,FVector(-12740.-475.*I,0,0),Best))break;
         }
         return Best;
     }
@@ -121,7 +164,8 @@ void ATinyMode::BuildRoute()
     auto Crew=TDContracts::ReadCrew(GetWorld());
     Crew.Count=FMath::Clamp(Seats.Num(),1,4);
     PlannedCrew=Crew.Count;
-    Operations=TDContracts::Draw(State->Route,Crew,TDContracts::FLengths::Load(),Random);
+    const auto& Run=State->RunPlan;
+    Operations=Run.Card?Run.Steps:TDContracts::Draw(State->Route,Crew,TDContracts::FLengths::Load(),Random);
     State->Leg=0;
     State->LegCount=uint8(Operations.Num());
     State->BonusDone=false;
@@ -136,15 +180,31 @@ void ATinyMode::ChooseRoute(uint8 NewRoute)
 {
     auto* State=GetGameState<ATinyState>();
     if(!HasAuthority()||!State||!ATinyState::RouteUnlocked(NewRoute,State->StoryStep))return;
+    FTDOffer Offer;
+    static_cast<FTDRunRules&>(Offer)=State->RunPlan.Draft;
+    Offer.Seed=FMath::Rand();
+    Offer.Main=NewRoute;
+    Offer.Crew=FMath::Clamp(Seats.Num(),1,4);
+    BeginRun(NewRoute,Offer);
+}
+
+void ATinyMode::BeginRun(uint8 NewRoute,const FTDOffer& Offer)
+{
+    auto* State=GetGameState<ATinyState>();
     // An abandoned route can still have passengers. Release them before
     // the new round respawns the party, or the robot will keep its grip.
     if(State->Round>0&&State->DeliveredMask!=7)
         if(auto* Hazard=ADisasterManager::Find(GetWorld()))Hazard->ReturnToDock();
     ClearObjectives();
+    State->RunPlan=FTDRunPlan{};
+    static_cast<FTDOffer&>(State->RunPlan)=Offer;
+    State->RunPlan.Draft=Offer;
     State->Route=NewRoute;
     State->FinishSeconds=0;
     State->StartedAt=GetWorld()->GetTimeSeconds();
     ++State->Round;
+    UFieldPack::SeedBatteries(GetWorld());
+    RefreshOffers();
     BuildRoute();
     StartLeg();
 }
@@ -153,6 +213,7 @@ void ATinyMode::StartExpedition()
 {
     auto* State=GetGameState<ATinyState>();
     if(!State || (State->Round>0 && State->DeliveredMask!=7))return;
+    if(State->Round>0&&State->RunPlan.Endless()&&ChooseCard(State->RunPlan.Card))return;
     // Legacy direct routes and test fixtures assign Mission before starting.
     // Replaying a chain must instead restore the route, never the last leg.
     uint8 Selected=State->Round>0&&State->LegCount>1?State->Route:State->Mission;
@@ -166,7 +227,7 @@ void ATinyMode::StartLeg()
     State->DeliveredMask=0;
     // Leverage the current household event when a matching operation still
     // exists. Story beats are authored in order and cannot be reshuffled.
-    if(State->Route==ATinyState::Circuit||State->Route==ATinyState::Expert)
+    if(!State->RunPlan.Card&&(State->Route==ATinyState::Circuit||State->Route==ATinyState::Expert))
     {
         // Joining a solo sortie as a group cannot bypass the team route.
         // Grow only at a handoff and only once per increase in peak crew.
@@ -201,7 +262,14 @@ void ATinyMode::StartLeg()
     {
         const auto Crew=TDContracts::ReadCrew(GetWorld());
         if(Operation==2&&!Crew.bCanClimb)Operation=1;
-        if(Operation==9&&!Crew.bHasLamp)Operation=3;
+        if(Operation==9&&!Crew.bHasLamp)Operation=State->RunPlan.Card?5:3;
+        if(State->RunPlan.Card)
+        {
+            if(Operation==ATinyState::HighSalvage&&!Crew.bCanClimb)Operation=ATinyState::KitchenChip;
+            if(Operation==ATinyState::ColdSurvey&&!Crew.bCold)Operation=ATinyState::ReadMeter;
+            if(!Crew.bPockets&&Operation==ATinyState::MaterialRun)Operation=ATinyState::KitchenChip;
+            if(!Crew.bPockets&&Operation==3)Operation=1;
+        }
     }
     SetUpMission(Operation);
     UE_LOG(LogTemp,Display,TEXT("TD leg=%d/%d operation=%d round=%d"),State->Leg+1,
@@ -240,6 +308,14 @@ void ATinyMode::SetUpMission(uint8 Operation)
         const FVector High[]={{-27720,-6150,1737},{-14570,-4795,2074}};
         const int Index=FMath::RandRange(0,1);
         State->Survey=FVector::Dist2D(State->Survey,High[Index])<10.?High[1-Index]:High[Index];
+        if(State->RunPlan.Card)
+        {
+            FVector Found;
+            const FVector Probes[]={State->Survey,High[1-Index],High[Index],{1051,-994,1442}};
+            for(const auto& At:Probes)
+                if(TDContracts::ClearPatch(GetWorld(),At-FVector(0,0,92),Found))
+                {State->Survey=Found+FVector(0,0,92);break;}
+        }
     }
     if(State->Mission==9)
     {
@@ -247,12 +323,40 @@ void ATinyMode::SetUpMission(uint8 Operation)
         int I=FMath::RandHelper(3);
         if(FVector::Dist2D(State->Survey,Spots[I])<100.)I=(I+1)%3;
         State->Survey=Spots[I];
+        if(State->RunPlan.Card)
+        {
+            FVector Found;
+            for(int J=0;J<3;++J)
+                if(TDContracts::ClearPatch(GetWorld(),Spots[(I+J)%3]-FVector(0,0,92),Found))
+                {State->Survey=Found+FVector(0,0,92);break;}
+        }
     }
     if(State->Mission==3||State->Mission==7)
     {
         const FVector Caches[]={{-2440,-2220,160},{-4240,-1560,120},{-12740,890,120},{1051,-994,1470},
             {-15491,5569,2955},{-14570,-4795,2100},{-27720,-6150,1780}};
         int Offset=FMath::RandRange(0,6);
+        const auto& Plan=State->RunPlan;
+        if(Plan.Card)
+        {
+            // All supply routes retain a spare accessible ground cache
+            // even when the team's last working hook has left the room.
+            const FVector Safe[]={{-4240,-1560,150},{-12740,890,150},{-16000,-490,150},
+                {-18280,30,150},{-21130,-345,150},{-24810,180,150},{-26850,0,150}};
+            int32 CachesPlaced=0;
+            const int Goal=State->Required()+3-Plan.Scarcity;
+            for(int I=0;I<7&&CachesPlaced<Goal;++I)
+            {
+                const FVector At=Safe[(I+Offset)%7];
+                if(GetWorld()->OverlapBlockingTestByChannel(At,FQuat::Identity,ECC_Pawn,
+                    FCollisionShape::MakeCapsule(78,115)))continue;
+                if(AFieldDrop::Place(GetWorld(),7,At,State->Round))++CachesPlaced;
+            }
+            if(CachesPlaced>=State->Required())return;
+            ClearObjectives();
+            SetUpMission(1);
+            return;
+        }
         int Count=0;
         for(int I=0;I<7&&Count<5;++I)
         {
@@ -315,6 +419,14 @@ void ATinyMode::SetUpMission(uint8 Operation)
             const auto* Options=State->Mission==5?CatSpots:WindSpots;
             if(State->Round>1&&FVector::Dist2D(Options[Slot],Homes[I].GetLocation())<16.)Slot=(Slot+1)%3;
             Spec.Center=Options[Slot];
+            if(State->RunPlan.Card)
+            {
+                FVector Found=FVector::ZeroVector;
+                for(int J=0;J<3;++J)
+                    if(TDContracts::ClearPatch(GetWorld(),Options[(Slot+J)%3]-FVector(0,0,20),Found))break;
+                if(Found.IsZero())Found=TDContracts::FloorSite(GetWorld(),false,Homes[I].GetLocation());
+                Spec.Center=Found+FVector(0,0,22);
+            }
             Spec.Model=Models[1];Spec.Label=Names[1];Spec.Mass=Weights[1];
         }
         Homes[I]=FTransform(FRotator(0,FMath::RandRange(30.f,150.f),0),Spec.Center);
@@ -380,6 +492,7 @@ void ATinyMode::TickRescue()
             State->RescueCargo=nullptr;
             Scout->Destroy();
             GetWorldTimerManager().ClearTimer(RescueTimer);
+            ++State->RunPlan.Rescues;
             Mark(7,Carrier);
         }
         return;
@@ -397,6 +510,8 @@ void ATinyMode::TickRescue()
 void ATinyMode::CheckParts()
 {
     auto* State=GetGameState<ATinyState>();
+    if(CheckDeadline())return;
+    RefreshOffers();
     if(State->Calibrating())
     {
         if(GetWorld()->GetTimeSeconds()>WaitUntil)State->ReadyBits=0;
@@ -410,6 +525,18 @@ void ATinyMode::CheckParts()
     {
         State->Survey={1051,-994,1442};
         State->ForceNetUpdate();
+    }
+    if(State->RunPlan.Card&&State->Mission==ATinyState::HighSalvage&&!State->bLobby&&State->DeliveredMask!=7)
+    {
+        // If a climber leaves with the only hook, replace only an
+        // uncollected IC on the high shelf. Keep cargo already in transit.
+        const auto* Chip=Parts[0].Get();
+        if(Chip&&!Chip->Holder&&Chip->GetActorLocation().Z>4600.&&!TDContracts::ReadCrew(GetWorld()).bCanClimb)
+        {
+            ClearObjectives();
+            SetUpMission(ATinyState::KitchenChip);
+            State->ForceNetUpdate();
+        }
     }
     if(State->Mission==4&&!State->bLobby&&State->DeliveredMask!=7)
         if(auto* Hazard=ADisasterManager::Find(GetWorld()))Hazard->StartWarning(4.f);
@@ -430,6 +557,7 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
 {
     auto* State=GetGameState<ATinyState>();
     if(!Hero||!State||!Hero->CanAct()||State->bLobby||State->DeliveredMask==7||Hero->Seat>=4)return false;
+    if(CheckDeadline())return false;
     if(State->Armed()&&ATinyState::AtCrate(Hero->GetActorLocation())&&!Hero->Carry)
     {
         const double Time=GetWorld()->GetTimeSeconds();
@@ -454,6 +582,12 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
     }
     if(State->NearBonus(Here)&&Grounded&&!Hero->Casualty)
     {
+        if(State->RunPlan.Card&&GetWorld()->LineTraceTestByObjectType(Hero->GetPawnViewLocation(),State->BonusSpot,
+            FCollisionObjectQueryParams(ECC_WorldStatic)))return false;
+        const auto& P=State->RunPlan;
+        if((P.Optional==1&&!Hero->Pack->bLight)||(P.Optional==2&&!Hero->bIsCrouched))return true;
+        const auto* Manager=ADisasterManager::Find(GetWorld());
+        if(P.Card==1&&Manager&&Manager->Life&&Manager->Life->Night()>.62f)State->RunPlan.Loot|=2;
         State->BonusDone=true;
         State->ForceNetUpdate();
         Hero->Pack->Cue(2);
@@ -500,6 +634,7 @@ bool ATinyMode::AcceptPart(ATinyItem* Item,ATinyCharacter* Hero)
     auto* State=GetGameState<ATinyState>();
     if(!HasAuthority()||!State||State->bLobby||State->DeliveredMask==7||!IsValid(Item)||!IsValid(Hero))return false;
     if(Item->Holder&&(Hero->Carry!=Item||Item->Holder!=Hero))return false;
+    if(CheckDeadline())return false;
     if(State->Mission==6||State->Mission==8)
     {
         auto* Hazard=ADisasterManager::Find(GetWorld());
@@ -536,10 +671,15 @@ bool ATinyMode::AcceptPart(ATinyItem* Item,ATinyCharacter* Hero)
 void ATinyMode::Mark(uint8 Bits,ATinyCharacter* Hero)
 {
     auto* State=GetGameState<ATinyState>();
+    if(CheckDeadline()||State->DeliveredMask==7)return;
     State->DeliveredMask|=Bits;
     UE_LOG(LogTemp,Display,TEXT("TD delivered mask=%d seat=%d"),State->DeliveredMask,Hero->Seat);
     if(State->DeliveredMask==7)
     {
+        auto& Plan=State->RunPlan;
+        if(State->Mission==ATinyState::HighSalvage||State->Mission==5)Plan.Loot|=1;
+        if(Plan.Card&&Plan.Main==ATinyState::KitchenChip&&State->Mission==ATinyState::AmbientProbe)
+            Plan.Loot|=8;
         if(State->Leg+1<State->LegCount)
         {
             ++State->Leg;

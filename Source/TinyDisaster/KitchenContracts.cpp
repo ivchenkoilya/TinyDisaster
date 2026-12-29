@@ -6,6 +6,11 @@
 #include "FieldPack.h"
 #include "Engine/World.h"
 
+namespace TDContracts
+{
+    bool ClearPatch(UWorld* World,const FVector& Foot,FVector& Found);
+}
+
 namespace TDKitchenContracts
 {
     // Floor points, in the same UE units as the authored kitchen. Probe
@@ -17,15 +22,20 @@ namespace TDKitchenContracts
     const FVector Counter(-47100,-10300,3240);
     const FVector Fridge(-49900,-10400,810);
 
-    FVector Surface(UWorld* World,const FVector& Anchor,const FVector& Previous)
+    FVector Surface(UWorld* World,const FVector& Anchor,const FVector& Previous,bool RequireAccess=false)
     {
         const int32 First=FMath::RandHelper(4);
         const double Span=Anchor==Cell?805.:Anchor==Cabinet?665.:Anchor==Shelf?480.:235.;
         const FVector Offsets[]={{-Span,0,0},{Span,0,0},{0,-185,0},{0,185,0}};
-        FVector Best=Anchor;
+        FVector Best=RequireAccess?FVector::ZeroVector:Anchor;
         for(int32 I=0;I<=4;++I)
         {
             const FVector Trial=I==4?Anchor:Anchor+Offsets[(First+I)%4];
+            if(RequireAccess)
+            {
+                if(TDContracts::ClearPatch(World,Trial,Best)&&FVector::Dist2D(Best,Previous)>150.)break;
+                continue;
+            }
             FHitResult Hit;
             if(!World->LineTraceSingleByObjectType(Hit,Trial+FVector(0,0,124),Trial-FVector(0,0,96),
                 FCollisionObjectQueryParams(ECC_WorldStatic))||Hit.bStartPenetrating||Hit.ImpactNormal.Z<.95)continue;
@@ -34,6 +44,15 @@ namespace TDKitchenContracts
                 FCollisionShape::MakeBox(FVector(100,100,102))))continue;
             Best=P;
             if(FVector::Dist2D(P,Previous)>150.)break;
+        }
+        if(RequireAccess&&Best.IsZero())
+        {
+            // Search the same accessible surface first. A delivery may
+            // move to the service aisle if a large appliance covers it.
+            for(const auto& Offset:Offsets)
+                if(TDContracts::ClearPatch(World,Anchor+Offset*.47,Best))return Best;
+            for(int I=0;I<20;++I)
+                if(TDContracts::ClearPatch(World,FVector(-37700.-390.*I,-5400.,0),Best))break;
         }
         return Best;
     }
@@ -50,6 +69,8 @@ bool ATinyState::SurveyOpen() const
 
 const TCHAR* ATinyState::CargoName(int32 Index,bool English) const
 {
+    if(Mission==KitchenChip&&RunPlan.Card==4)
+        return English?TEXT("Pulse counter"):TEXT("Счётчик импульсов");
     if(Mission==KitchenChip||(Mission==EnergyModule&&Index==1))
         return English?TEXT("Voltage regulator"):TEXT("Регулятор напряжения");
     if(Mission==HighSalvage||(Mission==EnergyModule&&Index==2))
@@ -82,9 +103,10 @@ void ATinyMode::SetUpKitchenMission()
         int32 Placed=0;
         constexpr int32 N=UE_ARRAY_COUNT(Anchors);
         const int32 Offset=FMath::RandHelper(N);
-        for(int32 I=0;I<N&&Placed<State->CargoCount+2;++I)
+        for(int32 I=0;I<N&&Placed<State->CargoCount+2-State->RunPlan.Scarcity;++I)
         {
-            const auto Floor=Surface(GetWorld(),Anchors[(Offset+I)%N],FVector::ZeroVector);
+            const auto Floor=Surface(GetWorld(),Anchors[(Offset+I)%N],FVector::ZeroVector,State->RunPlan.Card!=0);
+            if(Floor.IsZero())continue;
             if(AFieldDrop::Place(GetWorld(),7,Floor+FVector(0,0,150),State->Round))++Placed;
         }
         if(Placed<State->CargoCount)
@@ -103,7 +125,15 @@ void ATinyMode::SetUpKitchenMission()
         const bool Battery=Op==S::PowerHaul||(Op==S::EnergyModule&&I==0);
         const FVector Anchor=Battery?Cell:(Op==S::HighSalvage||I==2)?Shelf:Cabinet;
         FLooseItem Spec;
-        Spec.Center=Surface(GetWorld(),Anchor,Homes[I].GetLocation())+FVector(0,0,Battery?34.:22.);
+        const auto Support=Surface(GetWorld(),Anchor,Homes[I].GetLocation(),State->RunPlan.Card!=0);
+        if(Support.IsZero())
+        {
+            UE_LOG(LogTemp,Warning,TEXT("TD no accessible kitchen cargo patch, use alternate delivery"));
+            ClearObjectives();
+            SetUpMission(1);
+            return;
+        }
+        Spec.Center=Support+FVector(0,0,Battery?34.:22.);
         Spec.Model=Battery?TEXT("Battery"):TEXT("Chip");
         Spec.Label=State->CargoName(I,false);
         Spec.Mass=Battery?32.f:2.f;

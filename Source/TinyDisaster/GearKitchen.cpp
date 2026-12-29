@@ -6,6 +6,7 @@
 #include "KitchenLife.h"
 #include "ExplorerVisual.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -39,7 +40,7 @@ namespace KitchenGear
 
 bool UFieldPack::IsFitted(int Slot) const
 {
-    return Slot>=0&&(Slot==DeckSlot||Slot==FoilSlot||Slot==HaulSlot);
+    return Slot>=0&&(Slot==DeckSlot||Slot==FoilSlot||Slot==HaulSlot||Slot==ShellSlot||Slot==FeltSlot);
 }
 
 bool UFieldPack::Rowing(double Now) const
@@ -231,6 +232,8 @@ void UFieldPack::TickEquipment(float Dt)
     }
     if(HaulSlot>=0&&Hero->Carry&&Hero->Carry->IsHeavy()&&!Hero->Carry->Assistant&&Hero->GetVelocity().SizeSquared2D()>25.)
         AccrueWear(HaulSlot,HaulWear,Dt*.25f);
+    if(FeltSlot>=0&&Hero->GetCharacterMovement()->IsMovingOnGround())
+        AccrueWear(FeltSlot,FeltWear,Dt*float(Hero->GetVelocity().Size2D())/2400.f);
     if(!LineEnd)return;
     auto* Mate=Towed.Get();
     if(!Winding(Now)||!Allowed()||Hero->Carry||Hero->bIsCrouched||Hero->bGliding||
@@ -281,7 +284,7 @@ FTransform UFieldPack::ReelPose(double Now) const
 
 void UFieldPack::AnimateEquipment(float Dt)
 {
-    if(!Hull&&!Worn&&!Jacket&&!Harness&&!Oar&&!LineEnd&&!Reel&&!Deck)return;
+    if(!Hull&&!Worn&&!Jacket&&!Harness&&!Plating&&!LeftSole&&!Oar&&!LineEnd&&!Reel&&!Deck)return;
     auto* Hero=OwnerHero();
     const double Now=KitchenGear::Clock(GetWorld());
     const bool Eyes=Hero->bFirstPerson&&Hero->IsLocallyControlled();
@@ -329,7 +332,7 @@ void UFieldPack::AnimateEquipment(float Dt)
         Part->SetVisibility(Visible);
         if(!Visible)return;
         const auto& Chest=Hero->Explorer->VestPose();
-        const double Outer=Kind==Sling&&(Worn&1)?1.19:1.;
+        const double Outer=Kind==Sling&&(Worn&4)?1.42:Kind==Sling&&(Worn&1)?1.19:1.;
         const double Fit=.1+.9*FMath::SmoothStep(0.f,1.f,Blend);
         const FTransform Mount(FRotator(0,0,9.*(1.-Fit)),FVector(1.,0.,12.*(1.-Fit)),
             FVector(Fit*Outer,Fit*Outer,Fit));
@@ -337,6 +340,32 @@ void UFieldPack::AnimateEquipment(float Dt)
     };
     Wearable(Jacket,Foil,(Worn&1)!=0,FoilBlend);
     Wearable(Harness,Sling,(Worn&2)!=0,SlingBlend);
+    Wearable(Plating,Shell,(Worn&4)!=0,ShellBlend);
+
+    if((Worn&8)&&!LeftSole)
+    {
+        LeftSole=Make(Spec(Felt).Asset);
+        RightSole=Make(Spec(Felt).Asset);
+        BootRig=Hero->FindComponentByClass<UPoseableMeshComponent>();
+    }
+    if(LeftSole)
+    {
+        const bool Visible=(Worn&8)&&!Eyes&&BootRig.IsValid()&&!Hero->IsDown()&&!Hero->IsStunned();
+        LeftSole->SetVisibility(Visible);
+        RightSole->SetVisibility(Visible);
+        if(Visible)
+        {
+            auto Fit=[&](UStaticMeshComponent* Shoe,FName Ankle,FName Toe)
+            {
+                const FVector A=BootRig->GetBoneLocation(Ankle);
+                const FVector B=BootRig->GetBoneLocation(Toe);
+                const FQuat Axis=FRotationMatrix::MakeFromXY(B-A,Hero->GetActorRightVector()).ToQuat();
+                Shoe->SetWorldTransform(FTransform(Axis,FMath::Lerp(A,B,.47)-FVector(0,0,2.4),FVector(.97)));
+            };
+            Fit(LeftSole,TEXT("LeftFoot"),TEXT("LeftToeBase"));
+            Fit(RightSole,TEXT("RightFoot"),TEXT("RightToeBase"));
+        }
+    }
 
     const bool Pull=Rowing(Now);
     if(Pull&&!Oar)Oar=Make(Spec(Paddle).Asset);

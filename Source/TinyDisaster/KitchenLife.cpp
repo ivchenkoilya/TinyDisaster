@@ -204,7 +204,7 @@ void UKitchenLife::Begin(EKitchenEvent Type,uint8 Source)
     case E::Dishes:Dropped=Now();bHitFloor=false;Cue(S::Dish,Impact+FVector(0,0,2700));break;
     default:break;
     }
-    NextEvent=Now()+FMath::FRandRange(100.f,174.f);
+    NextEvent=Now()+FMath::FRandRange(100.f,174.f)/CastChecked<ADisasterManager>(GetOwner())->Life->Pace();
     GetOwner()->ForceNetUpdate();
     UE_LOG(LogTemp,Display,TEXT("TD kitchen incident=%d source=%d"),int(Type),Incident.Source);
 }
@@ -229,9 +229,9 @@ void UKitchenLife::Schedule(ATinyState* State,double T)
         MealRest=0.;
         Incident={};Dropped=-1000.;ColdTime.Reset();Residual=0;
         for(auto& Entry:Controls)Entry=FKitchenControl();
-        Controls[int(D::Lamp)].Enabled=true;
+        Controls[int(D::Lamp)].Enabled=Life->Night()<.5f;
         for(uint8& Value:Chill)Value=0;
-        NextEvent=T+FMath::FRandRange(69.f,109.f);
+        NextEvent=T+FMath::FRandRange(69.f,109.f)/Life->Pace();
         if(bForceCook)Begin(E::Cooking);
     }
     for(int I=0;I<3;++I)
@@ -265,7 +265,7 @@ void UKitchenLife::Schedule(ATinyState* State,double T)
     if(State->Route==ATinyState::FloodRescue&&State->Mission==ATinyState::SearchParty&&!State->Fitted&&Here)
     {Begin(E::Flood,1);return;}
     if(On(D::Tap)&&Age(D::Tap)>12.){Begin(E::Flood,1);return;}
-    if(!Here||T<NextEvent||Life->Disturbance()||Life->Present()||!Powered()||
+    if(!Here||T<NextEvent||T<Life->QuietUntil||!Life->MayEscalate()||Life->Disturbance()||Life->Present()||!Powered()||
        Life->Alert.Kind!=EHouseEvent::Quiet||Manager->Phase!=EDisasterPhase::Docked)return;
     Life->QuietUntil=FMath::Max(Life->QuietUntil,T+52.);
     const E Choices[]={E::Flood,E::Cooking,E::Dishes,E::Hot,E::Cold,E::Steam,E::Flood};
@@ -702,17 +702,19 @@ void UKitchenLife::Animate(double T)
     NextVisual=T+.09;
     Soundscape();
     const float Night=CastChecked<ADisasterManager>(GetOwner())->Life->Night();
-    const float Sky=1.f-.90f*Night;
+    const float Sky=1.f-.856f*Night;
     const bool Mains=Powered(),Light=Mains&&On(D::Lamp);
     if(Coil)Coil->SetScalarParameterValue(TEXT("Heat"),8.f*Heat());
     if(Window)Window->SetScalarParameterValue(TEXT("Sun"),2.7f*Sky);
     Lights[0]->SetLightColor(FMath::Lerp(FLinearColor(.97f,.93f,.82f),FLinearColor(.34f,.47f,1.f),Night));
     Lights[0]->SetIntensity(18700.f*Sky);
-    Lights[1]->SetIntensity(8900.f*Sky);
+    Lights[1]->SetIntensity(8900.f*(1.f-.93f*Night));
+    Lights[1]->SetLightColor(FMath::Lerp(FLinearColor(1.f,.68f,.36f),FLinearColor(.28f,.41f,1.f),Night));
     Lights[2]->SetIntensity(Light?1980.f:0.f);
     Lights[3]->SetIntensity(Mains?336.f*Motion(D::Fridge):0.f);
     Lights[4]->SetIntensity(104.f*Heat());
-    Lights[5]->SetIntensity(On(D::Microwave)?47.f:0.f);
+    Lights[5]->SetIntensity(!Mains?0.f:On(D::Microwave)?47.f:9.f*Night);
+    Lights[5]->SetLightColor(On(D::Microwave)?FLinearColor(1.f,.6f,.25f):FLinearColor(.14f,1.f,.62f));
     Lights[6]->SetIntensity(On(D::Oven)?122.f:0.f);
     Lights[7]->SetIntensity(Light?475.f:0.f);
     Lights[8]->SetIntensity(Light?575.f:0.f);

@@ -21,7 +21,7 @@ namespace
     struct FPackLayout
     {
         static constexpr float W=992.f,H=626.f;
-        enum : int { Use=10,Pass=11,Drop=12,Close=13 };
+        enum : int { Use=10,Pass=11,Drop=12,Close=13,ReplaceCell=14,GiveCell=15 };
         static constexpr float ActionY=501.f,ActionH=55.f;
         int Count,Columns;
         float Slot;
@@ -44,6 +44,11 @@ namespace
         {
             X=(X-L)/Scale;Y=(Y-T)/Scale;
             if(X>=890&&Y>=23&&Y<63&&X<958)return Close;
+            if(Y>=90&&Y<120)
+            {
+                if(X>=126&&X<304)return ReplaceCell;
+                if(X>=312&&X<486)return GiveCell;
+            }
             for(int I=0;I<Count;I++)
             {
                 const float U=X-CellX(I),V=Y-CellY(I);
@@ -67,7 +72,7 @@ namespace
         case 3:return Hero->CanDeployGlider();
         case 4:return Hero->Health<100.f;
         case 5:return Hero->Stamina>=12.f&&Hero->Climb->CanUseLine(true);
-        default:return Hero->Pack->CanUseKitchenTool(Id);
+        default:return UFieldPack::NightTool(Id)?Hero->Pack->CanUseNightTool(Id):Hero->Pack->CanUseKitchenTool(Id);
         }
     }
 }
@@ -134,6 +139,12 @@ void ATinyController::CursorDown()
     else if(Index==FPackLayout::Pass)PassSelection();
     else if(Index==FPackLayout::Drop)DropSelection();
     else if(Index==FPackLayout::Close)ResumePlay();
+    else if(Index==FPackLayout::ReplaceCell)Torch();
+    else if(Index==FPackLayout::GiveCell)
+    {
+        if(const auto* Hero=Cast<ATinyCharacter>(GetPawn());Hero&&Hero->Pack->Spares)
+            Hero->Pack->ServerBattery(true,Hero->Pack->Spares,0,false);
+    }
 }
 void ATinyController::CursorUp()
 {
@@ -212,7 +223,8 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     const bool Fold=Id==3&&Hero->bGliding;
     const bool CanUse=Repair?(PC->Profile&&PC->Profile->Personal.Scrap>=1):((Fold||Pack->HealthAt(Focus)>0)&&CanActivateTool(Hero,Id));
     const bool CanDrop=Id&&Hero->CanAct()&&!Hero->bGliding&&Hero->GetCharacterMovement()->IsMovingOnGround();
-    const auto* Mate=CanDrop?Pack->Neighbor(true):nullptr;
+    const auto* Nearby=Pack->Neighbor(true);
+    const auto* Mate=CanDrop?Nearby:nullptr;
     const float Load=float(Pack->Weight())/float(Pack->MaxWeight());
     const FString Units=PC->bEnglish?TEXT("g"):TEXT("г");
     DrawRect(FLinearColor(.001f,.007f,.009f,.34f),0,0,Canvas->SizeX,Canvas->SizeY);
@@ -227,7 +239,18 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     Box(376,54,174,4,Rail);
     Box(376,54,174.f*FMath::Min(1.f,Load),4,Load>.85f?Ember:Iris);
     Box(34,85,516,1,Rail);
-    Text(Tr(TEXT("СНАРЯЖЕНИЕ   /   БЫСТРЫЕ ЯЧЕЙКИ"),TEXT("QUICK SLOTS")),34,95,10.5f,Iris);
+    Icon(UFieldPack::DryCell,34,88,32);
+    Text(FString::Printf(TEXT("%d / %d"),Pack->Spares,UFieldPack::SpareLimit),74,96,11,Pack->Spares?Milk:Ember);
+    const int Lamp=Pack->Flashlight(Id)?Focus:Pack->LampSlot();
+    const auto CellButton=[&](int X,int Width,int Key,bool Enabled,const FString& Title)
+    {
+        const bool Hot=Enabled&&Hover==Key;
+        Box(X,90,Width,30,Hot?Iris:FLinearColor(.18f,.19f,.32f,Enabled?.67f:.21f));
+        Text(Title,X+Width*.5f,96,10.5f,Hot?Ink:Enabled?Milk:Dim,true);
+    };
+    CellButton(126,178,Grid::ReplaceCell,Pack->Spares&&Lamp>=0&&Pack->HealthAt(Lamp)<100,
+        PC->KeyText(EKeys::F)+Tr(TEXT("   Заменить батарейку"),TEXT("   Replace cell")));
+    CellButton(312,174,Grid::GiveCell,Pack->Spares&&Nearby,Tr(TEXT("Передать батарейку"),TEXT("Give spare cell")));
     int Occupied=0;
     for(int I=0;I<Layout.Count;I++)
     {
@@ -249,7 +272,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         {
             Icon(Item,X+23,Y+5,Layout.Slot-46);
             Text(Tr(Tool.Ru,Tool.En),X+Layout.Slot*.5f,Y+Layout.Slot-34,Layout.Count>6?9.5f:11.5f,Active?Ember:Milk,true);
-            if((Item==2&&Pack->IsLit(I))||Pack->IsFitted(I))Text(Tr(TEXT("ВКЛ"),TEXT("ON")),X+Layout.Slot-22,Y+10,9.5f,Iris,true);
+            if(Pack->IsLit(I)||Pack->IsFitted(I))Text(Tr(TEXT("ВКЛ"),TEXT("ON")),X+Layout.Slot-22,Y+10,9.5f,Iris,true);
         }
         else
         {
@@ -260,7 +283,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         Text(FString::FromInt(I+1),X+20.5f,Y+11,11.5f,Active?Ink:Pale,true);
     }
     Text(FString::Printf(TEXT("%d  /  %d"),Occupied,Layout.Count),525,95,10.5f,Pale,true);
-    const FString Grade=(Id>=1&&Id<=4)||Pack->KitchenTool(Id)?FString::Printf(TEXT("   /   MK %d"),Pack->Rank(Id)+1):TEXT("");
+    const FString Grade=(Id>=1&&Id<=4)||Pack->KitchenTool(Id)||Pack->NightTool(Id)?FString::Printf(TEXT("   /   MK %d"),Pack->Rank(Id)+1):TEXT("");
     Text(Tr(TEXT("ПРЕДМЕТ"),TEXT("ITEM"))+Grade,614,34,10.5f,Iris);
     Frame(890,23,68,40,1,Hover==Grid::Close?Ember:Rail);
     Text(PC->KeyText(EKeys::Tab),924,33,11.5f,Hover==Grid::Close?Ember:Milk,true);
@@ -273,7 +296,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         }
         Icon(Id,681,71,206);
         if(Pack->Durable(Id))
-            Text(Tr(TEXT("Прочность    "),TEXT("Condition    "))+FString::FromInt(Pack->HealthAt(Focus))+TEXT("%"),614,286,11.5f,Pack->HealthAt(Focus)<30?Ember:Iris);
+            Text((Pack->Flashlight(Id)?Tr(TEXT("Заряд    "),TEXT("Charge    ")):Tr(TEXT("Прочность    "),TEXT("Condition    ")))+FString::FromInt(Pack->HealthAt(Focus))+TEXT("%"),614,286,11.5f,Pack->HealthAt(Focus)<30?Ember:Iris);
         Text(FString::Printf(TEXT("%d %s"),Data.Grams,*Units),926,286,11.5f,Iris,true);
     }
     else Icon(6,706,115,158);
@@ -283,7 +306,8 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     FString Usage=Tr(Data.UseRu,Data.UseEn);
     if(Id==1)Usage=Tr(TEXT("Цель до "),TEXT("Range "))+FString::FromInt(Pack->HookRange()/36)+
         Tr(TEXT(" см. {0} — к крюку, {1} — назад, {2} — отпустить. Затраты 24 ед."),TEXT(" cm. {0} reels in, {1} pays out, {2} releases. Costs 24 stamina."));
-    if(Id==2)Usage+=Tr(TEXT(" Полного заряда хватит на "),TEXT(" Full charge lasts "))+FString::FromInt(Pack->LampMinutes())+Tr(TEXT(" мин."),TEXT(" min."));
+    if(Pack->Flashlight(Id))Usage+=Tr(TEXT(" Ночью луч ярче. Полный заряд на "),TEXT(" Boost at night. One cell lasts "))+
+        FString::FromInt(Pack->LampMinutes(Id)*60/(Id==2?4:3))+Tr(TEXT(" с."),TEXT(" s."));
     if(Id==4)Usage=Tr(TEXT("Восстанавливает до "),TEXT("Restore up to "))+FString::FromInt(Pack->Healing())+
         Tr(TEXT(" ед. здоровья. Одноразовая."),TEXT(" health. Single use."));
     if(Id==5)Usage=Tr(TEXT("Встаньте у края. Удерживайте {1} для спуска и {0} для подъёма. Затраты 12 ед."),
@@ -309,10 +333,16 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     switch(Id)
     {
     case 1: Action=Tr(TEXT("Подняться"),TEXT("Climb"));break;
-    case 2: Action=Pack->bLight?Tr(TEXT("Выключить"),TEXT("Switch off")):Tr(TEXT("Включить"),TEXT("Switch on"));break;
+    case UFieldPack::Searchlight:
+    case 2: Action=Pack->IsLit(Focus)?Tr(TEXT("Выключить"),TEXT("Switch off")):Tr(TEXT("Включить"),TEXT("Switch on"));break;
     case 3: Action=Hero->bGliding?Tr(TEXT("Сложить купол"),TEXT("Fold canopy")):Tr(TEXT("Раскрыть купол"),TEXT("Deploy canopy"));break;
     case 4: Action=Tr(TEXT("Лечиться"),TEXT("Heal"));break;
     case 5: Action=Tr(TEXT("Спуститься"),TEXT("Descend"));break;
+    case UFieldPack::Lantern:
+    case UFieldPack::Beacon: Action=Tr(TEXT("Установить"),TEXT("Deploy"));break;
+    case UFieldPack::Rattle: Action=Tr(TEXT("Забросить"),TEXT("Cast lure"));break;
+    case UFieldPack::Shell:
+    case UFieldPack::Felt:
     case UFieldPack::Sponge:
     case UFieldPack::Skiff:
     case UFieldPack::Foil:
@@ -322,6 +352,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     case UFieldPack::Winch: Action=Tr(TEXT("Бросить трос"),TEXT("Throw line"));break;
     }
     if(Repair)Action=CanUse?Tr(TEXT("Починить · 1 лом"),TEXT("Repair · 1 scrap")):Tr(TEXT("Нужен 1 лом"),TEXT("Need 1 scrap"));
+    else if(Pack->Flashlight(Id)&&!Pack->HealthAt(Focus))Action=Tr(TEXT("Замените батарейку"),TEXT("Replace cell first"));
     else if(!Fold&&!Pack->HealthAt(Focus))Action=Tr(TEXT("Нужен верстак"),TEXT("Repair at base"));
     const FString Key[]={TEXT("Enter"),PC->KeyText(EKeys::Q),PC->KeyText(EKeys::X)};
     FString Actions[]={Action,Tr(TEXT("Передать"),TEXT("Give")),Tr(TEXT("Выбросить"),TEXT("Drop"))};

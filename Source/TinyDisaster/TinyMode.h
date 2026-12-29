@@ -58,11 +58,61 @@ public:
     UPROPERTY(EditAnywhere,BlueprintReadOnly) TArray<FLooseItem> Items;
 };
 
+// Active contract and the board's next offer are separate snapshots. Never
+// apply a change of difficulty halfway through a job or its settlement.
+USTRUCT()
+struct FTDRunRules
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Difficulty=0;
+    UPROPERTY() uint8 Risk=0;
+    UPROPERTY() uint8 Tempo=0;
+    UPROPERTY() uint8 Scarcity=0;
+    int32 Grade() const {return (Risk+Tempo+Scarcity+1)/3;}
+    const TCHAR* Name() const;
+};
+
+USTRUCT()
+struct FTDOffer : public FTDRunRules
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Card=0;
+    UPROPERTY() uint8 Main=0;
+    UPROPERTY() uint8 Crew=1;
+    UPROPERTY() uint8 Hazard=0;
+    UPROPERTY() uint8 Optional=0;
+    UPROPERTY() int32 Seed=0;
+    UPROPERTY() int32 StartMinute=-1;
+    UPROPERTY() int32 Limit=0;
+    UPROPERTY() TArray<uint8> Steps;
+    const TCHAR* Title(bool English) const;
+    FString Forecast(bool English) const;
+    bool Endless() const {return Card>=1&&Card<=3;}
+    int32 Entry() const {return 1000+Card+8*(Seed&0x7fffff);}
+    FHideoutCost Pay(bool Bonus) const;
+};
+
+USTRUCT()
+struct FTDRunPlan : public FTDOffer
+{
+    GENERATED_BODY()
+    UPROPERTY() FTDRunRules Draft;
+    UPROPERTY() TArray<FTDOffer> Offers;
+    UPROPERTY() double Departed=-1.;
+    UPROPERTY() bool Failed=false;
+    UPROPERTY() int32 Rescues=0;
+    UPROPERTY() int32 Deaths=0;
+    UPROPERTY() int32 Loot=0;
+    bool Expired(double Time) const {return Limit>0&&Departed>=0.&&Time-Departed>=Limit;}
+    FHideoutCost Settlement(bool Bonus) const;
+};
+
 UCLASS()
 class TINYDISASTER_API ATinyState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(Replicated) FTDRunPlan RunPlan;
     UPROPERTY(Replicated) uint8 Fitted=0;
     UPROPERTY(Replicated) FString Order;
     UPROPERTY(Replicated) uint8 Tuned=0;
@@ -89,7 +139,7 @@ public:
     UPROPERTY(Replicated) TObjectPtr<ATinyCharacter> RescueCargo;
     UPROPERTY(Replicated) bool BonusDone=false;
     UPROPERTY(Replicated) FVector BonusSpot=FVector::ZeroVector;
-    const TCHAR* RouteTitle(bool English) const {return Title(Route,English);}
+    const TCHAR* RouteTitle(bool English) const {return RunPlan.Card?RunPlan.Title(English):Title(Route,English);}
     const TCHAR* Hint(bool English) const;
     const TCHAR* BonusText(bool English) const;
     bool CanFile() const;
@@ -148,6 +198,9 @@ public:
     bool AcceptPart(ATinyItem* Item,ATinyCharacter* Hero);
     void StartExpedition();
     void ChooseRoute(uint8 NewRoute);
+    bool ChooseCard(uint8 Card,int32 ExpectedEntry=0);
+    bool ConfigureRun(uint8 Index);
+    void RefreshOffers();
     bool Deposit(ATinyCharacter* Hero);
     void CheckParts();
     void InputPulse(ATinyCharacter* Hero,int Key);
@@ -160,6 +213,9 @@ private:
     FString Ticket;
     void Mark(uint8 Bits, ATinyCharacter* Hero);
     void ClearObjectives();
+    void BeginRun(uint8 NewRoute,const FTDOffer& Offer);
+    bool CheckDeadline();
+    int32 OfferSignature=INDEX_NONE;
     void StartLeg();
     void SpawnScout();
     void TickRescue();

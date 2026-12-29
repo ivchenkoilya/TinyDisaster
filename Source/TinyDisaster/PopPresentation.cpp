@@ -27,9 +27,12 @@ void ATinyController::GuideToggle()
 void ATinyController::Torch()
 {
     auto* H=Cast<ATinyCharacter>(GetPawn());
-    if(!H||Screen||InIntro())return;
-    const int Id=H->Pack->WorkingSlot(2);
-    if(Id!=INDEX_NONE)H->Pack->ServerUse(Id,2);
+    if(!H||(Screen&&Screen!=4)||InIntro())return;
+    const int Slot=Screen==4&&H->Pack->Flashlight(H->Pack->At(Selection))?Selection:H->Pack->LampSlot();
+    if(Slot==INDEX_NONE)return;
+    if(Screen==4)H->Pack->ServerBattery(false,H->Pack->Spares,Slot,false);
+    else if(!H->Pack->HealthAt(Slot))H->Pack->ServerBattery(false,H->Pack->Spares,Slot,true);
+    else H->Pack->ServerUse(Slot,H->Pack->At(Slot));
 }
 bool ATinyController::TryPulse(int Index)
 {
@@ -228,6 +231,9 @@ void ATinyController::UpdatePresentation(float Dt)
         UGameplayStatics::PlaySound2D(this,TinyAudio::Find(TEXT("HouseRumble")),.16f,.70f);
     }
     Risk=FMath::FInterpTo(Risk,T<MusicUntil?1.f:0.f,Dt,Threat?2.4f:.55f);
-    if(IsValid(Theme))Theme->SetVolumeMultiplier(Title?.39f:InIntro()?.08f:.27f*(1.f-Risk)+.001f);
-    if(IsValid(Pulse))Pulse->SetVolumeMultiplier(InIntro()?.001f:.36f*Risk+.001f);
+    // Fade across the threshold, preserving the warm score under the sofa.
+    const double Distance=FBox(FVector(-3540,-6020,0),FVector(-1800,-4710,430)).ComputeSquaredDistanceToPoint(Pos);
+    const float Outside=Lf?Lf->Night()*FMath::SmoothStep(0.f,870.f,float(FMath::Sqrt(Distance))):0.f;
+    if(IsValid(Theme))Theme->SetVolumeMultiplier(Title?.39f:InIntro()?.08f:.27f*(1.f-Risk)*(1.f-Outside)+.001f);
+    if(IsValid(Pulse))Pulse->SetVolumeMultiplier(InIntro()?.001f:.36f*Risk*(1.f-.89f*Outside)+.001f);
 }

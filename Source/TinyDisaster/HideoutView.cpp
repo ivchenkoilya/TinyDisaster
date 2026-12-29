@@ -31,7 +31,7 @@ void ATinyController::HideoutTick()
     auto* S=GetWorld()->GetGameState<ATinyState>();
     if(!ShelterScene)ShelterScene=GetWorld()->SpawnActor<AHideoutScene>();
     int Medals=FMath::CountBits(uint32(Profile->Personal.Medals)&7);
-    int Code=S->BaseLevel*1000+S->StoryStep*10+Medals;
+    int Code=S->BaseLevel*1000+S->StoryStep*10+Medals+10000*(Profile->Personal.Collection&63);
     if(ShelterScene&&LastShelter!=Code)
     {
         LastShelter=Code;
@@ -83,7 +83,7 @@ void ATinyController::Pick(int32 Code)
         if(Option.Action==EBench::Collect){PinnedSite=Option.Value;ResumePlay();return;}
         const auto* S=GetWorld()->GetGameState<ATinyState>();
         ServerTrade(Page,Option.Id,Profile->Personal.Revision,S->StoryStep+10*S->BaseLevel);
-        if(Option.Action==EBench::Mission)ResumePlay();
+        if(Option.Action==EBench::Mission||Option.Action==EBench::Card)ResumePlay();
         return;
     }
     else return;
@@ -91,7 +91,7 @@ void ATinyController::Pick(int32 Code)
 }
 void ATinyController::UpdatePreview(const FBenchEntry& Entry)
 {
-    if(!FApp::CanEverRender()||!ShelterScene)return;
+    if(!FApp::CanEverRender()||!ShelterScene||(Entry.Action==EBench::Card&&Entry.Value<4))return;
     const FVector Center(0,0,-6500);
     const double Now=FPlatformTime::Seconds();
     if(!Display)
@@ -165,10 +165,15 @@ void ATinyController::UpdatePreview(const FBenchEntry& Entry)
         else
         {
             UStaticMesh* Mesh=nullptr;
-            if(I>=28&&I<=33)
+            if(I>=27&&I<=39)
             {
-                const TCHAR* Name=UFieldPack::Spec(I-20).Asset;
+                const TCHAR* Name=UFieldPack::Spec(I==27?int(UFieldPack::DryCell):I-20).Asset;
                 Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Gear/SM_%s.SM_%s"),Name,Name));
+            }
+            else if(I>=23&&I<=25)
+            {
+                const TCHAR* Items[]={TEXT("Chip"),TEXT("Button"),TEXT("Marble")};
+                Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Props/%s.%s"),Items[I-23],Items[I-23]));
             }
             else if(I>=10&&I<18)Mesh=AHideoutScene::StationMesh(I-10);
             else

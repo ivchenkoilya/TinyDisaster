@@ -1,6 +1,7 @@
 #include "HouseLife.h"
 #include "ResidentKitchen.h"
 #include "KitchenLife.h"
+#include "PopDevices.h"
 #include "DisasterManager.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
@@ -43,9 +44,15 @@ void UHouseLife::Plan(uint8 Routine)
     // position. A night visit is quieter and shorter than a working day.
     const bool Late=Night()>.46f;
     const bool Lamps=Routine==1||Routine==2||Night()>.55f;
-    auto Lighting=[&](){if(Lamps){Go(WallSwitch);Pause(10,180,1.65f);Go(Lobby);}};
+    // Approach the real switch when the room is dark. A late visitor
+    // also turns off the light on departure if it was already on at dusk.
+    const bool AlreadyLit=Devices.IsValid()&&Devices->LightOn;
+    auto Lighting=[&](bool Leaving)
+    {
+        if(Lamps&&(!Late||Leaving||!AlreadyLit)){Go(WallSwitch);Pause(10,180,1.65f);Go(Lobby);}
+    };
     Go(Handle,1,2750.f);Pause(14,0,1.65f);
-    Go(Threshold,1,2220.f);Go(Lobby);Lighting();Go(Hall);
+    Go(Threshold,1,2220.f);Go(Lobby);Lighting(false);Go(Hall);
     const bool Clean=Routine==3,Rest=Routine==0||Routine==2,FullTour=Routine==5;
     auto Work=[&]()
     {
@@ -113,7 +120,7 @@ void UHouseLife::Plan(uint8 Routine)
         if(Books&&!Before)Read();
     }
     if(Desk&&!WorkFirst)Work();
-    Go(Hall);Go(Lobby);Lighting();Go(Threshold);Go(Home::Door);
+    Go(Hall);Go(Lobby);Lighting(true);Go(Threshold);Go(Home::Door);
     Pause(0,180,1.28f); // stay behind the leaf until it has shut
     UE_LOG(LogTemp,Display,TEXT("TD routine plan=%d nodes=%d"),Routine,Visits.Num());
 }
@@ -188,7 +195,8 @@ void UHouseLife::Resident(double T)
         uint8 Type=uint8(Jobs[Slot]);
         if(NoiseUntil>T&&LastRoutine!=4)Type=4;
         const uint8 Mission=GetWorld()->GetGameState<ATinyState>()->Mission;
-        if(!Meal&&!Scripted&&Mission!=6&&T<QuietUntil)return;
+        if(!Meal&&!Scripted&&Mission!=6&&(T<QuietUntil||!MayEscalate()))return;
+        if(!Meal&&!Scripted&&Robot()->Phase!=EDisasterPhase::Docked)return;
         AttentionUntil=0.;
         if(Mission==7)Type=3;
         if(Mission==8)Type=5;
@@ -248,7 +256,7 @@ void UHouseLife::Resident(double T)
         StopMeal();
         OwnerTrip=FHomeTrip();
         const bool Contact=GetWorld()->GetGameState<ATinyState>()->Mission==6;
-        NextVisit=T+(Contact?FMath::FRandRange(20.f,38.f):FMath::FRandRange(46.f,99.f));
+        NextVisit=T+(Contact?FMath::FRandRange(20.f,38.f):FMath::FRandRange(46.f,99.f)/EventRate);
         DoorUntil=0.;
         Sync();return;
     }

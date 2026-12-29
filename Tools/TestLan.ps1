@@ -1,5 +1,6 @@
 param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest,
-    [switch]$Pop, [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost, [switch]$Contracts, [switch]$Energy)
+    [switch]$Pop, [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost, [switch]$Contracts, [switch]$Energy, [switch]$Night)
+if($Night -and ($Energy -or $Contracts -or $Pop -or $House -or $Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -Night as a standalone scenario'}
 if($Energy -and ($Contracts -or $Pop -or $House -or $Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -Energy as a standalone scenario'}
 if($Pop -and $House){throw 'Choose Pop or House'}
 if(($House -or $Pop) -and ($Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -House as a standalone scenario'}
@@ -43,10 +44,14 @@ try {
         $Log=Join-Path $Out "$RunId-$I.log"
         $Records+=$Log
         $Line=$Prefix+$Url+' -game -TDLan -nosound -nullrhi -unattended -NoLiveCoding -NoCrashDialog -NoSplash -NoShaderCompile -NoP4 -multihome=127.0.0.1 -port='+$Port+' -ModelContextProtocolPort='+(39700+$I)+' -ExecCmds="t.MaxFPS 45" -abslog="'+$Log+'"'
+        if(!$Expedition -and !$Guest -and !$Reconnect -and !$Pop -and !$House -and !$Survivors -and !$Contracts -and !$Energy -and !$Night){
+            $Line+=" -TDPlayers=$($Clients+1)"
+        }
         if($RenderHost -and $I -eq 0){
             $Line=$Line.Replace('-nullrhi','-RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -TDMedium').Replace('-NoShaderCompile','')
         }
         if($FileCache -and $Prefix){$Line+=' "-ddc=(InstalledEnginePak,InstalledLocal)"'}
+        if($Night){$Line=$Line.Replace('-TDLan',"-TDNight -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($Expedition){$Line=$Line.Replace('-TDLan','-TDNetTest')}
         if($Survivors){$Line=$Line.Replace('-TDLan',"-TDTeamGear -TDPlay -TDPlayers=$($Clients+1)")}
         if($Pop){$Line=$Line.Replace('-TDLan',"-TDPop -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
@@ -102,7 +107,17 @@ if($Voice){
     if($Senders -ne 1 -or @($Listeners | Sort-Object -Unique).Count -ne $Clients){throw 'Incorrect number of unique senders or listeners'}
     Write-Host "TD voice synthetic signal verified at $Clients listeners"
 }
-if($Pop){
+if($Night){
+    $Plans=foreach($Log in $Records){
+        if(Select-String -LiteralPath $Log -Pattern 'TD night FAIL|Fatal error|Ensure condition failed' -Quiet){throw "After Dark failure in $Log"}
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD night PASS seat=(\d+)' | Select-Object -Last 1
+        $Match=Select-String -LiteralPath $Log -Pattern 'TD night agreed seat=(\d+) (.*)' | Select-Object -Last 1
+        if(!$Pass -or !$Match -or $Pass.Matches[0].Groups[1].Value -ne $Match.Matches[0].Groups[1].Value){throw "Incomplete After Dark check in $Log"}
+        Write-Host $Match.Line
+        [pscustomobject]@{Seat=$Match.Matches[0].Groups[1].Value;Plan=$Match.Matches[0].Groups[2].Value}
+    }
+    if(@($Plans.Plan|Sort-Object -Unique).Count -ne 1 -or (($Plans.Seat|Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Mismatch in replicated night state or roster'}
+}elseif($Pop){
     $Seats=foreach($Log in $Records){
         if(Select-String -LiteralPath $Log -Pattern 'TD pop FAIL|Fatal error|Ensure condition failed' -Quiet){throw "Pop failure in $Log"}
         $Pass=Select-String -LiteralPath $Log -Pattern 'TD pop PASS seat=(\d+) players=(\d+) seen=7 rewards=1' | Select-Object -Last 1
@@ -178,6 +193,7 @@ if($Pop){
         $Seat
     }
     if($Vacated -ne 1 -or ($Seats|Sort-Object -Unique).Count -ne 4){throw 'Duplicate or missing player'}
+    if(!(Select-String -LiteralPath $Records[0] -Pattern 'TD reconnect lamp=1 charge=59 spares=1' -Quiet)){throw 'Replacement power inventory not verified'}
     Write-Host 'TD reconnect validated four seats, one chip, one dropped nut, no refilled kit and two deliveries'
 }elseif($Expedition){
     if(!(Select-String -Path $Records[0] -Pattern 'TD net rescue helper=1 freedSeat=0' -Quiet)){throw 'Rescue failed'}

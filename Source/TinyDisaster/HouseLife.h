@@ -16,6 +16,9 @@ class UMaterialInstanceDynamic;
 class FResidentVisual;
 class FCatVisual;
 
+enum class ESunPhase : uint8 { Dawn, Morning, Day, Evening, Twilight, Night };
+enum class EPressure : uint8 { Calm, Rising, Danger, Peak, Rest };
+
 UENUM()
 enum class EHouseEvent : uint8 { Quiet, Wind, Falling, Cleaning, Alert, Blackout };
 
@@ -61,6 +64,14 @@ public:
     void BreakHold(ATinyCharacter* Hero,int Key);
     UPROPERTY(Replicated) uint8 PawSeed=0;
     float Night() const;
+    ESunPhase PhaseOfDay() const;
+    float Illumination(FVector P) const;
+    float FootNoise(const ATinyCharacter* Hero) const;
+    bool ClearSight(FVector A,FVector B,const ATinyCharacter* Target=nullptr) const;
+    bool MayEscalate() const;
+    float Pace() const {return EventRate;}
+    bool InRecovery() const {return Pressure==EPressure::Rest;}
+    bool Peak() const {return Pressure==EPressure::Peak;}
     int MinutesOfDay() const;
     float Awareness(const ATinyCharacter* Hero,bool bCat) const;
     // One byte per observer for each seat. The server retains the unquantised values.
@@ -155,7 +166,19 @@ private:
     FAttention Attention[4];
     double LastObservation=-1.,NextCuriosity=0.;
     TWeakObjectPtr<ATinyCharacter> CatFocus;
-    float CycleSeconds() const;
+    float SolarMinute() const;
+    void Direct(const ATinyState* State,double T);
+    void NightSound(double T,float Dark);
+    float EventRate=1.f,Stress=0.f;
+    double NextSample=0.,NextCreak=0.,RecoveryEnd=0.,NextDecoy=0.;
+    EPressure Pressure=EPressure::Calm;
+    bool bNeedsBreak=false,bHadIncident=false,bPreferenceUsed=false;
+    float LastGold=-1.f;
+    UPROPERTY(Transient) TArray<TObjectPtr<class USpotLightComponent>> StreetLights;
+    UPROPERTY(Transient) TObjectPtr<UPointLightComponent> MonitorLight;
+    UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Adaptation;
+    UPROPERTY(Transient) TArray<TObjectPtr<UAudioComponent>> NightLoops;
+    bool bStreet=false,bBreathing=false;
     void SetCat(uint8 Pose,const FVector& Target,float Duration,float Yaw);
     void ReleaseHold(double T);
     void StartHandHold(ATinyCharacter* Hero,double T);

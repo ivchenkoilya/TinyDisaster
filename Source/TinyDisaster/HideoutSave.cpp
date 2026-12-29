@@ -1,4 +1,7 @@
 #include "TinyMode.h"
+#include "AfterDarkRuns.h"
+#include "DisasterManager.h"
+#include "HouseLife.h"
 #include "TinyController.h"
 #include "TinyItem.h"
 #include "Sound/SoundBase.h"
@@ -13,6 +16,7 @@ void FExplorerRecord::Normalize()
     Tiers.SetNumZeroed(UFieldPack::ToolCount);
     Dress.SetNumZeroed(4);
     Materials.SetNumZeroed(UFieldPack::ToolCount);
+    Spares=FMath::Min<uint8>(Spares,UFieldPack::SpareLimit);
     for(auto& Value:Tiers)Value=FMath::Min<uint8>(2,Value);
     for(auto& Value:Dress)Value=FMath::Min<uint8>(2,Value);
     Crumbs=FMath::Max(0,Crumbs);
@@ -33,11 +37,12 @@ FString UExpeditionProfile::Slot()
         TEXT("TDGear"),TEXT("TDChaos"),TEXT("TDLan"),TEXT("TDNetTest"),TEXT("TDShowcase"),TEXT("TDShots"),
         TEXT("TDPerf"),TEXT("TDVacuum"),TEXT("TDFooting"),TEXT("TDSmoke"),TEXT("TDHideout"),
         TEXT("TDGearLab"),TEXT("TDContracts"),TEXT("TDEnergy"),TEXT("TDOrders"),TEXT("TDHomeNet"),
-        TEXT("TDKitchen"),TEXT("TDKitchenCook"),TEXT("TDKitchenTransit"),TEXT("TDKitchenNet")})
+        TEXT("TDKitchen"),TEXT("TDKitchenCook"),TEXT("TDKitchenTransit"),TEXT("TDKitchenNet"),
+        TEXT("TDRunChecks"),TEXT("TDFauna"),TEXT("TDNight"),TEXT("TDNightGear")})
         if(FParse::Param(FCommandLine::Get(),Check))
             return FString::Printf(TEXT("TD_Test_%u"),FPlatformProcess::GetCurrentProcessId());
 #endif
-    return TEXT("TinyExplorer_KitchenChaos");
+    return TEXT("TinyExplorer_AfterDark");
 }
 void UExpeditionProfile::Apply(const FExplorerRecord& R)
 {
@@ -48,13 +53,13 @@ void UExpeditionProfile::Apply(const FExplorerRecord& R)
 }
 void UExpeditionProfile::Migrate()
 {
-    if(Version>3)
+    if(Version>4)
     {
         // Unknown saves must stay on disk untouched. Keep read-only UI
         // indexes valid even when later versions use a longer chapter list.
         bReadOnly=true;
         Personal.Normalize();
-        Chapter=FMath::Min<uint8>(Chapter,11);
+        Chapter=FMath::Min<uint8>(Chapter,16);
         Shelter=FMath::Clamp(Shelter,1,3);
         return;
     }
@@ -77,17 +82,19 @@ void UExpeditionProfile::Migrate()
     if(!WorldKey.IsValid())WorldKey=FGuid::NewGuid();
     // Older slots could only have completed chapter one. A stray byte must
     // never grant a power module during migration.
-    Chapter=FMath::Min<uint8>(Chapter,Version<3?6:11);
-    Version=3;
+    Chapter=FMath::Min<uint8>(Chapter,Version<3?6:Version==3?11:16);
+    Version=4;
     Shelter=FMath::Clamp(Shelter,1,3);
     Personal.Normalize();
+    Personal.Calendar(AfterDark::Today());
     Apply(Personal);
 }
 UExpeditionProfile* UExpeditionProfile::Open(UObject* Outer)
 {
     FString Source=Slot();
     if(!UGameplayStatics::DoesSaveGameExist(Source,0)&&!Source.StartsWith(TEXT("TD_Test_")))
-        Source=UGameplayStatics::DoesSaveGameExist(TEXT("TinyExplorer_Hideout"),0)?
+        Source=UGameplayStatics::DoesSaveGameExist(TEXT("TinyExplorer_KitchenChaos"),0)?
+            TEXT("TinyExplorer_KitchenChaos"):UGameplayStatics::DoesSaveGameExist(TEXT("TinyExplorer_Hideout"),0)?
             TEXT("TinyExplorer_Hideout"):TEXT("TinyExplorer_01");
     bool Exists=UGameplayStatics::DoesSaveGameExist(Source,0);
 #if !UE_BUILD_SHIPPING
@@ -130,6 +137,7 @@ void ATinyController::ServerIdentify_Implementation(FGuid Key)
         Profile=NewObject<UExpeditionProfile>(this);
         auto& Card=Book->Visitors.FindOrAdd(Key);
         Card.Normalize();
+        Card.Calendar(AfterDark::Today());
         Profile->Apply(Card);
     }
     else Profile=Book;
@@ -145,6 +153,7 @@ void ATinyController::RefreshGear(bool Restore)
     const auto& R=Profile->Personal;
     P->Configure(R.Tiers,R.Dress[0],R.Dress[1],R.Dress[2],R.Dress[3]);
     if(!Restore)return;
+    P->Spares=R.Spares;
     if(GetNetMode()==NM_Standalone)
     {
         P->Restore(R.Kit,R.Condition);
@@ -163,7 +172,10 @@ void ATinyController::StorePack(const TArray<uint8>& Items,const TArray<uint8>& 
     auto& Wear=Local?R.Condition:R.SharedCondition;
     TArray<uint8> Clean=Items;
     for(auto& Id:Clean)if(Id==7)Id=0;
-    if(Stored==Clean&&Wear==Health)return;
+    const auto* Hero=Cast<ATinyCharacter>(GetPawn());
+    const uint8 Pocket=Hero&&Hero->Pack?Hero->Pack->Spares:R.Spares;
+    if(Stored==Clean&&Wear==Health&&R.Spares==Pocket)return;
+    R.Spares=Pocket;
     Stored=MoveTemp(Clean);
     Wear=Health;
     if(!bTransacting)CommitRecord(0);
@@ -225,13 +237,30 @@ void ATinyMode::RewardExpedition(ATinyCharacter* Hero)
     PaidRound=S->Round;
     if(S->Route==ATinyState::Electronics&&S->StoryStep==2)S->StoryStep=3;
     if(S->Route==ATinyState::EnergyModule&&S->StoryStep==8)S->StoryStep=9;
-    const auto Pay=Hideout::Payout(S->Route,S->BonusDone);
+    auto& Plan=S->RunPlan;
+    if(Plan.Card==4&&S->StoryStep==12)S->StoryStep=13;
+    const auto* Danger=ADisasterManager::Find(GetWorld());
+    const bool NightJob=Plan.Card==1&&Danger&&Danger->Life&&Danger->Life->Night()>.62f;
+    if(NightJob&&!Plan.Deaths)Plan.Loot|=16;
+    if(Plan.Endless()&&Plan.Difficulty==2&&S->BonusDone)Plan.Loot|=32;
+    const auto Pay=Plan.Settlement(S->BonusDone);
     for(const auto& Entry:Seats)
         if(auto* C=Cast<ATinyController>(Entry.Key.Get());C&&C->Visitor.IsValid()&&C->Profile)
         {
             auto& R=C->Profile->Personal;
             R.Crumbs+=Pay.Crumbs; R.Scrap+=Pay.Scrap; R.Core+=Pay.Core; R.XP+=Pay.XP;
-            ++R.Runs; R.Routes|=1<<S->Route;
+            ++R.Runs;
+            if(Plan.Endless())++R.EndlessRuns;
+            R.Routes|=1<<(Plan.Card?Plan.Main:S->Route);
+            R.LastFinds=Plan.Loot&~R.Collection;
+            R.Collection|=Plan.Loot;
+            if(R.Collection&16)R.Paint|=1<<11;
+            R.Tally(AfterDark::Jobs);
+            if(Plan.Rescues)R.Tally(AfterDark::Rescue);
+            if(Plan.Loot&1)R.Tally(AfterDark::Rare);
+            if(Plan.Loot&4)R.Tally(AfterDark::Blackout);
+            if(NightJob)R.Tally(AfterDark::Night);
+            if(Plan.Grade()>=1)R.Tally(AfterDark::Difficult);
             if(!R.Best||S->FinishSeconds<R.Best)R.Best=S->FinishSeconds;
             C->CommitRecord(1);
         }

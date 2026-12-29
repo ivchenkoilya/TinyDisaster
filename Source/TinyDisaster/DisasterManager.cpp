@@ -294,7 +294,7 @@ void ADisasterManager::ReturnToDock()
     while(!Passengers.IsEmpty())Release(Passengers.Num()-1);
     if(FVector::DistSquared2D(Destination,Vacuum::Bay)<4.)
     {
-        Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(163.f,255.f));
+        Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(163.f,255.f)/Life->Pace());
         return;
     }
     // Reverse only the segments actually traversed. Line-of-sight shortcuts
@@ -324,7 +324,7 @@ void ADisasterManager::Drive(float Dt)
         Destination=Vacuum::Bay;
         SetActorLocationAndRotation(Destination,FRotator(0,Heading,0));
         if(FMath::Abs(FMath::FindDeltaAngleDegrees(Heading,-90.f))<1.f)
-            Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(163.f,255.f));
+            Enter(EDisasterPhase::Docked,bQuick?120.f:FMath::FRandRange(163.f,255.f)/Life->Pace());
         return;
     }
     FVector Delta=Path[Leg]-Destination;
@@ -663,7 +663,7 @@ void ADisasterManager::Tick(float Dt)
             const auto* Rules=GetWorld()->GetAuthGameMode<ATinyMode>();
             if(!Rules||Rules->IsTitle()||!State||State->bLobby)return;
             bActive=true;
-            Enter(EDisasterPhase::Docked,bQuick?2.f:FMath::FRandRange(142.f,248.f));
+            Enter(EDisasterPhase::Docked,bQuick?2.f:FMath::FRandRange(142.f,248.f)/Life->Pace());
         }
         if(Phase==EDisasterPhase::Docked&&Remaining()<=0.f&&Life->PermitVacuum()&&State&&State->Mission!=7&&State->Mission!=8&&State->Mission!=9)
             StartWarning(bQuick?3.f:5.f);

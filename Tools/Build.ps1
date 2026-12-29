@@ -27,7 +27,7 @@ try{
     }
     if($Package){
         if(!$Archive){
-            $OutputName=if($Shipping){'KitchenChaos'}else{'Release'}
+            $OutputName=if($Shipping){'AfterDark'}else{'Release'}
             $Archive=Join-Path (Split-Path $Project) "Saved\$OutputName"
         }
         $Extra=if($Shipping){@('-nodebuginfo','-prereqs')}else{@()}

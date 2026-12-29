@@ -38,6 +38,9 @@ void TinyAudio::At(AActor* Source,const TCHAR* Clip,float Volume,float Pitch,flo
             Settings.bSpatialize=true;
             Settings.AttenuationShapeExtents=FVector(355,0,0);
             Settings.FalloffDistance=2100;
+            Settings.bEnableOcclusion=true;
+            Settings.OcclusionLowPassFilterFrequency=1450.f;
+            Settings.OcclusionVolumeAttenuation=.37f;
             Settings.bEnableReverbSend=true;
             Settings.ReverbWetLevelMax=.18f;
             Cached=Falloff;

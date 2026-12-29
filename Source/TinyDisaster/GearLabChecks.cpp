@@ -166,7 +166,7 @@ void ATinyController::CheckGearLab(float Dt)
         }
         const auto Before=Pack->Cells;
         Pack->Restore({8,9,10,11,12,255});
-        if(Pack->Cells!=Before||Pack->Supply(14)){Fail(TEXT("invalid tool accepted"));return;}
+        if(Pack->Cells!=Before||Pack->Supply(UFieldPack::ToolCount)){Fail(TEXT("invalid tool accepted"));return;}
         Pack->ServerUse(3,11);
         Pack->Scorch(4.f);
         Pack->ServerMove(3,6,11);
@@ -247,7 +247,104 @@ void ATinyController::CheckGearLab(float Dt)
         if(!Target->IsDown()||FVector::Dist2D(Target->GetActorLocation(),Hero->GetActorLocation())>420.)
         {Fail(TEXT("casualty tow"));return;}
         Target->Destroy();
-        UE_LOG(LogTemp,Display,TEXT("TD gearlab PASS grades=3 slots=8 condition repair supply healing pads save wardrobe lamp hook kitchen=6 paddle=%d lifeline"),Samples);
+        Hero->Recover(true);
+        break;
+    }
+    case 17:
+    {
+        auto& Record=Profile->Personal;
+        const auto* State=GetWorld()->GetGameState<ATinyState>();
+        if(!State||!State->AtBase(Hero->GetActorLocation())||Pack->Spares!=2){Fail(TEXT("cell pocket"));return;}
+        Record.Crumbs=2400;Record.Scrap=200;Record.XP=1200;Record.Core=12;
+        Pack->Restore({0,0,0,0,0,0});
+        CommitRecord(0);
+        const auto Trade=[&](int Station,int Id){
+            ServerTrade(Station,Id,Record.Revision,State->StoryStep+10*State->BaseLevel);
+        };
+        for(int Id=UFieldPack::Searchlight;Id<UFieldPack::DryCell;++Id)
+        {
+            if(!Pack->Icons[Id]){Fail(TEXT("night gear icon"));return;}
+            if(Id%2){Trade(2,200+Id);Trade(0,220+Id);}
+            else Trade(1,320+Id);
+            Trade(1,300+Id);Trade(0,300+Id);
+            if(Pack->At(Id-UFieldPack::Searchlight)!=Id||Pack->Rank(Id)!=2||Record.Materials[Id])
+            {Fail(TEXT("night kit purchase / crafting"));return;}
+        }
+        Trade(1,359);
+        if(Pack->Spares!=3||!Pack->Icons[UFieldPack::DryCell]){Fail(TEXT("buy battery"));return;}
+        Inventory();SetPause(false);Selection=1;
+        break;
+    }
+    case 18:
+        Shot(TEXT("NightPack.png"));
+        break;
+    case 19:
+    {
+        ResumePlay();
+        Hero->SetActorLocationAndRotation(FVector(-4400,-1120,105),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+        Move->StopMovementImmediately();
+        Move->SetMovementMode(MOVE_Falling);
+        SetControlRotation(FRotator::ZeroRotator);
+        Torch();
+        if(!Pack->bLight||Pack->BeamRange()!=5240){Fail(TEXT("searchlight"));return;}
+        auto* Run=GetWorld()->GetGameState<ATinyState>();
+        const auto Mask=Run->DeliveredMask;
+        Run->DeliveredMask=7;
+        Pack->DrainBattery(600.f,1.f);
+        Run->DeliveredMask=Mask;
+        if(!Pack->bLight||Pack->LampCharge()!=100){Fail(TEXT("depleted on reward screen"));return;}
+        Pack->DrainBattery(451.f,1.f);
+        if(Pack->LampCharge()>10||Pack->BeamPower()>=1.f||Pack->BeamPower()<=0.f){Fail(TEXT("low voltage"));return;}
+        Pack->DrainBattery(50.f,1.f);
+        if(Pack->bLight||Pack->LampCharge()||Pack->BeamPower()!=0.f){Fail(TEXT("cutoff"));return;}
+        break;
+    }
+    case 20:
+        Torch();
+        Pack->ServerBattery(false,3,0,true);
+        if(!Pack->bLight||Pack->LampCharge()!=100||Pack->Spares!=2){Fail(TEXT("cell replacement"));return;}
+        break;
+    case 21:
+    {
+        Pack->ServerUse(4,UFieldPack::Shell);
+        const float Hit=Pack->Absorb(25.f);
+        UE_LOG(LogTemp,Display,TEXT("TD gearlab armor active=%d rank=%d damage=%.3f left=%d"),int(Pack->IsFitted(4)),Pack->Rank(UFieldPack::Shell),Hit,Pack->HealthAt(4));
+        if(!Pack->IsFitted(4)||!FMath::IsNearlyEqual(Hit,15.f,UE_KINDA_SMALL_NUMBER)||Pack->HealthAt(4)!=80)
+        {Fail(TEXT("plating"));return;}
+        break;
+    }
+    case 22:
+        Pack->ServerUse(5,UFieldPack::Felt);
+        Pack->ServerMove(5,6,UFieldPack::Felt);
+        if(!Pack->IsFitted(6)||!FMath::IsNearlyEqual(Pack->StealthFactor(),.35f,UE_KINDA_SMALL_NUMBER))
+        {Fail(TEXT("felt"));return;}
+        break;
+    case 23:
+        Pack->ServerUse(1,UFieldPack::Lantern);
+        if(Pack->HealthAt(1)!=75||UFieldPack::AreaLight(GetWorld(),Hero->GetActorLocation())<.5f)
+        {Fail(TEXT("lantern"));return;}
+        break;
+    case 24:
+        SetControlRotation(FRotator(0,90,0));
+        Pack->ServerUse(2,UFieldPack::Beacon);
+        if(Pack->HealthAt(2)!=80){Fail(TEXT("beacon"));return;}
+        break;
+    case 25:
+    {
+        SetControlRotation(FRotator::ZeroRotator);
+        Pack->ServerUse(3,UFieldPack::Rattle);
+        FVector Source;
+        if(Pack->HealthAt(3)!=66||!UFieldPack::Decoy(GetWorld(),Hero->GetActorLocation(),Source))
+        {Fail(TEXT("lure"));return;}
+        auto* Disk=UExpeditionProfile::Open(this);
+        if(!Disk||Disk->Personal.Spares!=2||Disk->Personal.Kit!=Pack->Cells||Disk->Personal.Condition!=Pack->Condition)
+        {Fail(TEXT("night persistence"));return;}
+        int Lounge=0,Kitchen=0;
+        for(TActorIterator<AFieldDrop> It(GetWorld());It;++It)
+            if(It->Kind==UFieldPack::DryCell){if(It->GetActorLocation().X< -34220.)++Kitchen;else ++Lounge;}
+        if(!Lounge||!Kitchen){Fail(TEXT("battery sites"));return;}
+        UE_LOG(LogTemp,Display,TEXT("TD nightgear PASS spares=2 field=%d+%d recharge cutoff armor felt lantern beacon lure"),Lounge,Kitchen);
+        UE_LOG(LogTemp,Display,TEXT("TD gearlab PASS grades=3 slots=8 condition repair supply healing pads save wardrobe lamp hook kitchen=6 paddle=%d lifeline night=6"),Samples);
         TestStep=-1;
         FPlatformMisc::RequestExit(false);
         return;

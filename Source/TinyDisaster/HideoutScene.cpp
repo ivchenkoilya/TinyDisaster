@@ -1,5 +1,6 @@
 #include "HideoutScene.h"
 #include "TinyMode.h"
+#include "TinyController.h"
 #include "TinyItem.h"
 #include "Sound/SoundBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -110,6 +111,28 @@ void AHideoutScene::BeginPlay()
         const FVector Hook=FRotator(0,Case.Yaw,0).RotateVector(FVector((I-1)*73.,43.,71.)*Case.Scale);
         Medals.Add(Part(TEXT("Badge"),Case.Origin+Hook,Case.Yaw,Case.Scale));
     }
+    // Four additional pieces rest on the existing cabinet top. Their
+    // collision stays off and the scale fits each original mesh's bounds.
+    const TCHAR* Keepsakes[]={TEXT("/Game/Props/Chip.Chip"),TEXT("/Game/Props/Button.Button"),
+        TEXT("/Game/Props/Marble.Marble"),TEXT("/Game/Hideout/SM_Badge.SM_Badge")};
+    for(int32 I=0;I<4;++I)
+    {
+        auto* Item=NewObject<UStaticMeshComponent>(this);
+        Item->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Item->SetCastShadow(false);
+        Item->SetCullDistance(3600.f);
+        FVector At=Case.Origin+FRotator(0,Case.Yaw,0).RotateVector(FVector((I-1.5)*56.,26.,126.)*Case.Scale);
+        if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,Keepsakes[I]))
+        {
+            Item->SetStaticMesh(Mesh);
+            const auto Bounds=Mesh->GetBounds();
+            const double Scale=19./FMath::Max(1.,double(Bounds.SphereRadius));
+            At.Z+=Scale*(Bounds.BoxExtent.Z-Bounds.Origin.Z);
+            Item->SetRelativeScale3D(FVector(Scale));
+        }
+        Attach(Item,At,Case.Yaw);
+        Medals.Add(Item);
+    }
     Loupe=Part(TEXT("Loupe"),{-3176,-5798,207.5},-131.f,.70f);
     Switchgear=Part(TEXT("Switchgear"),{-2690,-5492,355},0.f,.86f);
     // Hang the lighting rail from the sofa lining, clear of the older
@@ -168,10 +191,15 @@ void AHideoutScene::BeginPlay()
 void AHideoutScene::Present(int32 BaseLevel,int32 StoryStep,int32 TrophyCount)
 {
     Tier=BaseLevel;
+    if(Chapter!=StoryStep)bPulseHeard=false;
     Chapter=StoryStep;
     Accomplishments=TrophyCount;
     if(!Gimbal)return;
-    for(int32 I=0;I<Medals.Num();++I)Medals[I]->SetVisibility(I<TrophyCount);
+    const auto* OwnerPC=Cast<ATinyController>(GetWorld()->GetFirstPlayerController());
+    const int32 Collection=OwnerPC&&OwnerPC->Profile?OwnerPC->Profile->Personal.Collection:0;
+    const int32 Bits[]={1,2,4,32};
+    for(int32 I=0;I<Medals.Num();++I)
+        Medals[I]->SetVisibility(I<3?I<TrophyCount:(Collection&Bits[I-3])!=0);
     Loupe->SetVisibility(Tier>=2);
     ReadingLight->SetVisibility(Tier>=2);
     Switchgear->SetVisibility(Tier>=3,true);
@@ -212,8 +240,20 @@ void AHideoutScene::Tick(float DeltaSeconds)
     }
     const float Growth=FMath::SmoothStep(.4f,1.8f,Age);
     const float Pulse=FMath::SmoothStep(0.f,.4f,Age)*(1.f-FMath::SmoothStep(.5f,2.1f,Age));
+    // The powered ring oscillates after the reference test. The
+    // counter holds two divisions for 0.8 seconds before the echo arrives.
+    float Diameter=1.f+2.f*Growth;
+    if(Chapter>=12)
+    {
+        Diameter=3.f-.38f*Pulse*FMath::Abs(FMath::Sin(Age*11.f));
+        if(Chapter>=15)
+        {
+            Diameter=3.f-FMath::SmoothStep(.15f,.7f,Age)+.5f*FMath::SmoothStep(1.5f,1.95f,Age);
+            PulseLight->SetLightColor(Age<1.5f?FLinearColor(.12f,1.f,.75f):FLinearColor(1.f,.32f,.11f));
+        }
+    }
     Gimbal->SetRelativeRotation(FRotator(20.*T+360.*Growth,0.,0.));
     SampleGear->SetRelativeRotation(FRotator(0.,0.,90.));
-    SampleGear->SetRelativeScale3D(FVector(SampleScale*(1.f+2.f*Growth)/3.f));
+    SampleGear->SetRelativeScale3D(FVector(SampleScale*Diameter/3.f));
     PulseLight->SetIntensity(1.2f+4.6f*Pulse);
 }

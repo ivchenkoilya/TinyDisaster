@@ -23,6 +23,23 @@ void ATinyController::CheckPlay(float Dt)
     if(!(bSmoke||bShots||bLan||bFoot||bFraming))return;
     auto* Hero=Cast<ATinyCharacter>(GetPawn());
     if(!Hero)return;
+    // Start the pickup sequence only once the slowest client has loaded
+    // the level and sent its identity. Use the replicated lobby transition
+    // as a common start signal. Slow launches cannot miss the hold interval.
+    if(bLan&&TestStep==0)
+    {
+        auto* State=GetWorld()->GetGameState<ATinyState>();
+        if(!State)return;
+        if(State->bLobby&&HasAuthority())
+        {
+            int Expected=4,Ready=0;
+            FParse::Value(FCommandLine::Get(),TEXT("TDPlayers="),Expected);
+            for(FConstPlayerControllerIterator It=GetWorld()->GetPlayerControllerIterator();It;++It)
+                if(auto* PC=Cast<ATinyController>(It->Get());PC&&PC->Visitor.IsValid()&&PC->GetPawn())++Ready;
+            if(Ready==Expected)LaunchRoom();
+        }
+        if(State->bLobby||State->StartedAt<=0.)return;
+    }
     TimeInGame+=Dt;
     const auto Trace=[&]()
     {
@@ -86,7 +103,7 @@ void ATinyController::CheckPlay(float Dt)
         if(TimeInGame>2+TestStep*2)
         {
             Trace();
-            if(TestStep==4 && IsRoomHost()){LaunchRoom();FaceCell();}
+            if(TestStep==4 && IsRoomHost())FaceCell();
             if(TestStep==5 && HasAuthority())Hero->Interact();
             if(TestStep==7 && HasAuthority())Hero->ServerRelease(true);
             if((TestStep==8 && !HasAuthority())||TestStep==11)FPlatformMisc::RequestExit(false);

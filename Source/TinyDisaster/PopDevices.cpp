@@ -1,5 +1,6 @@
 #include "PopDevices.h"
 #include "HouseLife.h"
+#include "KitchenLife.h"
 #include "DisasterManager.h"
 #include "TinyMode.h"
 #include "TinyCharacter.h"
@@ -119,6 +120,8 @@ FVector APopDevices::KeyPoint(TCHAR Ch)
     const int I=Studio::Index(FChar::ToUpper(Ch));
     return I==INDEX_NONE?Studio::Board:Studio::Position(I);
 }
+// A second rocker above the floor control on the kitchen side of the jamb.
+static const FVector PendantPoint(-34695,-3510,5260);
 FVector APopDevices::SwitchPoint(){return {-34138,2270,5260};}
 FVector APopDevices::BookPoint(int Index){return {-10640.+168.*Index,6300,3815};}
 void APopDevices::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -219,6 +222,8 @@ void APopDevices::BeginPlay()
     Attach(HallLamp,{-39000,4500,5910});
     Mesh(TEXT("SwitchFrame"),SwitchPoint()-FVector(62,0,0));
     Rocker=Mesh(TEXT("Rocker"),SwitchPoint());
+    Mesh(TEXT("SwitchFrame"),PendantPoint+FVector(62,0,0),FRotator(0,180,0));
+    PendantSwitch=Mesh(TEXT("Rocker"),PendantPoint,FRotator(0,180,0));
     Handset=Mesh(TEXT("Remote"),Studio::Remote);
     Button=Mesh(TEXT("Button"),Studio::Remote+Studio::Power);
     for(int I=0;I<3;++I)
@@ -341,7 +346,7 @@ void APopDevices::Sense(UHouseLife* Life,double Time)
         LastRound=State->Round;
         Code.Reset();Document.Reset();
         KeyMask=Contact=0;DisplayUntil=ButtonUntil=0.;
-        LastPose=255;LightOn=true;TVOn=false;
+        LastPose=255;LightOn=Life->Night()<.5f;TVOn=false;
         bTouched=bSwitch=false;
         ForceNetUpdate();
     }
@@ -362,8 +367,19 @@ void APopDevices::Sense(UHouseLife* Life,double Time)
     }
     if(Phase>.4f&&V.Pose==10&&!bSwitch)
     {
-        LightOn=!LightOn;
-        Life->Cue(8,SwitchPoint());
+        if(V.To.X<-34500.)
+        {
+            if(auto* Galley=UKitchenLife::Find(GetWorld()))
+            {
+                Galley->Set(EKitchenDevice::Lamp,!Galley->On(EKitchenDevice::Lamp));
+                Life->Cue(8,PendantPoint);
+            }
+        }
+        else
+        {
+            LightOn=!LightOn;
+            Life->Cue(8,SwitchPoint());
+        }
         bSwitch=true;
         ForceNetUpdate();
     }
@@ -512,6 +528,9 @@ void APopDevices::Render(UHouseLife* Life,double Time,float Delta)
     const bool Awake=Monitor(Time)&&Power;
     if(Awake!=bAwake||LastDocument!=Document||LastCode!=Code)RefreshDisplay(Awake);
 
+    const auto* Galley=UKitchenLife::Find(GetWorld());
+    const bool PendantOn=Galley&&Galley->On(EKitchenDevice::Lamp);
+    PendantSwitch->SetRelativeRotation(FRotator(FMath::FInterpTo(float(PendantSwitch->GetRelativeRotation().Pitch),PendantOn?8.f:-8.f,Delta,18.f),180,0));
     Rocker->SetRelativeRotation(FRotator(FMath::FInterpTo(float(Rocker->GetRelativeRotation().Pitch),LightOn?8.f:-8.f,Delta,18.f),0,0));
     const FVector Pos=FMath::Lerp(Studio::Remote,Studio::RemoteGrip,Lift)+FVector(0,0,145.*FMath::Sin(Lift*UE_PI));
     const FRotator R(-5.*Lift,-16.*Lift,-9.*Lift);
@@ -542,7 +561,15 @@ void APopDevices::Render(UHouseLife* Life,double Time,float Delta)
         GripAxis=R.Quaternion()*FRotationMatrix::MakeFromXY(FVector(0,1,0),FVector(0,0,-1)).ToQuat();
         Influence=float(FMath::SmoothStep(.0,.5,AgeInPose)*FMath::SmoothStep(0.,.42,Remaining));
     }
-    else if(Pose==10){RH=SwitchPoint()+FVector(38,0,LightOn?-55:55);Influence=1.f;}
+    else if(Pose==10)
+    {
+        const bool InKitchen=V.To.X<-34500.;
+        const float Travel=FMath::SmoothStep(.24,.43,A)*(1.-FMath::SmoothStep(.54,.72,A));
+        const float Offset=FMath::Lerp(155.f,36.f,Travel);
+        RH=InKitchen?PendantPoint+FVector(-Offset,0,PendantOn?-55:55):
+            SwitchPoint()+FVector(Offset,0,LightOn?-55:55);
+        Influence=1.f;
+    }
     else if(Reading)
     {
         const auto& Book=Volumes[Pose-11]->GetRelativeTransform();

@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Light.h"
@@ -26,6 +27,11 @@
 
 namespace HouseArt
 {
+    static float GoldenHour(float M)
+    {
+        return FMath::SmoothStep(995.f,1115.f,M)*(1.f-FMath::SmoothStep(1115.f,1240.f,M))+
+            .67f*FMath::SmoothStep(300.f,395.f,M)*(1.f-FMath::SmoothStep(395.f,555.f,M));
+    }
     constexpr int Count=3;
     const FVector Home[]={{-7930,-3700,0},{1270,-1900,1354},{-3010,-5370,1640}};
     const FVector Away[]={{-6660,-2880,0},{1410,-510,1354},{-1030,-5360,1640}};
@@ -186,6 +192,47 @@ void UHouseLife::SetupRoom()
     DeviceLight->SetIntensity(0);
     DeviceLight->SetCastShadows(false);
     Attach(DeviceLight,HouseArt::TV,FRotator::ZeroRotator);
+    DeviceLight->SetIntensityUnits(ELightUnits::Candelas);
+    DeviceLight->SetSourceRadius(625.f);
+    DeviceLight->SetAttenuationRadius(9100.f);
+    DeviceLight->SetWorldLocation(HouseArt::TV-FVector(0,485,0));
+    MonitorLight=NewObject<UPointLightComponent>(GetOwner());
+    MonitorLight->SetCastShadows(false);
+    MonitorLight->SetLightColor(FLinearColor(.41f,.78f,1.f));
+    MonitorLight->SetIntensityUnits(ELightUnits::Candelas);
+    MonitorLight->SetSourceRadius(280.f);
+    MonitorLight->SetAttenuationRadius(3900.f);
+    MonitorLight->SetIntensity(0);
+    Attach(MonitorLight,HouseArt::Laptop-FVector(0,420,0),FRotator::ZeroRotator);
+    // A small local diffuse bounce approximates eye adaptation near the
+    // explorer. It never enters the AI light model or paints a distant target.
+    Adaptation=NewObject<UPointLightComponent>(GetOwner());
+    Adaptation->SetIntensityUnits(ELightUnits::Candelas);
+    Adaptation->SetAttenuationRadius(610.f);
+    Adaptation->SetSourceRadius(93.f);
+    Adaptation->SetCastShadows(false);
+    Adaptation->SetSpecularScale(0.f);
+    Adaptation->SetIntensity(0.f);
+    Attach(Adaptation,FVector::ZeroVector,FRotator::ZeroRotator);
+    // Narrow sodium spill comes from the street side of the window. Its
+    // specular lobe slides across the lacquer as the player moves.
+    auto Street=[&](FVector Source,FRotator Aim)
+    {
+        auto* C=NewObject<USpotLightComponent>(GetOwner());
+        C->SetIntensityUnits(ELightUnits::Candelas);
+        C->SetLightColor(FLinearColor(1.f,.44f,.145f));
+        C->SetInnerConeAngle(9.f);
+        C->SetOuterConeAngle(27.f);
+        C->SetAttenuationRadius(13800.f);
+        C->SetSourceRadius(185.f);
+        C->SetIntensity(0.f);
+        C->SetCastShadows(true);
+        Attach(C,Source,Aim);
+        StreetLights.Add(C);
+    };
+    Street({5940,1520,4320},{-27,-148,0});
+    Street({-19840,-7330,4570},{-32,67,0});
+    Street({-44900,540,4690},{-29,-63,0});
     for(TActorIterator<ALight> It(GetWorld());It;++It)
     {
         auto* L=It->GetLightComponent();
@@ -209,6 +256,10 @@ void UHouseLife::SetupRoom()
         A->bAutoActivate=false;
         A->bOverrideAttenuation=true;
         A->AttenuationOverrides.bSpatialize=true;
+        A->AttenuationOverrides.bEnableOcclusion=true;
+        A->AttenuationOverrides.OcclusionVolumeAttenuation=.34f;
+        A->AttenuationOverrides.OcclusionLowPassFilterFrequency=1030.f;
+        A->AttenuationOverrides.OcclusionInterpolationTime=.24f;
         A->AttenuationOverrides.AttenuationShapeExtents=FVector(820,0,0);
         A->AttenuationOverrides.FalloffDistance=Radius;
         A->SetSound(TinyAudio::Find(Key));
@@ -217,6 +268,10 @@ void UHouseLife::SetupRoom()
     };
     FanSound=Loop(TEXT("FanLoop"),Rotor->GetComponentLocation(),16700);
     Purr=Loop(TEXT("CatPurr"),Bengal->GetComponentLocation(),5400);
+    NightLoops.Add(Loop(TEXT("NightStreet"),{5850,-920,3840},18000));
+    NightLoops.Add(Loop(TEXT("NightStreet"),{-18200,-7130,4070},15500));
+    NightLoops.Add(Loop(TEXT("NightStreet"),{-43000,320,4490},15000));
+    NightLoops.Add(Loop(TEXT("NightBreath"),Person->GetComponentLocation(),11000));
 }
 void UHouseLife::DressWindow(UStaticMeshComponent* Surface)
 {
@@ -263,23 +318,32 @@ void UHouseLife::SetLights(float Amount,float Dusk,bool bPower)
     // Window light survives a mains outage. Only the warm lamps respond to
     // the wall switch, and the battery-powered workbench is independent.
     const float Mains=bPower?1.f-Amount:0.f;
-    const float Moon=FMath::Max(.064f,(1.f-.743f*Dusk)*(1.f-.65f*Amount));
+    const float Gold=HouseArt::GoldenHour(SolarMinute());
+    const float Moon=FMath::Lerp(1.f,.237f,Dusk)*(1.f-.34f*Gold);
+    const float Fill=FMath::Lerp(1.f,.115f,Dusk)*(1.f-.47f*Gold)*(1.f-.62f*Amount);
+    for(auto& C:StreetLights)C->SetIntensity(2980.f*FMath::SmoothStep(.46f,.93f,Dusk));
+    LastGold=Gold;
     for(const auto& Entry:Lights)
         if(auto* C=Entry.Key.Get())
         {
             const bool Sun=C->IsA<UDirectionalLightComponent>();
             const bool RoomLight=C->IsA<UPointLightComponent>();
-            const float Factor=RoomLight?Mains:Moon*(Sun?1.f-.48f*Dusk:1.f);
+            const auto P=C->GetComponentLocation();
+            const bool Window=!RoomLight&&(P.X>5500||P.Y<-7100);
+            const float Factor=RoomLight?Mains:(Sun?Moon*(1.f-.39f*Dusk):Window?Moon:Fill);
             C->SetIntensity(Entry.Value.Strength*Factor);
             if(!RoomLight)
-                C->SetLightColor(FMath::Lerp(Entry.Value.Color,FLinearColor(.36f,.55f,1.f),Dusk));
+            {
+                const FLinearColor Warm=FMath::Lerp(Entry.Value.Color,FLinearColor(1.f,.48f,.185f),Gold);
+                C->SetLightColor(FMath::Lerp(Warm,FLinearColor(.32f,.55f,1.f),Dusk));
+            }
         }
-    if(Sky.IsValid())Sky->GetLightComponent()->SetIntensity(SkyLevel*Moon);
+    if(Sky.IsValid())Sky->GetLightComponent()->SetIntensity(SkyLevel*Fill);
     if(Lamp)Lamp->SetVectorParameterValue(TEXT("Glow"),FLinearColor(22.f,14.f,7.6f)*Mains);
     if(Outside)
     {
         Outside->SetVectorParameterValue(TEXT("SkyTint"),FMath::Lerp(
-            FLinearColor(2.85f,2.85f,2.85f),FLinearColor(.041f,.104f,.25f),Dusk));
+            FLinearColor(2.85f,2.85f-1.23f*Gold,2.85f-2.1f*Gold),FLinearColor(.058f,.155f,.36f),Dusk));
         Outside->SetVectorParameterValue(TEXT("Haze"),FMath::Lerp(
             FLinearColor(.08f,.08f,.08f),FLinearColor(.008f,.022f,.055f),Dusk));
     }
@@ -293,6 +357,7 @@ void UHouseLife::EndPlay(const EEndPlayReason::Type Reason)
     if(ShadeApplied>0.f||LastNight>0.f||!bLamps)SetLights(0.f,0.f,true);
     if(Veil)Veil->SetScalarParameterValue(TEXT("Breeze"),0);
     if(Drape)Drape->SetScalarParameterValue(TEXT("Breeze"),0);
+    for(auto& A:NightLoops)if(A)A->Stop();
     if(Purr)Purr->Stop();
     if(FanSound)FanSound->Stop();
     Super::EndPlay(Reason);
@@ -356,7 +421,8 @@ void UHouseLife::Visuals(float Dt,double T)
     Darkness=FMath::FInterpConstantTo(Darkness,Dark,Dt,Dark>0?4.1f:1.25f);
     const float Dusk=bPreviewNight?1.f:Night();
     const bool bPower=!Devices.IsValid()||Devices->LightOn;
-    if(bPower!=bLamps||FMath::Abs(Darkness-ShadeApplied)>.045f||
+    const float Gold=HouseArt::GoldenHour(SolarMinute());
+    if(FMath::Abs(Gold-LastGold)>.005f||bPower!=bLamps||FMath::Abs(Darkness-ShadeApplied)>.045f||
         (Darkness==Dark&&Darkness!=ShadeApplied)||FMath::Abs(Dusk-LastNight)>.004f||
         ((Dusk==0.f||Dusk==1.f)&&Dusk!=LastNight))SetLights(Darkness,Dusk,bPower);
     auto Place=[this,Dt,T](USceneComponent* Root,const FHomeTrip& V)
@@ -484,13 +550,46 @@ void UHouseLife::Visuals(float Dt,double T)
             Broadcast->SetScalarParameterValue(TEXT("SecondReel"),Frame>=112?1.f:0.f);
         }
     }
-    if(PC||TV)
+    if(TV||DeviceLight->Intensity>0)
+        DeviceLight->SetIntensity(TV?1620.f*(1.f+.072f*FMath::Sin(T*4.)):0.f);
+    if(PC||MonitorLight->Intensity>0)MonitorLight->SetIntensity(PC?410.f:0.f);
+    if(auto* Local=UGameplayStatics::GetPlayerPawn(this,0);Local&&Dusk>.04f&&!bInMenu)
     {
-        DeviceLight->SetWorldLocation(PC?HouseArt::Laptop:HouseArt::TV-FVector(0,485,0));
-        DeviceLight->SetAttenuationRadius(PC?3350.f:9900.f);
-        DeviceLight->SetIntensity((PC?580.f:2020.f)*(1.f+.072f*FMath::Sin(T*4.)));
+        const FVector P=Local->GetActorLocation();
+        const bool Inside=ATinyState::AtBase(P);
+        Adaptation->SetLightColor(Inside?FLinearColor(1.f,.61f,.34f):FLinearColor(.43f,.65f,1.f));
+        Adaptation->SetWorldLocation(P+FVector(0,0,158)-Local->GetActorForwardVector()*134);
+        Adaptation->SetIntensity((Inside?2.65f:1.24f)*Dusk);
     }
-    else if(DeviceLight->Intensity>0)DeviceLight->SetIntensity(0);
+    else if(Adaptation->Intensity>0.f)Adaptation->SetIntensity(0.f);
+    NightSound(T,Dusk);
+}
+void UHouseLife::NightSound(double T,float Dark)
+{
+    const bool Street=Dark>.28f;
+    if(Street!=bStreet)
+    {
+        bStreet=Street;
+        for(int I=0;I<3;++I)
+        {
+            if(Street)NightLoops[I]->FadeIn(6.f,.23f,I*10.f);
+            else NightLoops[I]->FadeOut(6.f,0.f);
+        }
+    }
+    const bool Breathe=Present()&&!bInMenu;
+    auto* Breath=NightLoops[3].Get();
+    if(Breathe!=bBreathing)
+    {
+        bBreathing=Breathe;
+        if(Breathe)Breath->FadeIn(1.1f,.25f,FMath::FRandRange(0.f,12.f));
+        else Breath->FadeOut(.65f,0.f);
+    }
+    if(Breathe)
+    {
+        const bool Seated=(OwnerTrip.Pose>=2&&OwnerTrip.Pose<=4)||KitchenVisit::Seated(OwnerTrip.Pose);
+        Breath->SetWorldLocation(OwnerTrip.Point(T)+FVector(0,0,Seated?3980.:5300.));
+        Breath->SetVolumeMultiplier(.48f+.39f*Dark);
+    }
 }
 void UHouseLife::Cue_Implementation(uint8 Index,FVector_NetQuantize Point)
 {
@@ -508,6 +607,9 @@ void UHouseLife::Cue_Implementation(uint8 Index,FVector_NetQuantize Point)
         Att->Attenuation.bSpatialize=true;
         Att->Attenuation.AttenuationShapeExtents=FVector(1700,0,0);
         Att->Attenuation.FalloffDistance=Index<=2||Index==9?42800.f:14600.f;
+        Att->Attenuation.bEnableOcclusion=true;
+        Att->Attenuation.OcclusionLowPassFilterFrequency=1350.f;
+        Att->Attenuation.OcclusionVolumeAttenuation=.36f;
         Att->Attenuation.bEnableReverbSend=true;
         Att->Attenuation.ReverbWetLevelMax=.24f;
         Cache=Att;

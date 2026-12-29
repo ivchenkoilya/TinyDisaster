@@ -11,7 +11,17 @@ namespace TDContracts
         bool bCanClimb=false;
         bool bHasLamp=false;
         bool bAdvanced=false;
+        bool bSling=false;
+        bool bCold=false;
+        bool bRaft=false;
+        bool bPockets=false;
+        int32 Signature() const
+        {
+            return Count|(bCanClimb<<3)|(bHasLamp<<4)|(bAdvanced<<5)|(bSling<<6)|(bCold<<7)|(bRaft<<8)|(bPockets<<9);
+        }
     };
+
+    FCrew ReadCrew(UWorld* World);
 
     struct FLengths
     {

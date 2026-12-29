@@ -1,4 +1,4 @@
-TINY DISASTER   /   KITCHEN CHAOS   /   0.8.0
+TINY DISASTER   /   AFTER DARK   /   0.9.0
 Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
 
 
@@ -13,6 +13,14 @@ Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 Кнопка «Маршрут» переключает контракты. По умолчанию выбран сюжетный
 «Обратный импульс». Для короткой вылазки выберите «Первый контакт».
 Нажмите «Одиночная игра» или создайте комнату.
+
+НОЧНАЯ ВЫЛАЗКА
+
+Откройте доску через Q под диваном. Установите сложность, затем примите
+первый из трёх предложенных заказов. Фонарик включается на F. Для замены
+и передачи батареек откройте рюкзак на Tab. Присядьте на Ctrl и замрите,
+если заметили движение у паутины. От таракана поможет луч фонарика.
+В настройках можно упростить вид пауков. Подробности в Docs/AfterDark.md.
 
 УБЕЖИЩЕ И ГЛАВА 01
 
@@ -128,8 +136,8 @@ Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Вы
 
 КАК ИЗБЕЖАТЬ ОПАСНОСТИ
 
-Часы слева вверху показывают местное время. День с 06:00 до 20:00 занимает
-десять реальных минут. Ночь до 06:00 длится пять минут. Вентилятор сносит
+Часы слева вверху показывают местное время. Сутки занимают 32 минуты.
+Ночь длится с 21:00 до 05:00. Вентилятор сносит
 парашют. На земле присядьте за укрытием, чтобы переждать порыв.
 
 У часов на стене и в интерфейсе одно время. Наступите на кнопку
@@ -172,6 +180,13 @@ Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 Select EN and click Route to cycle through contracts. Return Pulse is the
 default story. For a shorter trip, choose First Contact. Select Play solo
 or host a room.
+
+NIGHT JOBS
+
+Open the board through Q under the sofa. Set difficulty and take the first
+of three offers. Press F for light. Open Tab to replace or share cells.
+Crouch with Ctrl and stand still near webs. Aim light at a roach to repel it.
+Simplify spider visuals in Settings. See Docs/AfterDark.md.
 
 THE HIDEOUT AND CHAPTER 01
 
@@ -280,8 +295,8 @@ the server’s inventory.
 
 DANGER
 
-The clock at the top left shows local time. Daylight from 06:00 to 20:00 takes
-ten real minutes. Night until 06:00 lasts five. Gusts can catch your parachute.
+The clock at the top left shows local time. Each day lasts 32 real minutes.
+Night runs from 21:00 to 05:00. Gusts can catch your parachute.
 On the ground, crouch behind cover to wait out the wind.
 
 The wall clock and HUD show the same time. When the remote is free, step on

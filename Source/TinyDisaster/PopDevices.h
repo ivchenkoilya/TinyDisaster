@@ -44,6 +44,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Display;
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Legends;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Rocker;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> PendantSwitch;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Handset;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Button;
     UPROPERTY(Transient) TObjectPtr<UBoxComponent> HandsetBody;

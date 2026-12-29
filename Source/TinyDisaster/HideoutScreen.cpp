@@ -121,9 +121,29 @@ void ATinyHUD::DrawHideout(ATinyController* PC,ATinyCharacter* Hero)
     Box(562,156,686,562,Panel);
     Box(583,174,644,269,Ink);
     for(int I=0;I<=40;++I)Box(597+15.4f*I,185,1,I%5?5:11,I%5?Raised:Border);
-    if(PC->Preview&&PC->LastSample==E.Mesh)
+    const auto& Offers=State->RunPlan.Offers;
+    const bool Card=E.Action==EBench::Card&&Offers.IsValidIndex(E.Value-1);
+    if(Card)
+    {
+        const auto& Offer=Offers[E.Value-1];
+        Text(Offer.Name(),604,209,1.2f,Gold);
+        Text(Tr(TEXT("ПЛАН ВЫЛАЗКИ"),TEXT("ITINERARY")),856,209,1.09f,Muted,300);
+        for(int I=0;I<Offer.Steps.Num();++I)
+        {
+            const uint8 Op=Offer.Steps[I];
+            const float Y=246+30*I;
+            Box(610,Y+4,10,10,I==0?Gold:I+1==Offer.Steps.Num()?Mint:Border);
+            FString Stop=Op==ATinyState::Extraction?Tr(TEXT("Сдать отчёт в убежище"),TEXT("File report in shelter")):
+                Op==ATinyState::ReadMeter?Tr(TEXT("Сверить показания на столе"),TEXT("Read the table label")):
+                Op==ATinyState::AmbientProbe?(Offer.Main==ATinyState::KitchenChip?
+                    Tr(TEXT("Заменить реле на столешнице"),TEXT("Replace the relay on the counter")):
+                    Tr(TEXT("Замер на столешнице"),TEXT("Counter reading"))):FString(ATinyState::Title(Op,PC->bEnglish));
+            Text(Stop,638,Y,1.16f,Paper,548);
+        }
+    }
+    else if(PC->Preview&&PC->LastSample==E.Mesh)
         DrawTexture(PC->Preview,L+783*S,T+190*S,244*S,244*S,.037f,.037f,.926f,.926f,FLinearColor::White,BLEND_Additive);
-    Text(FString::Printf(TEXT("H   /   %02d"),Station+1),604,211,1.03f,Muted);
+    if(!Card)Text(FString::Printf(TEXT("H   /   %02d"),Station+1),604,211,1.03f,Muted);
     if(E.Mesh<10||E.Mesh>21)Text(TEXT("360°"),1160,397,1.04f,Gold);
     if(E.Action==EBench::Buy)
     {
@@ -142,8 +162,16 @@ void ATinyHUD::DrawHideout(ATinyController* PC,ATinyCharacter* Hero)
     Box(590,616,630,1,Border);
     const FString Price=E.Cost.Label();
     if(!Price.IsEmpty())Text(Price,590,628,1.17f,Gold,630);
-    static const TCHAR* Ru[]={TEXT(""),TEXT("Улучшить"),TEXT("Изготовить"),TEXT("Починить"),TEXT("Лечиться"),TEXT("Надеть"),TEXT("Расширить убежище"),TEXT("Сменить маршрут"),TEXT("Выполнить этап"),TEXT("Подготовить комплект"),TEXT("Разобрать"),TEXT("Отметить на карте"),TEXT("Купить")};
-    static const TCHAR* En[]={TEXT(""),TEXT("Upgrade"),TEXT("Craft"),TEXT("Repair"),TEXT("Treat"),TEXT("Equip"),TEXT("Expand shelter"),TEXT("Replace current route"),TEXT("Continue chapter"),TEXT("Prepare bundle"),TEXT("Recycle"),TEXT("Track landmark"),TEXT("Buy")};
+    if(Card)
+    {
+        const auto& Offer=Offers[E.Value-1];
+        const TCHAR* Bonuses[]={TEXT("Проверить связь"),TEXT("Калибровать маяк"),TEXT("Снять показания датчика")};
+        const TCHAR* Extras[]={TEXT("Check the radio"),TEXT("Calibrate the beacon"),TEXT("Read a field sensor")};
+        Text(Tr(TEXT("Бонус   /   "),TEXT("Optional   /   "))+Tr(Bonuses[Offer.Optional],Extras[Offer.Optional]),590,628,1.17f,Gold,630);
+    }
+    static const TCHAR* Ru[]={TEXT(""),TEXT("Улучшить"),TEXT("Изготовить"),TEXT("Починить"),TEXT("Лечиться"),TEXT("Надеть"),TEXT("Расширить убежище"),TEXT("Сменить маршрут"),TEXT("Выполнить этап"),TEXT("Подготовить комплект"),TEXT("Разобрать"),TEXT("Отметить на карте"),TEXT("Купить"),TEXT("Выбрать"),TEXT("Принять контракт"),TEXT("Забрать награду"),TEXT("Починить всё")};
+    static const TCHAR* En[]={TEXT(""),TEXT("Upgrade"),TEXT("Craft"),TEXT("Repair"),TEXT("Treat"),TEXT("Equip"),TEXT("Expand shelter"),TEXT("Replace current route"),TEXT("Continue chapter"),TEXT("Prepare bundle"),TEXT("Recycle"),TEXT("Track landmark"),TEXT("Buy"),TEXT("Select"),TEXT("Accept contract"),TEXT("Claim reward"),TEXT("Repair all")};
+    static_assert(UE_ARRAY_COUNT(Ru)==int(EBench::Service)+1&&UE_ARRAY_COUNT(En)==UE_ARRAY_COUNT(Ru));
     if(E.Enabled())
     {
         Box(589,658,631,47,Hit(100,589,658,631,47)?Paper:Gold);

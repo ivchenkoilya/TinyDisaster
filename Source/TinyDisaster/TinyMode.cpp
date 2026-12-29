@@ -1,4 +1,5 @@
 #include "TinyMode.h"
+#include "NightFauna.h"
 #include "HouseLife.h"
 #include "PopDevices.h"
 #include "FieldPack.h"
@@ -18,6 +19,7 @@
 void ATinyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ATinyState,RunPlan);
     DOREPLIFETIME(ATinyState,StoryStep);
     DOREPLIFETIME(ATinyState,SamplePulseAt);
     DOREPLIFETIME(ATinyState,BaseLevel);
@@ -181,6 +183,7 @@ void ATinyMode::BeginPlay()
             FVector(-27990,-6400,1810),FVector(-14340,-4920,2120)})
             AFieldDrop::Place(GetWorld(),4,Spot);
         StartExpedition();
+        GetWorld()->SpawnActor<ANightFauna>();
         GetWorldTimerManager().SetTimer(RecoveryTimer,this,&ATinyMode::CheckParts,2.f,true);
     }
 }

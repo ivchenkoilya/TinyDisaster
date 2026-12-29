@@ -10,7 +10,7 @@
 // can guide a search, never a hit through a wall or after the player dodges.
 bool UHouseLife::ClearReach(const FVector& From,const FVector& To,double Radius) const
 {
-    return !GetWorld()->SweepTestByObjectType(From,To,FQuat::Identity,
+    return ClearSight(From,To)&&!GetWorld()->SweepTestByObjectType(From,To,FQuat::Identity,
         FCollisionObjectQueryParams(ECC_WorldStatic),FCollisionShape::MakeSphere(Radius));
 }
 
@@ -145,7 +145,7 @@ bool UHouseLife::HuntResident(double T)
     }
     if(!bChasing)
     {
-        if(!Present()||!IsValid(Watched)||T<HumanRetry||Pinned||OwnerTrip.Pose==14||
+        if(!Present()||!IsValid(Watched)||T<HumanRetry||Pinned||OwnerTrip.Pose==10||OwnerTrip.Pose==14||
             KitchenVisit::Hallway(OwnerTrip.Point(T))||KitchenVisit::Serving(OwnerTrip.Pose)||
             DishStop==KitchenVisit::Held||Prey.Get()==Watched.Get()||
             Awareness(Watched,false)<1.f||!Suspect(Watched,false))return false;

@@ -1,12 +1,32 @@
-# TINY DISASTER · KITCHEN CHAOS
+# TINY DISASTER · AFTER DARK
 
-**0.8.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
+**0.9.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
 
 В лаборатории 04 вы впервые испытываете перенос на себе. Перегрузка меняет масштаб, и через мгновение вы уже в чужой гостиной. Ваш рост теперь пять сантиметров. Часть установки уцелела под диваном. Успеете вернуть остальные детали, пока кот занят катящейся монеткой?
 
 In Lab 04 you test the transporter on yourself. An overload changes your scale and drops you into a stranger’s living room, five centimetres tall. Part of the machine survives under the sofa. Can you get the rest back while the cat chases a rolling coin?
 
 [Начать игру](#ru) · [Quick start](#en) · [Маршруты / Routes](#routes) · [Управление / Controls](#controls) · [Сборка и тесты / Build and test](#build)
+
+## Ночная смена / Night shift
+
+В убежище нажмите **Q**, откройте доску и выберите «Бесконечные экспедиции / Ночь». Выберите сложность до принятия заказа. Фонарик на **F** отпугнёт таракана, но выдаст вас коту. Перед тем как выйти из-под дивана, проверьте запас батареек в рюкзаке на **Tab**. Упрощённый вид пауков доступен в настройках.
+
+Open **Q** at the shelter and select **Endless expeditions / Night** on the board. Set the difficulty before accepting. **F** scares off a roach but can draw the cat. Check spare cells in **Tab** before leaving the sofa. Simplified spider visuals are available in Settings.
+
+[Свет и угрозы / Field guide](Docs/AfterDark.md) · [Контракты и глава 03 / Jobs and chapter 03](Docs/AfterDarkContracts.md) · [Ночная экипировка / Equipment](Docs/NightGear.md) · [Проверки / Tests](TEST_REPORT.md)
+
+![После отбоя у окна / After lights out](Docs/AfterDark/DarkBeam.png)
+
+[Скриншоты After Dark / Screenshots](Docs/AfterDark/README.md) · [Замеры / Frame times](Docs/AfterDark/FrameTimes.csv)
+
+**Глава 03 · Первый эксперимент**
+
+Вернитесь в лабораторию с энергомодулем. Размер образца меняется, но счётчик импульсов даёт сбой. Снимите показания на кухне и соберите контроллер на верстаке. Проверьте журнал приёмника после повторного опыта.
+
+**Chapter 03 · The First Experiment**
+
+Return to the lab with the energy module. The sample changes size, but the pulse counter fails. Take readings in the kitchen, build a controller at the bench and read the receiver log after the next test.
 
 ![Вход на кухню / At the threshold](Docs/Kitchen/KitchenDoor.png)
 
@@ -45,7 +65,7 @@ Press **Q** under the sofa, inspect the converter in the laboratory and reconnec
 
 [Замах кота](Docs/Instinct/PawStrike.png) · [В руке жильца](Docs/Instinct/InHand.png) · [Телепрограмма](Docs/Instinct/Broadcast.png) · [Стенд](Docs/Instinct/Board.png) · [Пылесборник](Docs/Instinct/DustRun.png) · [Настройка управления](Docs/Instinct/Controls_RU.png)
 
-Распакуйте **TinyDisaster-0.8.0-KitchenChaos-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
+Распакуйте **TinyDisaster-0.9.0-AfterDark-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
 
 Выберите **RU**, затем кнопкой **Маршрут** выберите доступный контракт. Сюжетный «Обратный импульс» выбран по умолчанию. Для короткой вылазки подойдёт «Первый контакт». Нажмите **Одиночная игра** или соберите команду.
 
@@ -67,7 +87,7 @@ Press **Q** under the sofa, inspect the converter in the laboratory and reconnec
 <a id="en"></a>
 ## Quick start
 
-Extract **TinyDisaster-0.8.0-KitchenChaos-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
+Extract **TinyDisaster-0.9.0-AfterDark-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
 
 Select **EN** and click **Route** to cycle through available contracts. **Return Pulse** is the default story route. Try **First Contact** for a shorter trip. Choose **Play solo** or invite a crew.
 
@@ -115,9 +135,9 @@ Select **EN** and click **Route** to cycle through available contracts. **Return
 | Крепёж для базы · Shelter Supplies | Найдите запас гаек на кухне. | Find fasteners and deliver them to the shelter. |
 | Энергомодуль · Energy Module | Подберите схему питания и верните детали. | Select the circuit and retrieve the components. |
 
-Одиннадцать прежних маршрутов приносят по **120 CRUMBS, 6 SCRAP и 250 XP**. Часть заказов даёт ещё и CORE. Уровень убежища и глава принадлежат миру ведущего. Баланс, экипировка и гардероб закреплены за участником в этом мире. При первом запуске игра переносит прогресс из `TinyExplorer_Hideout` или, при его отсутствии, из `TinyExplorer_01` в `TinyExplorer_KitchenChaos`. Старые файлы сохраняются.
+Одиннадцать прежних маршрутов приносят по **120 CRUMBS, 6 SCRAP и 250 XP**. Часть заказов даёт ещё и CORE. Уровень убежища и глава принадлежат миру ведущего. Баланс, экипировка и гардероб закреплены за участником в этом мире. При первом запуске игра переносит прогресс в `TinyExplorer_AfterDark` из первого доступного слота в порядке `TinyExplorer_KitchenChaos`, `TinyExplorer_Hideout`, `TinyExplorer_01`. Старые файлы сохраняются.
 
-The eleven original routes each pay **120 CRUMBS, 6 SCRAP and 250 XP**. Some jobs also pay CORE. The host owns the shelter and chapter. Each explorer keeps their balance, equipment and clothing per host world. The new `TinyExplorer_KitchenChaos` slot imports `TinyExplorer_Hideout` or, if missing, `TinyExplorer_01`. Old saves stay intact.
+The eleven original routes each pay **120 CRUMBS, 6 SCRAP and 250 XP**. Some jobs also pay CORE. The host owns the shelter and chapter. Each explorer keeps their balance, equipment and clothing per host world. The new `TinyExplorer_AfterDark` slot imports the first available save among `TinyExplorer_KitchenChaos`, `TinyExplorer_Hideout` and `TinyExplorer_01`. Old saves stay intact.
 
 <a id="controls"></a>
 ## Управление / Controls
@@ -171,7 +191,7 @@ The starting kit weighs **1,130 / 1,500 g**. Select an item with the mouse or ar
 
 ![Жилец в гостиной / The resident in the living room](Docs/Instinct/TheGiant.png)
 
-**Время и маршруты.** Экспедиция начинается в 06:00. День до 20:00 занимает десять реальных минут, ночь до 06:00 ещё пять. Боковой выход из убежища ведёт под подлокотник. Смотрите под мебель, проходите между шторами, ищите пути на стол по книгам и картонным мосткам. На столе работают клавиши компьютера. Попробуйте также пульт и выключатель света.
+**Время и маршруты.** Обычный выход начинается в 06:00, время вылазки по карточке указано на доске. За 32 реальные минуты проходят сутки. С 21:00 до 05:00 длится ночь. Боковой выход из убежища ведёт под подлокотник. Смотрите под мебель, проходите между шторами, ищите пути на стол по книгам и картонным мосткам. На столе работают клавиши компьютера. Попробуйте также пульт и выключатель света.
 
 **Погоня.** Индикаторы справа вверху показывают, кто вас заметил. Жилец может встать с дивана и пойти за вами. Увидев «Замах!», шагните в сторону. Кот бьёт по месту, где вы стояли, и при попадании отбрасывает вас по дуге. После приземления сразу бегите к укрытию. Кот продолжает погоню, но вы успеете отбежать до следующего замаха. От руки жильца уклоняйтесь по сигналу «Уходи!». Бросьте монетку, чтобы отвлечь кота. Погасите фонарик и скройтесь из виду, пока вас ищут на последнем месте. На полу есть четыре сквозных укрытия из папок и коробок. Дождитесь отметки «В укрытии» и смените маршрут через второй выход.
 
@@ -181,7 +201,7 @@ The starting kit weighs **1,130 / 1,500 g**. Select an item with the mouse or ar
 
 **В гостиной.** Настенные часы и будильники показывают время экспедиции. Когда пульт свободен, наступите на кнопку питания, чтобы посмотреть на телевизоре «Альпийский экспресс». Короткая анимация создана для игры в Blender.
 
-**Time and routes.** Expeditions start at 06:00. Daylight lasts ten real minutes until 20:00, then night lasts five minutes until 06:00. Find the side exit under the armrest. Scout under furniture, slip through the curtains and use books and cardboard bridges to reach higher surfaces. Try the desk keyboard and light switch.
+**Time and routes.** Classic departures start at 06:00. Generated jobs use the time on the card. Each day lasts 32 real minutes, including night from 21:00 to 05:00. Find the side exit under the armrest. Scout under furniture, slip through the curtains and use books and cardboard bridges to reach higher surfaces. Try the desk keyboard and light switch.
 
 **Pursuit.** The indicators at the top right show who has spotted you. The resident can get up from the sofa to chase you. Sidestep when you see “Swipe!” The cat strikes the spot where you stood. If hit, you fly back in an arc. Run for cover as soon as you land. The cat keeps chasing but needs time to wind up again. Watch for “Dodge!” when the resident reaches for you. Throw a coin to distract the cat. Switch off your light and break line of sight while your pursuer searches your last known position. Look for four open-ended shelters made of folders and boxes on the floor. Wait for “In cover”, then slip out the other side.
 
@@ -215,6 +235,8 @@ git lfs fsck
 ./Tools/Play.ps1 -Scenarios TDKitchen,TDKitchenCook,TDKitchenTransit,TDEnergy,TDOrders -FileCache -Fixed -Uncapped
 ./Tools/TestKitchenLan.ps1 -FileCache -Clients 1 -Drain
 ./Tools/TestLan.ps1 -FileCache -Energy -Clients 3
+./Tools/Play.ps1 -Scenarios TDNight,TDFauna,TDRunChecks -FileCache -Render -Sound -Width 1920 -Height 1080
+./Tools/TestLan.ps1 -Night -Clients 3 -FileCache
 ./Tools/Play.ps1 -Scenarios TDHideout,TDGearLab,TDContracts -FileCache
 1..3 | ForEach-Object { ./Tools/TestLan.ps1 -Contracts -Clients $_ -FileCache }
 ~~~
@@ -236,7 +258,7 @@ git lfs fsck
 ./Tools/TestLan.ps1 -House -Clients 3
 ./Tools/TestLan.ps1 -Guest
 ./Tools/TestLan.ps1 -Expedition -Voice
-./Tools/Play.ps1 -Scenarios TDPerf -Render -Width 1920 -Height 1080 -Uncapped
+./Tools/Play.ps1 -Scenarios TDNightPerf,TDPerf -Render -Width 1920 -Height 1080 -Uncapped -FileCache
 ~~~
 
 Скрипты используют редактор или исполняемый файл **Development** через `-Game`. Голосовой тест использует тестовый сигнал. Для кадров нужен `-Render`. Журналы находятся в `Saved/Checks` и `Saved/LAN`, снимки в `Saved/Screenshots`. Если Zen недоступен, добавьте `-FileCache` при сборке и запуске проверок редактора.
@@ -250,9 +272,9 @@ The scripts use the editor by default or a **Development** executable supplied v
 python Tools/Release.py ./Saved/Distribution
 ~~~
 
-Сборка Shipping попадает в `Saved/KitchenChaos/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.8.0-KitchenChaos-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
+Сборка Shipping попадает в `Saved/AfterDark/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.9.0-AfterDark-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
 
-Shipping is staged in `Saved/KitchenChaos/Windows`. The release script creates `TinyDisaster-0.8.0-KitchenChaos-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
+Shipping is staged in `Saved/AfterDark/Windows`. The release script creates `TinyDisaster-0.9.0-AfterDark-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
 
 ## Документация / Documentation
 

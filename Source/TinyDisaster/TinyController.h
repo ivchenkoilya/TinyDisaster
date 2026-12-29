@@ -57,6 +57,9 @@ public:
     void HideoutTick();
     void UpdatePreview(const FBenchEntry& Entry);
     void CheckHideout(float Dt);
+    void CheckRuns(float Dt);
+    int32 BlackoutRound=INDEX_NONE;
+    double BlackoutEnd=-1.;
     void CheckGearLab(float Dt);
     void CheckKitchenLan(float Dt);
     void ContractCheck(float Dt);
@@ -64,6 +67,8 @@ public:
     uint8 SelectedMission=10;
     int32 Selection=0;
     bool bSaveError=false;
+    bool bSimpleSpider=false;
+    void CheckNight(float Dt);
     void Inventory();
     bool InIntro() const {return IntroLeft>0.f;}
     bool SkipIntro();

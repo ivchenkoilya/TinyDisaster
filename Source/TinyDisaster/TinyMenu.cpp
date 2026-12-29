@@ -306,6 +306,7 @@ namespace TDMenu
         int32 FrameLimit=1;
         float Fov=90.f,Volume=.8f,MousePercent=100.f;
         int32 Level=2;
+        bool SimpleSpider=false;
         int Dot=3, Tint=0;
         FString Address;
 
@@ -391,7 +392,7 @@ namespace TDMenu
                 + SHorizontalBox::Slot().FillWidth(1)
                 [ Label(L(TEXT("ЗАВЕРШЕНО ЭКСПЕДИЦИЙ  "),TEXT("EXPEDITIONS COMPLETED  "))+FString::Printf(TEXT("%02d"),Count),
                         10,Muted,TEXT("Bold"),80) ]
-                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.8.0"),10,Muted,TEXT("Bold"),90) ]
+                + SHorizontalBox::Slot().AutoWidth()[ Label(TEXT("V0.9.0"),10,Muted,TEXT("Bold"),90) ]
             ];
         }
 
@@ -399,7 +400,7 @@ namespace TDMenu
         {
             Row(SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
-                [ Label(Full?TEXT("KITCHEN CHAOS"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
+                [ Label(Full?TEXT("AFTER DARK"):TEXT("TINY DISASTER"),Full?14:12,Paper,TEXT("Bold"),200) ]
                 + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[ SNew(SSketch).Symbol(EMark::Scale) ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)
                 [ Label(L(TEXT("5 СМ"),TEXT("5 CM")),11,Ember,TEXT("Bold"),60) ],Full?9:0);
@@ -480,9 +481,12 @@ namespace TDMenu
             Option(L(TEXT("Цвет прицела"),TEXT("Reticle colour")),[this]()
                 {return Tint==1?L(TEXT("Коралл"),TEXT("Coral")):Tint==2?L(TEXT("Голубой"),TEXT("Sky blue")):L(TEXT("Белый"),TEXT("White"));},
                 Tint,0,2,1,[this](float V){Tint=FMath::RoundToInt(V);});
+            Option(L(TEXT("Упростить вид пауков"),TEXT("Simplify spiders")),[this]()
+                {return SimpleSpider?L(TEXT("Да"),TEXT("On")):L(TEXT("Нет"),TEXT("Off"));},
+                SimpleSpider?1.f:0.f,0,1,1,[this](float V){SimpleSpider=V>.5f;});
             Button(EMark::Check,L(TEXT("Применить"),TEXT("Apply")),[this](ATinyController& Owner)
                 {
-                    Owner.DotSize=Dot;Owner.DotColor=Tint;
+                    Owner.bSimpleSpider=SimpleSpider;Owner.DotSize=Dot;Owner.DotColor=Tint;
                     Owner.ApplyPreferences(Fov,Level,Volume,MousePercent*.00052f,FrameLimit);
                     Show(EPage::Main);
                 },true,32);
@@ -714,6 +718,7 @@ namespace TDMenu
                 Dot=C->DotSize;Tint=C->DotColor;
                 Fov=C->FOV;
                 FrameLimit=C->FrameLimitIndex;
+                SimpleSpider=C->bSimpleSpider;
                 Volume=C->MasterVolume;
                 MousePercent=FMath::RoundToFloat(C->Sensitivity*100.f/.052f);
                 Level=FMath::Clamp(C->QualityLevel,0,3);

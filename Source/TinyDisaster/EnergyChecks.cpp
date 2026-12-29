@@ -208,7 +208,7 @@ void ATinyController::CheckEnergy(float Dt)
         Old->Chapter=6;Old->Version=2;
         Old->Personal.Crumbs=117;Old->Personal.Tiers={0,2,1,0,0,0,1};
         Old->Migrate();Old->Migrate();
-        if(Old->Version!=3||Old->Chapter!=6||Old->Personal.Tiers[1]!=2||Old->Personal.Crumbs!=117)
+        if(Old->Version!=4||Old->Chapter!=6||Old->Personal.Tiers[1]!=2||Old->Personal.Crumbs!=117)
         {Fail(TEXT("0.7 profile migration"));return;}
         State->StoryStep=6;State->BaseLevel=2;
         CommitRecord(0);

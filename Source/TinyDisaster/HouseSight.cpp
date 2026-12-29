@@ -5,8 +5,78 @@
 #include "TinyCharacter.h"
 #include "TinyController.h"
 #include "FieldPack.h"
+#include "PopDevices.h"
+#include "KitchenLife.h"
+#include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+
+bool UHouseLife::ClearSight(FVector A,FVector B,const ATinyCharacter* Target) const
+{
+    // WorldStatic alone misses drawers, doors, luggage and movable furniture.
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(HouseSight),false,Target);
+    FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+    Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+    Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+    return !GetWorld()->LineTraceTestByObjectType(A,B,Objects,Query);
+}
+
+float UHouseLife::FootNoise(const ATinyCharacter* Hero) const
+{
+    if(!Hero||!Hero->CanAct())return 0.f;
+    const auto* Move=Hero->GetCharacterMovement();
+    if(!Move->IsMovingOnGround())return 0.f;
+    const FVector P=Hero->GetActorLocation();
+    const auto* Floor=Move->CurrentFloor.HitResult.GetComponent();
+    const bool Rug=P.Z<240&&((P.X>-2916&&P.X<3888&&P.Y>-4068&&P.Y<3744)
+        ||(P.X>-21014&&P.X<-15577&&P.Y>-6969&&P.Y<-2232)||ATinyState::AtBase(P));
+    const bool Soft=Rug||(P.Y<-5000&&P.X>-4300&&P.X<3600&&P.Z>1300);
+    const float Response=Floor&&Floor->IsSimulatingPhysics()?1.42f:Soft?.31f:
+        (UKitchenLife::Inside(P)&&P.Z<240?1.22f:1.f);
+    const float Stealth=Hero->Pack?Hero->Pack->StealthFactor():1.f;
+    return FMath::Min(1.35f,float(Hero->GetVelocity().Size2D()/520.)*Response*
+        (Hero->bIsCrouched?.34f:1.f)*Stealth*(Hero->Carry?1.15f:1.f));
+}
+
+float UHouseLife::Illumination(FVector P) const
+{
+    if(ATinyState::AtBase(P))return 1.f;
+    const float Dusk=Night();
+    const bool Power=!Active(EHouseEvent::Blackout);
+    const bool Kitchen=UKitchenLife::Inside(P);
+    const auto* Galley=Robot()->Kitchen.Get();
+    // Sample authored pools in world space. This works on a headless server
+    // and does not depend on effects quality, GPU readback or camera exposure.
+    float Light=.10f+.84f*(1.f-Dusk);
+    auto Pool=[&](FVector Source,double Radius,float Brightness)
+    {
+        const float A=1.f-float(FVector::DistSquared(P,Source)/(Radius*Radius));
+        if(A>0.f&&Brightness>0.f&&ClearSight(P,Source))Light+=Brightness*A*A;
+    };
+    if(Kitchen)
+    {
+        Pool({-43000,440,4900},13400,.32f*Dusk);
+        if(Power&&Galley->On(EKitchenDevice::Lamp))Pool({-43600,-2250,5680},10500,.74f);
+        if(Power&&Galley->On(EKitchenDevice::Fridge))Pool({-49900,-9740,3510},4700,.73f);
+        if(Power&&Galley->On(EKitchenDevice::Stove))Pool({-41200,-10680,3540},2400,.31f);
+    }
+    else
+    {
+        Pool({5950,0,5030},13000,.38f*Dusk);
+        Pool({-18360,-7200,4960},13100,.35f*Dusk);
+        if(Power&&Devices.IsValid())
+        {
+            if(Devices->LightOn)
+                for(const FVector Source:{FVector(5202,-6674,5310),FVector(-16092,6858,4536),
+                    FVector(-14472,-5544,4248),FVector(-9648,0,6984),FVector(-27468,0,6984)})
+                    Pool(Source,11600,.72f);
+            if(Devices->TVOn)Pool({299,6880,3654},9850,.52f);
+            if(Devices->Monitor(Now()))Pool({-18355,5610,3500},4060,.53f);
+        }
+    }
+    if(Sheltered(P))Light*=.22f;
+    return FMath::Min(1.f,Light+UFieldPack::AreaLight(GetWorld(),P));
+}
 
 float UHouseLife::Awareness(const ATinyCharacter* Hero,bool bCat) const
 {
@@ -65,8 +135,8 @@ void UHouseLife::Observe(double T)
     const FVector Nose=FRotator(0,Cat.Yaw,0).Vector();
     const FVector Eye=OwnerAt+FVector(0,0,Seated?4250.:5660.)+Facing*(Seated?825.:155.);
     const FVector Muzzle=CatAt+FVector(0,0,Cat.Pose==2?370.:740.)+Nose*380.;
-    const FCollisionObjectQueryParams Static(ECC_WorldStatic);
-    const float Light=Active(EHouseEvent::Blackout)?.32f:1.f-.48f*Night();
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    const float Vigilance=1.f+.14f*State->RunPlan.Risk;
     float HumanRank=0.f,CatRank=0.f;
     ATinyCharacter* Focus=nullptr;
     CatFocus.Reset();
@@ -88,8 +158,11 @@ void UHouseLife::Observe(double T)
         if(Record.Player.Get()!=*It){Record=FAttention{};Record.Player=*It;}
         const FVector P=It->GetActorLocation();
         const bool Exposed=ExposedPlayer(*It,T);
-        const float LampBoost=It->Pack&&It->Pack->bLight?1.55f:Light;
-        const float NoiseGain=FMath::Clamp(float(It->GetVelocity().Size2D()/510.),0.f,1.f);
+        const float Light=Exposed?Illumination(P):0.f;
+        const float Torch=It->Pack&&It->Pack->bLight?It->Pack->BeamPower():0.f;
+        const float LampBoost=FMath::Max(Light,Torch*1.55f);
+        const float NoiseGain=FootNoise(*It);
+        const float Motion=FMath::Min(1.f,float(It->GetVelocity().Size2D()/640.));
         auto Meter=[&](bool AnimalEye,float& Value,double& LastSeen)
         {
             const FVector Offset=P-(AnimalEye?CatAt:OwnerAt);
@@ -104,14 +177,15 @@ void UHouseLife::Observe(double T)
             const bool Tracking=AnimalEye?Prey.Get()==*It:Quarry.Get()==*It;
             const bool InField=Close||Dot>(Tracking?-.36:(AnimalEye?.12:.27))-NoiseGain*.27;
             const bool Visible=Awake&&Exposed&&Distance<Range&&InField&&
-                !GetWorld()->LineTraceTestByObjectType(AnimalEye?Muzzle:Eye,P+FVector(0,0,24),Static);
+                ClearSight(AnimalEye?Muzzle:Eye,P+FVector(0,0,24),*It);
             const float Proximity=1.f-float(Distance/Range);
             if(Visible)
             {
-                const float Salience=Close?FMath::Max(.87f,LampBoost):LampBoost;
+                const float Sight=AnimalEye?FMath::Max(.49f+.26f*Motion,LampBoost):LampBoost;
+                const float Salience=Close?FMath::Max(.87f,Sight):Sight;
                 const float Posture=It->bIsCrouched?(Close?.64f:.30f):1.f;
-                const float Gain=(.17f+.79f*Proximity*Proximity+(Close?.62f:0.f)+.38f*NoiseGain)
-                    *Salience*Posture*(AnimalEye?1.16f:1.f);
+                const float Gain=(.17f+.79f*Proximity*Proximity+(Close?.62f:0.f)+(AnimalEye?.58f:.24f)*NoiseGain+.11f*Motion)
+                    *Salience*Posture*(AnimalEye?1.16f:1.f)*Vigilance;
                 Value=FMath::Min(1.f,Value+Dt*Gain);
                 LastSeen=T;
                 if(Tracking)(AnimalEye?LastAnimalSight:LastHumanSight)=P;

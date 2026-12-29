@@ -1,5 +1,7 @@
 #include "TinyController.h"
 #include "TinyCharacter.h"
+#include "PopDevices.h"
+#include "FieldPack.h"
 #include "TinyMode.h"
 #include "TinyMenu.h"
 #include "DisasterManager.h"
@@ -59,6 +61,17 @@ void ATinyController::CheckRelease(float Dt)
             FPlatformMisc::RequestExit(false);
         }
         return;
+    }
+    static const bool AfterDark=FParse::Param(FCommandLine::Get(),TEXT("TDNightPerf"));
+    if(AfterDark&&TimeInGame<5.f)
+    {
+        if(auto* State=GetWorld()->GetGameState<ATinyState>())
+        {
+            State->RunPlan.StartMinute=1340;
+            if(auto* Room=UKitchenLife::Find(GetWorld());Room&&Room->On(EKitchenDevice::Lamp))Room->Set(EKitchenDevice::Lamp,false);
+            if(auto* Devices=APopDevices::Find(GetWorld()))Devices->LightOn=false;
+            if(!Hero->Pack->bLight&&TimeInGame>1.f)Torch();
+        }
     }
     // Sample wall time, including stalls. Log each camera section separately
     // and the full sequence including changes of view. Real elapsed time, including waits for the selected frame limit.

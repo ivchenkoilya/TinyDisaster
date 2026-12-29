@@ -116,12 +116,14 @@ void ATinyController::CheckTeamGear(float Dt)
         case 1:
             if(Duration<.8f)return;
             if(B->Cells!=Standard){Fail(TEXT("fresh kit layout"));return;}
+            B->ServerBattery(true,2,0,false);
+            B->ServerBattery(true,2,0,false); // stale request must not transfer a second cell
             B->ServerDrop(3,4,true);
             B->ServerDrop(3,4,true); // stale duplicate
             B->ServerDrop(4,5,true); // no room in recipient's pack
             Next();break;
         case 2:
-            if(B->Cells==Gave)Next();
+            if(B->Cells==Gave&&B->Spares==1)Next();
             break;
         case 3:
             if(B->Cells!=Standard)return;
@@ -189,7 +191,8 @@ void ATinyController::CheckTeamGear(float Dt)
         Next();break;
     case 3:
         if(Duration<1.f)return;
-        if(A->Cells!=Received||B->Cells!=Gave){Fail(TEXT("duplicate or excess transfer"));return;}
+        if(A->Cells!=Received||B->Cells!=Gave||A->Spares!=3||B->Spares!=1){Fail(TEXT("duplicate or excess transfer"));return;}
+        UE_LOG(LogTemp,Display,TEXT("TD spare transfer PASS host=%d guest=%d"),A->Spares,B->Spares);
         A->ServerDrop(5,4,true);
         if(A->Cells!=Standard||B->Cells!=Standard){Fail(TEXT("kit return rejected"));return;}
         Next();break;

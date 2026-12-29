@@ -7,6 +7,7 @@
 #include "TinyCharacter.h"
 #include "TinyMenu.h"
 #include "TinyMode.h"
+#include "AfterDarkRuns.h"
 #include "TinyItem.h"
 #include "TinyClimb.h"
 #include "DisasterManager.h"
@@ -83,9 +84,10 @@ void ATinyController::BeginPlay()
         TEXT("Vacuum"),TEXT("VacuumAlert"),TEXT("VacuumCatch"),TEXT("Grapnel"),TEXT("Tension"),TEXT("Canopy"),
         TEXT("SwitchOn"),TEXT("Bandage"),TEXT("Satchel"),TEXT("Coil"),TEXT("Tumble"),TEXT("HouseStep1"),TEXT("HouseStep2"),TEXT("DoorOpen"),
         TEXT("HouseCloth"),TEXT("SeatCreak"),TEXT("CatCall"),TEXT("HouseFall"),TEXT("HouseRumble"),
-        TEXT("FanLoop"),TEXT("CatPurr"),TEXT("Transfer"),TEXT("Change"),TEXT("Ratchet")})
+        TEXT("FanLoop"),TEXT("CatPurr"),TEXT("Transfer"),TEXT("Change"),TEXT("Ratchet"),
+        TEXT("NightStreet"),TEXT("NightBreath"),TEXT("NightSilk"),TEXT("NightHiss"),TEXT("NightSkitter")})
         if(auto* S=TinyAudio::Find(Clip))SoundBank.Add(S);
-    UE_LOG(LogTemp,Display,TEXT("TD sound bank %d/36"),SoundBank.Num());
+    UE_LOG(LogTemp,Display,TEXT("TD sound bank %d/41"),SoundBank.Num());
     auto* Authority=GetWorld()->GetAuthGameMode<ATinyMode>();
     LocalBook=Authority?Authority->Book.Get():UExpeditionProfile::Open(this);
     Profile=Authority?LocalBook.Get():NewObject<UExpeditionProfile>(this);
@@ -105,6 +107,7 @@ void ATinyController::BeginPlay()
     MasterVolume=FMath::Clamp(MasterVolume,0.f,1.f);
     FOV=FMath::Clamp(FOV,70.f,110.f);
     GConfig->GetInt(Prefs,TEXT("Quality"),QualityLevel,GGameUserSettingsIni);
+    GConfig->GetBool(Prefs,TEXT("SimpleSpider"),bSimpleSpider,GGameUserSettingsIni);
     GConfig->GetBool(Prefs,TEXT("English"),bEnglish,GGameUserSettingsIni);
     QualityLevel=FMath::Clamp(QualityLevel,0,3);
     GConfig->GetInt(Prefs,TEXT("FrameLimitIndex"),FrameLimitIndex,GGameUserSettingsIni);
@@ -210,6 +213,7 @@ void ATinyController::ApplyPreferences(float NewFOV,int32 Quality,float Volume,f
     FrameLimitIndex=FMath::Clamp(NewFrameLimitIndex,0,4);
     GConfig->SetInt(Prefs,TEXT("FrameLimitIndex"),FrameLimitIndex,GGameUserSettingsIni);
     ApplySettings();
+    GConfig->SetBool(Prefs,TEXT("SimpleSpider"),bSimpleSpider,GGameUserSettingsIni);
     GConfig->SetInt(Prefs,TEXT("DotSize"),DotSize,GGameUserSettingsIni);
     GConfig->SetInt(Prefs,TEXT("DotColor"),DotColor,GGameUserSettingsIni);
     GConfig->SetFloat(Prefs,TEXT("ViewAngle"),FOV,GGameUserSettingsIni);
@@ -280,6 +284,7 @@ void ATinyController::PlayerTick(float Dt)
         PreviousMask=State->DeliveredMask;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDRunChecks"))){CheckRuns(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDHideout"))){CheckHideout(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDGearLab"))){CheckGearLab(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDKitchen"))){CheckKitchen(Dt);return;}
@@ -298,6 +303,8 @@ void ATinyController::PlayerTick(float Dt)
     static const bool bVacTest=FParse::Param(FCommandLine::Get(),TEXT("TDVacuum"));
     static const bool bNetworkTest=FParse::Param(FCommandLine::Get(),TEXT("TDNetTest"));
     if(bNetworkTest){CheckNetwork(Dt);return;}
+    static const bool bNightCheck=FParse::Param(FCommandLine::Get(),TEXT("TDNight"));
+    if(bNightCheck){CheckNight(Dt);return;}
     static const bool bReleaseTest=FParse::Param(FCommandLine::Get(),TEXT("TDPerf"))||FParse::Param(FCommandLine::Get(),TEXT("TDShowcase"));
     if(bReleaseTest){CheckRelease(Dt);return;}
     if(bChaosTest){CheckChaos(Dt);return;}
@@ -401,14 +408,15 @@ void ATinyHUD::DrawHUD()
     UTinyVoice::DrawPreview(this,C,Hero,W,H,S);
     if(Complete&&!Trapped)
     {
-        const float Mid=W*.5f,Top=H*.5f-182*S;
-        DrawRect(Ink,Mid-312*S,Top,624*S,364*S);
+        const auto& Plan=State->RunPlan;
+        const float Mid=W*.5f,Top=H*.5f-224*S;
+        DrawRect(Ink,Mid-312*S,Top,624*S,448*S);
         DrawRect(Amber,Mid-312*S,Top,624*S,3*S);
-        Label(State->Mission==10?Tr(TEXT("ИМПУЛЬС ПОЛУЧЕН"),TEXT("PULSE RECEIVED")):Tr(TEXT("ЭКСПЕДИЦИЯ ЗАВЕРШЕНА"),TEXT("EXPEDITION COMPLETE")),Mid,Top+31*S,1.25f,Amber,true);
+        Label(Plan.Failed?Tr(TEXT("СРОК ИСТЁК"),TEXT("DEADLINE MISSED")):State->Mission==10?Tr(TEXT("ИМПУЛЬС ПОЛУЧЕН"),TEXT("PULSE RECEIVED")):Tr(TEXT("ЭКСПЕДИЦИЯ ЗАВЕРШЕНА"),TEXT("EXPEDITION COMPLETE")),Mid,Top+31*S,1.25f,Amber,true);
         Label(MissionTitle,Mid,Top+65*S,2.55f,White,true);
         Label(FString(Tr(TEXT("Время экспедиции    "),TEXT("Expedition time    ")))+Clock(State->FinishSeconds),Mid,Top+121*S,1.23f,White,true);
         DrawLine(Mid-256*S,Top+166*S,Mid+256*S,Top+166*S,FLinearColor(1,1,1,.18f),S);
-        const auto Pay=Hideout::Payout(State->Route,State->BonusDone);
+        const auto Pay=Plan.Settlement(State->BonusDone);
         const int32 Awards[]={Pay.Crumbs,Pay.Scrap,Pay.Core,Pay.XP};
         const TCHAR* Currency[]={TEXT("CRUMBS"),TEXT("SCRAP"),TEXT("CORE"),TEXT("XP")};
         for(int I=0;I<4;++I)
@@ -419,7 +427,20 @@ void ATinyHUD::DrawHUD()
         }
         if(C->bSaveError)Label(Tr(TEXT("Не удалось сохранить профиль"),TEXT("Could not save your profile")),Mid,Top+257*S,1.16f,Red,true);
         else if(C->Profile)Label((C->bEnglish?FString::Printf(TEXT("Expeditions    %d      •      Best time    %s"),C->Profile->Completed,*Clock(C->Profile->BestSeconds)):FString::Printf(TEXT("Пройдено экспедиций    %d      •      Рекорд    %s"),C->Profile->Completed,*Clock(C->Profile->BestSeconds))),Mid,Top+257*S,1.16f,Sky,true);
-        Label(C->IsRoomHost()?FString::Format(Tr(TEXT("{0}    Новая экспедиция         Esc    Меню"),TEXT("{0}    New expedition         Esc    Menu")),{C->KeyText(EKeys::R)}):Tr(TEXT("Ждём решения ведущего"),TEXT("Waiting for the host")),Mid,Top+307*S,1.38f,White,true);
+        Label(FString::Format(Tr(TEXT("{0}     Этапы  {1}/{2}     Спасено  {3}     Гибели  {4}"),TEXT("{0}     Stages  {1}/{2}     Rescues  {3}     Deaths  {4}")),
+            {FString(Plan.Name()),State->Leg+int(!Plan.Failed),int(State->LegCount),Plan.Rescues,Plan.Deaths}),Mid,Top+293*S,1.14f,White,true);
+        FString Detail;
+        if(Plan.Failed)Detail=FString::Format(Tr(TEXT("Расходы на эвакуацию до {0} CRUMBS"),TEXT("Evacuation cost up to {0} CRUMBS")),{15*Plan.Grade()});
+        else if(C->Profile&&C->Profile->Personal.LastFinds)
+        {
+            const uint32 Finds=uint32(C->Profile->Personal.LastFinds);
+            Detail=Tr(TEXT("Находка    "),TEXT("Found    "))+AfterDark::FindName(FMath::CountTrailingZeros(Finds),C->bEnglish);
+            if(FMath::CountBits(Finds)>1)Detail+=FString::Printf(TEXT("   +%d"),int(FMath::CountBits(Finds))-1);
+        }
+        else if(State->BonusDone)Detail=Tr(TEXT("Дополнительная цель выполнена"),TEXT("Optional objective complete"));
+        else Detail=Tr(TEXT("Испытания и находки в разделе «Трофеи»"),TEXT("See Trophies for challenges and finds"));
+        Label(Detail,Mid,Top+331*S,1.19f,Amber,true);
+        Label(C->IsRoomHost()?FString::Format(Tr(TEXT("{0}    Новая экспедиция         Esc    Меню"),TEXT("{0}    New expedition         Esc    Menu")),{C->KeyText(EKeys::R)}):Tr(TEXT("Ждём решения ведущего"),TEXT("Waiting for the host")),Mid,Top+391*S,1.38f,White,true);
         return;
     }
     const uint8 Mask=State->Mission==10?State->Fitted:State->DeliveredMask;
@@ -440,7 +461,7 @@ void ATinyHUD::DrawHUD()
         const int Reached=Console?State->Tuned:Count;
         const int Minutes=Home?Home->MinutesOfDay():0;
         const float X=34*S,Y=34*S;
-        const bool Day=Minutes>=360&&Minutes<1200;
+        const bool Day=Minutes>=390&&Minutes<1170;
         const FLinearColor TimeColor=Day?Amber:Sky;
         FMeasuredText Line(FVector2D::ZeroVector,FText::FromString(Title),Font(1.23f),White);
         const float Length=Line.GetTextSize(1.f).X+34*S;
@@ -454,6 +475,10 @@ void ATinyHUD::DrawHUD()
             const float Gap=(Length-29*S)/Need;
             for(int I=0;I<Need;++I)
                 DrawRect(I<Reached?TimeColor:FLinearColor(.38f,.4f,.56f,.65f),X+125*S+I*Gap,Y+36*S,Gap-4*S,2.5f*S);
+        }
+        if(Pack&&Pack->LampSlot()>=0&&(Pack->bLight||Pack->LampCharge()<20))
+        {
+            Label(FString::Format(Tr(TEXT("Заряд {0}%   ·   запас {1}"),TEXT("Cell {0}%   ·   spare {1}")),{int(Pack->LampCharge()),int(Pack->Spares)}),X,Y+(AtBase?82:58)*S,1.03f,Pack->LampCharge()<20?Amber:White);
         }
         if(AtBase)Label(C->KeyText(EKeys::CapsLock)+Tr(TEXT("   Задания      "),TEXT("   Tasks      "))+C->KeyText(EKeys::Tab)+Tr(TEXT("   Рюкзак"),TEXT("   Pack")),X,Y+58*S,1.04f,White);
     }
@@ -533,6 +558,12 @@ void ATinyHUD::DrawHUD()
             Banner(C->KeyText(EKeys::LeftControl)+Tr(TEXT("   Прижаться к полу"),TEXT("   Brace against suction")),W*.5f,H*.83f,1.24f,Amber,Dark);
         return;
     }
+    const bool LostLight=Home&&Home->Night()>.6f&&!AtBase&&(Pack->LampSlot()<0||(!Pack->Spares&&Pack->LampCharge()<=0));
+    if(LostLight&&!Deliver&&!Console&&State->Mission!=ATinyState::Extraction&&!Hero->Casualty)
+    {
+        const bool FromKitchen=UKitchenLife::Inside(P);
+        Waypoint(FromKitchen?FVector(-33900,-5508,165):State->Crate(),Tr(TEXT("К убежищу"),TEXT("Shelter")),true,true);
+    }
     if((Deliver||Console)&&!Here)Waypoint(State->Crate()+FVector(0,0,85),Tr(TEXT("Контейнер"),TEXT("Parts bin")),true,true);
     if(C->PinnedSite>=0&&C->Profile)
     {
@@ -598,7 +629,17 @@ void ATinyHUD::DrawHUD()
                 Label(FString::Printf(TEXT("%d / %d"),Count,Required),465*S,143*S,1.19f,Sky);
             Label(FString(State->Mission>=10?State->Hint(C->bEnglish):Tr(TipsRu[State->Mission],TipsEn[State->Mission])).Replace(TEXT("{E}"),*C->KeyText(EKeys::E)).Replace(TEXT("{G}"),*C->KeyText(EKeys::G)),48*S,187*S,1.13f,White);
             if(State->Route>=11)Label(State->BonusText(C->bEnglish),48*S,224*S,1.1f,Sky);
-            Label(Hideout::Story(State->StoryStep,C->bEnglish),48*S,264*S,1.08f,Amber);
+            if(State->RunPlan.Card)
+            {
+                auto Info=FString::Format(Tr(TEXT("{0}   ·   Этап {1} / {2}"),TEXT("{0}   ·   Stage {1} / {2}")),{FString(State->RunPlan.Name()),State->Leg+1,int(State->LegCount)});
+                if(State->RunPlan.Limit)
+                {
+                    const double Elapsed=State->RunPlan.Departed>=0.?State->GetServerWorldTimeSeconds()-State->RunPlan.Departed:0.;
+                    Info+=Tr(TEXT("   ·   Осталось "),TEXT("   ·   Left "))+Clock(FMath::Max(0,State->RunPlan.Limit-FMath::FloorToInt(Elapsed)));
+                }
+                Label(Info,48*S,264*S,1.08f,Amber);
+            }
+            else Label(Hideout::Story(State->StoryStep,C->bEnglish),48*S,264*S,1.08f,Amber);
         }
         if(Guide&&(!State->Mission||State->Mission==10))
         {
@@ -738,9 +779,18 @@ void ATinyHUD::DrawHUD()
         if(State->Mission==8)Prompt=Tr(TEXT("Дождитесь включения вентилятора"),TEXT("Wait for the fan"));
         if(State->Mission==9)Prompt=Tr(TEXT("Дождитесь темноты"),TEXT("Wait for blackout"));
     }
-    else if(State->NearBonus(P))Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Проверить связь"),TEXT("    Test radio"));
+    else if(State->NearBonus(P))
+    {
+        if(State->RunPlan.Optional==1)Prompt=Pack->bLight?C->KeyText(EKeys::E)+Tr(TEXT("    Калибровать маяк"),TEXT("    Calibrate beacon")):
+            C->KeyText(EKeys::F)+Tr(TEXT("    Включить фонарь"),TEXT("    Turn on flashlight"));
+        else if(State->RunPlan.Optional==2)Prompt=Hero->bIsCrouched?C->KeyText(EKeys::E)+Tr(TEXT("    Снять показания"),TEXT("    Read sensor")):
+            C->KeyText(EKeys::LeftControl)+Tr(TEXT("    Присядьте у датчика"),TEXT("    Crouch by the sensor"));
+        else Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Проверить связь"),TEXT("    Test radio"));
+    }
     else if(State->Mission==11&&State->AtCrate(P))Prompt=State->CanFile()?C->KeyText(EKeys::E)+Tr(TEXT("    Сдать отчёт"),TEXT("    Check in")):Tr(TEXT("Соберите команду на базе"),TEXT("Regroup at the hideout"));
     else if(State->RescueCargo&&Patient==State->RescueCargo)Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Эвакуировать"),TEXT("    Evacuate"));
+    else if(State->RunPlan.Card&&State->RunPlan.Main==ATinyState::KitchenChip&&State->KitchenSurvey()&&State->NearSurvey(P))
+        Prompt=C->KeyText(EKeys::E)+TEXT("    ")+State->Task(C->bEnglish);
     else if(State->Mission==ATinyState::ReadMeter&&State->NearSurvey(P))
         Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Сверить маркировку   /   1,2 В"),TEXT("    Verify cell rating   /   1.2 V"));
     else if(State->KitchenSurvey()&&State->NearSurvey(P))

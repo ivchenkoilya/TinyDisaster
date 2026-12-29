@@ -2,6 +2,7 @@
 #include "DisasterManager.h"
 #include "TinyMode.h"
 #include "PopSet.h"
+#include "KitchenLife.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
 #include "TinyClimb.h"
@@ -79,7 +80,9 @@ bool UHouseLife::PermitVacuum() const
 {
     if(!bEnabled)return true;
     // Reserve the second hazard slot while weather, a blackout or a falling object is active.
-    return Now()>=QuietUntil&&!Present()&&Alert.Kind==EHouseEvent::Quiet&&!Pinned&&!Prey.IsValid();
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    const bool Required=State&&State->Mission==4&&!bHadIncident&&Robot()->Kitchen->Incident.Kind==EKitchenEvent::Calm;
+    return (Required||MayEscalate())&&Now()>=QuietUntil&&!Present()&&Alert.Kind==EHouseEvent::Quiet&&!Pinned&&!Prey.IsValid();
 }
 FVector UHouseLife::Fan(){return {-9530,3150,0};}
 FVector UHouseLife::Gust(){return FVector(.79,-.613,0).GetSafeNormal();}
@@ -113,11 +116,17 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     bLure=false;
     Moved=0;
     ReturnFurniture=0;
-    // Draw independent intervals, then arbitrate overlapping threats.
-    QuietUntil=T+FMath::FRandRange(47.f,72.f);
+    NextSample=NextDecoy=RecoveryEnd=0.;
+    NextCreak=T+FMath::FRandRange(8.f,22.f);
+    Stress=0.f;
+    bNeedsBreak=bHadIncident=bPreferenceUsed=false;
+    Pressure=EPressure::Calm;
+    EventRate=1.f+.19f*State->RunPlan.Tempo;
+    // Reserve the first interval for preparation, even on nightmare.
+    QuietUntil=T+FMath::FRandRange(47.f,72.f)/EventRate;
     SafeUntil=T+3.;
-    NextVisit=T+FMath::FRandRange(43.f,84.f);
-    NextEvent=T+FMath::FRandRange(83.f,168.f);
+    NextVisit=T+FMath::FRandRange(43.f,84.f)/EventRate;
+    NextEvent=T+FMath::FRandRange(83.f,168.f)/EventRate;
     FVector Nest(-13690,1940,0);
     if(State->Mission==5)
     {
@@ -157,10 +166,12 @@ bool UHouseLife::Announce(EHouseEvent Kind,float Delay,float Length)
     if(Robot()->Phase!=EDisasterPhase::Docked)return false;
     const auto* Match=GetWorld()->GetGameState<ATinyState>();
     if(!bForced&&Now()<QuietUntil&&Match&&Match->Mission!=5&&(Match->Mission<7||Match->Mission>9))return false;
+    if(!bForced&&Match&&Match->Mission!=5&&(Match->Mission<7||Match->Mission>9)&&
+       (bNeedsBreak||InRecovery()||Robot()->Kitchen->Incident.Kind!=EKitchenEvent::Calm))return false;
     Alert.Kind=Kind;
     Alert.Start=Now()+Delay;
     Alert.End=Alert.Start+Length;
-    Alert.Strength=FMath::FRandRange(.84f,1.12f);
+    Alert.Strength=FMath::FRandRange(.84f,1.12f)*(Match?1.f+.14f*Match->RunPlan.Tempo:1.f);
     bActivated=false;
     if(Kind==EHouseEvent::Cleaning)Robot()->StartWarning(Delay);
     if(Kind==EHouseEvent::Falling)
@@ -217,19 +228,21 @@ void UHouseLife::Schedule(ATinyState* State,double T)
         if(T>=Alert.End||(Alert.Kind==EHouseEvent::Cleaning&&T>=Alert.Start+1.))
         {
             Alert=FHomeAlert();
-            QuietUntil=T+FMath::FRandRange(46.f,86.f);
+            QuietUntil=T+FMath::FRandRange(46.f,86.f)/EventRate;
             SafeUntil=FMath::Max(SafeUntil,T+2.5);
             const bool WindowEvent=State->Mission>=7&&State->Mission<=9;
-            NextEvent=T+(WindowEvent?FMath::FRandRange(21.f,36.f):FMath::FRandRange(94.f,193.f));
+            NextEvent=T+(WindowEvent?FMath::FRandRange(21.f,36.f):FMath::FRandRange(94.f,193.f)/EventRate);
             Sync();
         }
         return;
     }
     if(T<NextEvent||Pinned||Prey.IsValid()||Robot()->Phase!=EDisasterPhase::Docked||State->Mission==4)return;
     const bool Mandatory=State->Mission>=7&&State->Mission<=9;
-    if(!Mandatory&&(T<QuietUntil||Present()))return;
+    if(!Mandatory&&(T<QuietUntil||Present()||!MayEscalate()))return;
     EHouseEvent Mode=EHouseEvent(FMath::RandRange(1,5));
     if(Mode==PreviousEvent)Mode=EHouseEvent(1+int(Mode)%5);
+    if(!bPreferenceUsed&&State->RunPlan.Hazard>=1&&State->RunPlan.Hazard<=5)
+        Mode=EHouseEvent(State->RunPlan.Hazard);
     switch(State->Mission)
     {
     case 5:Mode=EHouseEvent::Alert;break;
@@ -238,7 +251,11 @@ void UHouseLife::Schedule(ATinyState* State,double T)
     case 9:Mode=EHouseEvent::Blackout;break;
     }
     const float Durations[]={0,30,6,54,25,29};
-    if(Announce(Mode,Mode==EHouseEvent::Falling?3.5f:4.f,Durations[int(Mode)]))PreviousEvent=Mode;
+    if(Announce(Mode,Mode==EHouseEvent::Falling?3.5f:4.f,Durations[int(Mode)]*(1.f+.08f*State->RunPlan.Tempo)))
+    {
+        PreviousEvent=Mode;
+        if(!Mandatory)bPreferenceUsed=true;
+    }
 }
 void UHouseLife::Fall()
 {
@@ -335,6 +352,7 @@ void UHouseLife::Advance(float Dt)
         {
             if(CurrentRound!=State->Round)ResetRound(State,T);
             else if(CurrentLeg!=State->Leg)PlanWindow(State,T);
+            Direct(State,T);
             Observe(T);
             if(!bForced&&(bStageRoutine||!HuntResident(T)))Resident(T);
             if(!bForced||Alert.Kind!=EHouseEvent::Quiet)Schedule(State,T);
@@ -357,26 +375,6 @@ void UHouseLife::Advance(float Dt)
 bool UHouseLife::Disturbance() const
 {
     return Pinned||HumanThreat||AnimalThreat||Cat.Pose==5||Cat.Pose==6||Active(EHouseEvent::Wind)||Active(EHouseEvent::Falling);
-}
-
-float UHouseLife::CycleSeconds() const
-{
-    if(bPreviewNight)return 750.f;
-    if(bInMenu)return 310.f;
-    const auto* State=GetWorld()->GetGameState<ATinyState>();
-    const double Since=FMath::Max(0.,Now()-(State?State->StartedAt:0.));
-    return float(FMath::Fmod(Since,900.));
-}
-int UHouseLife::MinutesOfDay() const
-{
-    // 06:00 to 20:00 in ten minutes, 20:00 to 06:00 in five minutes.
-    const float S=CycleSeconds();
-    return FMath::FloorToInt(S<600.f?360.f+S*1.4f:1200.f+(S-600.f)*2.f)%1440;
-}
-float UHouseLife::Night() const
-{
-    const float S=CycleSeconds();
-    return FMath::SmoothStep(565.f,600.f,S)*(1.f-FMath::SmoothStep(865.f,900.f,S));
 }
 
 FString UHouseLife::Warning(const FVector& P,bool English,bool& Urgent) const
