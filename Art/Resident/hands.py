@@ -1,7 +1,7 @@
 """Opponent thumb and grip shapes for the original CC0 resident. Units cm."""
 from pathlib import Path
 from math import sin, cos
-import bpy
+import bpy, sys
 from mathutils import Vector
 
 if not bpy.app.background:
@@ -18,7 +18,8 @@ rig.data.pose_position = 'REST'
 bpy.context.view_layer.update()
 
 assert 177. < body.dimensions.z < 179.
-body.name = 'SK_ResidentHands'
+service = '--service' in sys.argv
+body.name = 'SK_ResidentService' if service else 'SK_ResidentHands'
 body.shape_key_add(name='Basis', from_mix=False)
 wrist = rig.matrix_world @ rig.data.bones['RightHand'].head_local
 idx = body.vertex_groups['RightHand'].index
@@ -95,11 +96,51 @@ for book, label in [(False,'HoldRemote'),(True,'HoldVolume')]:
     assert changed>2300
     print(label, changed, 'affected vertices')
     shape.value = 0.
+
+if service:
+    # Generate a third pose without touching either approved living-room
+    # shape. Keep split UV islands, but give coincident vertices one shared
+    # motion around the thumb web. Relax the ring around each repaired seam.
+    remote = body.data.shape_keys.key_blocks['HoldRemote']
+    target = body.shape_key_add(name='HoldService',from_mix=False)
+    copies = {}
+    for v in body.data.vertices:
+        i = v.index
+        target.data[i].co = remote.data[i].co
+        if any(item.group==idx and item.weight>.03 for item in v.groups):
+            copies.setdefault(tuple(round(x,4) for x in v.co),[]).append(i)
+    groups = [ids for ids in copies.values() if len(ids)>1]
+    def maximum_gap(points):
+        return max((points[ids[0]].co-points[j].co).length for ids in groups for j in ids[1:])
+    before = maximum_gap(target.data)
+    seam = set()
+    for ids in groups:
+        if any((target.data[ids[0]].co-target.data[i].co).length>.002 for i in ids):
+            seam.update(ids)
+    active = seam.union(*(links.get(i,set()) for i in seam))
+    for step in range(5):
+        for ids in groups:
+            if not any(i in active for i in ids):
+                continue
+            avg = sum((target.data[i].co for i in ids),Vector())/len(ids)
+            for i in ids:
+                target.data[i].co = avg
+                active.add(i)
+        if step<4:
+            means = {i:sum((target.data[j].co for j in links[i]),Vector())/len(links[i]) for i in active if i in links}
+            for i,p in means.items():
+                target.data[i].co = target.data[i].co.lerp(p,.35 if i in seam else .15)
+    after = maximum_gap(target.data)
+    print('TD_SERVICE_HAND',len(seam),'seam vertices, max split cm',before,after)
+    assert before>.5 and after<.01
+    target.value = 0.
+
 bpy.ops.object.select_all(action='DESELECT')
 rig.select_set(True)
 body.select_set(True)
 bpy.context.view_layer.objects.active=body
-bpy.ops.export_scene.fbx(filepath=str(root/'SK_ResidentHands.fbx'),use_selection=True,
+destination = root.parent/'Service'/'SK_ResidentService.fbx' if service else root/'SK_ResidentHands.fbx'
+bpy.ops.export_scene.fbx(filepath=str(destination),use_selection=True,
     object_types={'MESH','ARMATURE'},bake_anim=False,use_mesh_modifiers=False,
     use_armature_deform_only=False,add_leaf_bones=False,mesh_smooth_type='FACE',
     axis_forward='-Y',axis_up='Z')
