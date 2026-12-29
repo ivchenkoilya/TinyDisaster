@@ -142,8 +142,8 @@ void ATinyHUD::DrawHideout(ATinyController* PC,ATinyCharacter* Hero)
     Box(590,616,630,1,Border);
     const FString Price=E.Cost.Label();
     if(!Price.IsEmpty())Text(Price,590,628,1.17f,Gold,630);
-    static const TCHAR* Ru[]={TEXT(""),TEXT("Улучшить"),TEXT("Изготовить"),TEXT("Починить"),TEXT("Лечиться"),TEXT("Надеть"),TEXT("Расширить убежище"),TEXT("Сменить маршрут"),TEXT("Выполнить этап"),TEXT("Подготовить комплект"),TEXT("Разобрать"),TEXT("Отметить на карте")};
-    static const TCHAR* En[]={TEXT(""),TEXT("Upgrade"),TEXT("Craft"),TEXT("Repair"),TEXT("Treat"),TEXT("Equip"),TEXT("Expand shelter"),TEXT("Replace current route"),TEXT("Continue chapter"),TEXT("Prepare bundle"),TEXT("Recycle"),TEXT("Track landmark")};
+    static const TCHAR* Ru[]={TEXT(""),TEXT("Улучшить"),TEXT("Изготовить"),TEXT("Починить"),TEXT("Лечиться"),TEXT("Надеть"),TEXT("Расширить убежище"),TEXT("Сменить маршрут"),TEXT("Выполнить этап"),TEXT("Подготовить комплект"),TEXT("Разобрать"),TEXT("Отметить на карте"),TEXT("Купить")};
+    static const TCHAR* En[]={TEXT(""),TEXT("Upgrade"),TEXT("Craft"),TEXT("Repair"),TEXT("Treat"),TEXT("Equip"),TEXT("Expand shelter"),TEXT("Replace current route"),TEXT("Continue chapter"),TEXT("Prepare bundle"),TEXT("Recycle"),TEXT("Track landmark"),TEXT("Buy")};
     if(E.Enabled())
     {
         Box(589,658,631,47,Hit(100,589,658,631,47)?Paper:Gold);

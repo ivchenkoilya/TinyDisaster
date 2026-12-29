@@ -93,7 +93,7 @@ void ATinyController::CheckNetwork(float Dt)
         switch(TestStep)
         {
         case 0:
-            if(Items!=35 || Held || Parts!=3 || Remaining!=7 || !State->Round)return;
+            if(Items!=46 || Held || Parts!=3 || Remaining!=7 || !State->Round)return;
             if(bHost && !State->bLobby){Fail(TEXT("expected guest lobby"));return;}
             Next();break;
         case 1:
@@ -182,15 +182,15 @@ void ATinyController::CheckNetwork(float Dt)
         case 10:
             if(!bHost && Calls==2 && Elapsed>.5 && Guest->Carry && State->AtCrate(Point))
                 Press(TEXT("deposit"));
-            if(State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)return;
+            if(State->DeliveredMask!=1 || Guest->Carry || Held || Items!=45 || Remaining!=6 || Parts!=2)return;
             Next();break;
         case 11:
             // Give the host time to validate its state before the client's
             // normal disconnect removes the only remote player.
             if(Elapsed<(bHost?.55:1.4))return;
-            if(Calls!=(bHost?0:3) || State->DeliveredMask!=1 || Guest->Carry || Held || Items!=34 || Remaining!=6 || Parts!=2)
+            if(Calls!=(bHost?0:3) || State->DeliveredMask!=1 || Guest->Carry || Held || Items!=45 || Remaining!=6 || Parts!=2)
             {Fail(TEXT("guest delivery invariant"));return;}
-            UE_LOG(LogTemp,Display,TEXT("TD guest PASS seat=%d calls=%d mask=1 items=34"),LocalSeat,Calls);
+            UE_LOG(LogTemp,Display,TEXT("TD guest PASS seat=%d calls=%d mask=1 items=45"),LocalSeat,Calls);
             if(bHost)Next();
             else {TestStep=-1;FPlatformMisc::RequestExit(false);}
             break;
@@ -226,7 +226,7 @@ void ATinyController::CheckNetwork(float Dt)
         const bool Vacant=Heroes==3 && Team[0] && Team[1] && Team[2] && !Team[3];
         const int32 Delivered=State->DeliveredMask;
         const bool Complete=Parts==(3-(Delivered&1)-((Delivered>>1)&1)-((Delivered>>2)&1))
-            && PartMask==(7^Delivered) && Items==32+Parts;
+            && PartMask==(7^Delivered) && Items==43+Parts;
         const bool Free=Chip && !Chip->Holder && !Held && Chip->GetActorLocation().Z>=-5.
             && (!Team[3] || !Team[3]->Carry);
         const bool InHands=Ready && Chip && Held==1 && Chip->Holder==Team[3] && Team[3]->Carry==Chip;

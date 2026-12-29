@@ -6,6 +6,7 @@
 #include "TinyMode.h"
 #include "TinyClimb.h"
 #include "DisasterManager.h"
+#include "KitchenLife.h"
 #include "TinyController.h"
 #include "HouseLife.h"
 #include "ExplorerVisual.h"
@@ -524,6 +525,11 @@ void ATinyCharacter::LandFoot(bool bLeft,float Weight)
     const bool Loose=Base&&Base->IsSimulatingPhysics();
     const bool Soft=Rug||(P.Y<-5000&&P.X>-4300&&P.X<3600&&P.Z>1300);
     const float Intensity=FMath::FRandRange(.72f,.99f)*Weight;
+    if(!Loose&&P.X< -34600&&P.Z<240&&UKitchenLife::Inside(P))
+    {
+        TinyAudio::At(this,bLeft?TEXT("KitchenStep1"):TEXT("KitchenStep2"),Intensity*(bIsCrouched?.04f:.12f),1.65f);
+        return;
+    }
     if(!Loose&&!Soft)
     {
         // sgrowe's floor contacts have a distinct heel strike. Start just
@@ -613,6 +619,8 @@ void ATinyCharacter::ServerAction_Implementation()
     if(Mode&&Mode->Deposit(this))return;
     if(!Carry&&HelpTeammate())return;
     if(!Carry&&Pack->Interact())return;
+    if(!Carry&&UKitchenLife::Inside(GetActorLocation()))
+        if(auto* Room=UKitchenLife::Find(GetWorld());Room&&Room->Use(this))return;
     if(Carry&&Carry->IsHeavy()){Drop(false,false);return;}
     if(Carry)Drop(false,false);
     else if(auto* Item=Target())ServerUse(Item);

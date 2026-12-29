@@ -11,6 +11,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerState.h"
 #include "Net/UnrealNetwork.h"
 
 const FToolSpec& UFieldPack::Spec(uint8 Id)
@@ -23,9 +24,16 @@ const FToolSpec& UFieldPack::Spec(uint8 Id)
         {TEXT("Kit"),TEXT("Bandage"),190,TEXT("Аптечка"),TEXT("First aid kit"),TEXT("Одноразовая перевязка для похода. Эффективность можно улучшить в медпункте."),TEXT("A single-use dressing for the field. Upgrade its healing effect at the clinic.")},
         {TEXT("Rope"),TEXT("Coil"),260,TEXT("Верёвка"),TEXT("Rope"),TEXT("Встаньте на краю лицом к спуску. Спуск стоит 12 ед. выносливости."),TEXT("Stand at the lip and face outwards. A descent costs 12 stamina.")},
         {TEXT("Pack"),TEXT("Satchel"),0,TEXT("Рюкзак"),TEXT("Backpack"),TEXT("Дополнительные ячейки и грузоподъёмность"),TEXT("More slots and carrying capacity")},
-        {TEXT("Nut"),TEXT("Pickup"),280,TEXT("Гайка"),TEXT("Hex nut"),TEXT("Доставьте в контейнер под диваном или передайте товарищу."),TEXT("Deliver to the bin under the sofa or give to a teammate.")}
+        {TEXT("Nut"),TEXT("Pickup"),280,TEXT("Гайка"),TEXT("Hex nut"),TEXT("Доставьте в контейнер под диваном или передайте товарищу."),TEXT("Deliver to the bin under the sofa or give to a teammate.")},
+        {TEXT("Sponge"),TEXT("Satchel"),115,TEXT("Плот-губка"),TEXT("Sponge raft"),TEXT("Пристегните плот. На воде он раскроется сам и удержит вас с грузом."),TEXT("Strap on the raft. It deploys on water, even with cargo.")},
+        {TEXT("Skiff"),TEXT("Pickup"),165,TEXT("Лодка"),TEXT("Cap skiff"),TEXT("Пристегните лодку. Её меньше сносит, но тяжёлый груз придётся оставить."),TEXT("Strap on the cap skiff for less drift. Set down heavy cargo first.")},
+        {TEXT("Paddle"),TEXT("Tension"),85,TEXT("Весло"),TEXT("Paddle"),TEXT("На плоту или в лодке сделайте гребок в сторону прицела. Нужны свободные руки и 5 ед. выносливости."),TEXT("On a raft or skiff, stroke toward the crosshair. Free both hands. Costs 5 stamina.")},
+        {TEXT("Foil"),TEXT("HouseCloth"),150,TEXT("Термонагрудник"),TEXT("Foil vest"),TEXT("Наденьте фольгу на подкладке для защиты от горячего пара, жара и холода."),TEXT("Wear the insulated foil vest to resist steam, heat and cold.")},
+        {TEXT("Winch"),TEXT("Coil"),185,TEXT("Страховка"),TEXT("Lifeline"),TEXT("Тяните раненого или уносимого водой товарища. В одиночку зацепитесь за берег и подтянитесь к нему."),TEXT("Reel in a downed or drifting teammate. Alone, aim at the bank to pull yourself to safety.")},
+        {TEXT("Sling"),TEXT("Ratchet"),145,TEXT("Разгрузка"),TEXT("Load sling"),TEXT("Затяните ремни для быстрой переноски тяжестей. Вдвоём груз всё равно нести легче."),TEXT("Tighten the sling for a faster solo lift. A second carrier still helps.")}
     };
-    return Table[Id<UE_ARRAY_COUNT(Table)?Id:0];
+    static_assert(UE_ARRAY_COUNT(Table)==ToolCount);
+    return Table[Id<ToolCount?Id:0];
 }
 
 namespace
@@ -57,15 +65,25 @@ void AFieldDrop::ShowItem()
 }
 AFieldDrop* AFieldDrop::Place(UWorld* World,uint8 Id,FVector Origin,int32 Round)
 {
-    if(!World||World->GetNetMode()==NM_Client||Id==0||Id>7||Id==6)return nullptr;
+    if(!World||World->GetNetMode()==NM_Client||Id==0||Id>=UFieldPack::ToolCount||Id==6)return nullptr;
     const auto* Asset=ToolMesh(Id);
     if(!Asset)return nullptr;
     FHitResult Floor;
     if(!World->LineTraceSingleByObjectType(Floor,Origin,Origin-FVector(0,0,390),
         FCollisionObjectQueryParams(ECC_WorldStatic))||Floor.bStartPenetrating||Floor.ImpactNormal.Z<.67)return nullptr;
     const auto Bounds=Asset->GetBounds();
-    const FVector Where=Floor.ImpactPoint+FVector(0,0,Bounds.BoxExtent.Z-Bounds.Origin.Z+1.4);
-    auto* Drop=World->SpawnActor<AFieldDrop>(Where,FRotator(0,23,0));
+    const FRotator Pose(Id==UFieldPack::Paddle?90.:0.,23.,0.);
+    FVector Where=Floor.ImpactPoint+FVector(0,0,Bounds.BoxExtent.Z-Bounds.Origin.Z+1.4);
+    if(UFieldPack::KitchenTool(Id))
+    {
+        // The oar pivot is at its upper grip. Lay the shaft flat and check
+        // the full oriented footprint before removing anything from a pack.
+        const FVector Center=Floor.ImpactPoint+FVector(0,0,(Id==UFieldPack::Paddle?Bounds.BoxExtent.X:Bounds.BoxExtent.Z)+1.4);
+        if(World->OverlapBlockingTestByChannel(Center,Pose.Quaternion(),ECC_Visibility,
+            FCollisionShape::MakeBox(Bounds.BoxExtent)))return nullptr;
+        Where=Center-Pose.RotateVector(Bounds.Origin);
+    }
+    auto* Drop=World->SpawnActor<AFieldDrop>(Where,Pose);
     if(Drop){Drop->Kind=Id;Drop->Contract=Round;Drop->ShowItem();}
     return Drop;
 }
@@ -77,7 +95,7 @@ UFieldPack::UFieldPack()
     PrimaryComponentTick.TickGroup=TG_PostPhysics;
     Cells={1,2,3,4,5,0};
     Condition.Init(100,Slots);
-    Grades.Init(0,7);
+    Grades.Init(0,ToolCount);
 }
 ATinyCharacter* UFieldPack::OwnerHero() const {return CastChecked<ATinyCharacter>(GetOwner());}
 void UFieldPack::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -92,6 +110,15 @@ void UFieldPack::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     DOREPLIFETIME(UFieldPack,Hat);
     DOREPLIFETIME(UFieldPack,Accent);
     DOREPLIFETIME(UFieldPack,bLight);
+    DOREPLIFETIME_CONDITION(UFieldPack,DeckSlot,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(UFieldPack,FoilSlot,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(UFieldPack,HaulSlot,COND_OwnerOnly);
+    DOREPLIFETIME(UFieldPack,Worn);
+    DOREPLIFETIME(UFieldPack,Hull);
+    DOREPLIFETIME(UFieldPack,StrokeEnd);
+    DOREPLIFETIME(UFieldPack,LineEnd);
+    DOREPLIFETIME(UFieldPack,Anchor);
+    DOREPLIFETIME(UFieldPack,Towed);
 }
 void UFieldPack::BeginPlay()
 {
@@ -123,8 +150,8 @@ void UFieldPack::BeginPlay()
     Beam->SetCastShadows(false);
     Beam->SetVisibility(false);
     Beam->RegisterComponent();
-    Icons.SetNum(8);
-    for(int Id=1;Id<=7;Id++)
+    Icons.SetNum(ToolCount);
+    for(int Id=1;Id<ToolCount;Id++)
     {
         const TCHAR* Name=Spec(Id).Asset;
         Icons[Id]=LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/Gear/T_%s.T_%s"),Name,Name));
@@ -145,7 +172,9 @@ void UFieldPack::TickComponent(float Dt,ELevelTick TickType,FActorComponentTickF
             if(WearSlot(LitSlot,Cost))Commit();
         }
     }
+    if(H->HasAuthority())TickEquipment(Dt);
     if(!Beam)return;
+    AnimateEquipment(Dt);
     if(BeamGrade!=Rank(2))
     {
         BeamGrade=Rank(2);
@@ -178,7 +207,7 @@ void UFieldPack::Configure(const TArray<uint8>& Tiers,uint8 Coat,uint8 Satchel,u
     if(Weight()>Capacity+400*NewRank)return;
     const int Count=Slots+NewRank;
     for(int I=Count;I<Cells.Num();++I)if(Cells[I])return;
-    for(int I=1;I<=6;++I)Grades[I]=Tiers.IsValidIndex(I)?FMath::Min<int>(2,Tiers[I]):0;
+    for(int I=1;I<ToolCount;++I)Grades[I]=Tiers.IsValidIndex(I)?FMath::Min<int>(2,Tiers[I]):0;
     Outfit=FMath::Min<int>(2,Coat);
     Bag=FMath::Min<int>(2,Satchel);
     Hat=FMath::Min<int>(2,Cap);
@@ -223,7 +252,7 @@ bool UFieldPack::Repair(int Slot)
 }
 bool UFieldPack::Supply(uint8 Id)
 {
-    if(!GetOwner()->HasAuthority()||Id>5||!Fits(Id))return false;
+    if(!GetOwner()->HasAuthority()||Id==7||!Fits(Id))return false;
     const int Free=Cells.Find(0);
     Cells[Free]=Id;
     Condition[Free]=100;
@@ -238,7 +267,7 @@ int32 UFieldPack::Weight() const
 }
 bool UFieldPack::Fits(uint8 Id) const
 {
-    return Id&&Id<=7&&Id!=6&&Cells.Contains(0)&&Weight()+Spec(Id).Grams<=MaxWeight();
+    return Id&&Id<ToolCount&&Id!=6&&Cells.Contains(0)&&Weight()+Spec(Id).Grams<=MaxWeight();
 }
 bool UFieldPack::Allowed() const
 {
@@ -259,6 +288,16 @@ void UFieldPack::Commit()
     auto* H=OwnerHero();
     if(!H->HasAuthority())return;
     if(At(LitSlot)!=2||!HealthAt(LitSlot)){bLight=false;LitSlot=INDEX_NONE;}
+    if((At(DeckSlot)!=Sponge&&At(DeckSlot)!=Skiff)||!HealthAt(DeckSlot))
+    {
+        DeckSlot=INDEX_NONE;
+        Hull=0;
+        StrokeEnd=0.;
+    }
+    if(At(FoilSlot)!=Foil||!HealthAt(FoilSlot))FoilSlot=INDEX_NONE;
+    if(At(HaulSlot)!=Sling||!HealthAt(HaulSlot))HaulSlot=INDEX_NONE;
+    Worn=(FoilSlot>=0?1:0)|(HaulSlot>=0?2:0);
+    if(LineEnd>0.&&!Cells.Contains(Winch))ClearLifeline();
     H->ForceNetUpdate();
     if(auto* PC=Cast<ATinyController>(H->GetController()))PC->StorePack(Cells,Condition);
 }
@@ -268,7 +307,7 @@ void UFieldPack::Restore(const TArray<uint8>& Saved,const TArray<uint8>& Health)
     int32 Sum=0;
     for(uint8 Id:Saved)
     {
-        if(Id>7||Id==6)return;
+        if(Id>=ToolCount||Id==6)return;
         Sum+=Spec(Id).Grams;
     }
     if(Sum>MaxWeight())return;
@@ -278,6 +317,11 @@ void UFieldPack::Restore(const TArray<uint8>& Saved,const TArray<uint8>& Health)
         Condition[I]=Durable(At(I))&&Health.IsValidIndex(I)?FMath::Min<int>(100,Health[I]):100;
     LitSlot=INDEX_NONE;
     bLight=false;
+    DeckSlot=FoilSlot=HaulSlot=INDEX_NONE;
+    Worn=0;
+    Hull=0;
+    StrokeEnd=0.;
+    ClearLifeline();
     GetOwner()->ForceNetUpdate();
 }
 void UFieldPack::ServerOrder_Implementation(const TArray<uint8>& Order)
@@ -288,10 +332,14 @@ void UFieldPack::ServerOrder_Implementation(const TArray<uint8>& Order)
     auto Left=Cells;
     auto Previous=Condition;
     const int OldLight=LitSlot;
+    const int OldDeck=DeckSlot,OldFoil=FoilSlot,OldHaul=HaulSlot;
     Cells.Init(0,MaxSlots());
     Condition.Init(100,MaxSlots());
     auto Assign=[&](int From,int To){
         if(From==OldLight)LitSlot=To;
+        if(From==OldDeck)DeckSlot=To;
+        if(From==OldFoil)FoilSlot=To;
+        if(From==OldHaul)HaulSlot=To;
         Cells[To]=Left[From];
         Condition[To]=Previous[From];
         Left[From]=0;
@@ -312,6 +360,11 @@ void UFieldPack::ServerMove_Implementation(uint8 From,uint8 To,uint8 Expected)
     Condition.Swap(From,To);
     if(LitSlot==From)LitSlot=To;
     else if(LitSlot==To)LitSlot=From;
+    for(int8* Slot:{&DeckSlot,&FoilSlot,&HaulSlot})
+    {
+        if(*Slot==From)*Slot=To;
+        else if(*Slot==To)*Slot=From;
+    }
     Commit();
 }
 void UFieldPack::ServerUse_Implementation(uint8 Cell,uint8 Expected)
@@ -323,6 +376,10 @@ void UFieldPack::ServerUse_Implementation(uint8 Cell,uint8 Expected)
     {
         bLight=!bLight;
         LitSlot=bLight?Cell:INDEX_NONE;
+    }
+    else if(KitchenTool(Expected))
+    {
+        if(!UseKitchenTool(Cell,Expected))return;
     }
     else if(!OwnerHero()->UseGear(Expected))return;
     NextAction=GetWorld()->GetTimeSeconds()+.16;
@@ -339,7 +396,7 @@ AFieldDrop* UFieldPack::Nearest() const
     FCollisionQueryParams Params(SCENE_QUERY_STAT(TinyGearReach),true,H);
     for(TActorIterator<AFieldDrop> It(GetWorld());It;++It)
     {
-        const FVector Reach=It->GetActorLocation()+FVector(0,0,6)-Eyes;
+        const FVector Reach=(KitchenTool(It->Kind)?It->Visual->Bounds.Origin:It->GetActorLocation()+FVector(0,0,6))-Eyes;
         if(!It->Kind||Reach.SizeSquared()>FMath::Square(290.))continue;
         const double Aim=FVector::DotProduct(H->GetBaseAimRotation().Vector(),Reach.GetSafeNormal());
         const double Priority=Aim-.001*Reach.Size();
@@ -349,7 +406,7 @@ AFieldDrop* UFieldPack::Nearest() const
     }
     return Best;
 }
-ATinyCharacter* UFieldPack::Neighbor() const
+ATinyCharacter* UFieldPack::Neighbor(bool bForPass) const
 {
     const auto* H=OwnerHero();
     ATinyCharacter* Best=nullptr;
@@ -357,6 +414,14 @@ ATinyCharacter* UFieldPack::Neighbor() const
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
     {
         if(*It==H||!It->CanAct())continue;
+        if(bForPass)
+        {
+            // Bots can share a lift but have no persistent pack or give-back action.
+            // Remote player controllers exist only on the owning client and server.
+            const auto* Identity=It->GetPlayerState();
+            if(!Identity||Identity->IsABot())continue;
+            if(H->HasAuthority()&&!Cast<ATinyController>(It->GetController()))continue;
+        }
         const double D=FVector::Dist(It->GetActorLocation(),H->GetActorLocation());
         if(D>Distance)continue;
         FCollisionQueryParams Ray(SCENE_QUERY_STAT(TinyPass),true,H);
@@ -397,7 +462,7 @@ void UFieldPack::ServerDrop_Implementation(uint8 Cell,uint8 Expected,bool bPass)
     if(!Allowed()||!Expected||At(Cell)!=Expected||H->bGliding||!H->GetCharacterMovement()->IsMovingOnGround())return;
     if(bPass)
     {
-        auto* Mate=Neighbor();
+        auto* Mate=Neighbor(true);
         if(!Mate||!Mate->Pack->Allowed()||!Mate->Pack->Fits(Expected))return;
         const int Free=Mate->Pack->Cells.Find(0);
         Mate->Pack->Condition[Free]=Condition[Cell];

@@ -1,5 +1,6 @@
 param([string]$Game="", [int]$Clients=3, [int]$Port=17786, [switch]$Expedition, [switch]$Reconnect, [switch]$Guest,
-    [switch]$Pop, [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost, [switch]$Contracts)
+    [switch]$Pop, [switch]$House, [switch]$Voice, [switch]$Survivors, [switch]$FileCache, [switch]$RenderHost, [switch]$Contracts, [switch]$Energy)
+if($Energy -and ($Contracts -or $Pop -or $House -or $Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -Energy as a standalone scenario'}
 if($Pop -and $House){throw 'Choose Pop or House'}
 if(($House -or $Pop) -and ($Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -House as a standalone scenario'}
 if($Contracts -and ($Pop -or $House -or $Survivors -or $Voice -or $Expedition -or $Reconnect -or $Guest)){throw 'Use -Contracts as a standalone scenario'}
@@ -30,7 +31,7 @@ try {
             $Deadline=(Get-Date).AddSeconds(85)
             $Ready=$false
             while((Get-Date) -lt $Deadline -and !$Processes[0].HasExited){
-                if(Select-String -LiteralPath $Records[0] -Pattern 'TD reconnect vacant seat=3 mask=1 items=34' -Quiet){
+                if(Select-String -LiteralPath $Records[0] -Pattern 'TD reconnect vacant seat=3 mask=1 items=45' -Quiet){
                     $Ready=$true
                     break
                 }
@@ -51,6 +52,7 @@ try {
         if($Pop){$Line=$Line.Replace('-TDLan',"-TDPop -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($House){$Line=$Line.Replace('-TDLan',"-TDHouse -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($Contracts){$Line=$Line.Replace('-TDLan',"-TDContracts -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
+        if($Energy){$Line=$Line.Replace('-TDLan',"-TDEnergy -TDPlay -TDPlayers=$($Clients+1) -forcelogflush")}
         if($Voice){$Line=$Line.Replace('-nosound','-TDAcousticsAuto -AudioMixer -enablesound -muteaudio')}
         if($Guest){$Line=$Line.Replace('-TDLan','-TDNetTest -TDGuest -forcelogflush')}
         if($Reconnect){
@@ -109,6 +111,17 @@ if($Pop){
         [int]$Pass.Matches[0].Groups[1].Value
     }
     if((($Seats|Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Missing Pop participant'}
+}elseif($Energy){
+    $Seats=foreach($Log in $Records){
+        if(Select-String -LiteralPath $Log -Pattern 'TD energy FAIL|Fatal error|Ensure condition failed' -Quiet){throw "Energy module failure in $Log"}
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD energy PASS seat=(\d+) players=(\d+) seen=127 rewards=1 chapter=11' | Select-Object -Last 1
+        if(!$Pass -or [int]$Pass.Matches[0].Groups[2].Value -ne ($Clients+1)){throw "Missing Energy Module results in $Log"}
+        if(@(Select-String -LiteralPath $Log -Pattern 'TD isolated profile reload=1').Count -ne 1){throw "Missing or repeated payment in $Log"}
+        Write-Host $Pass.Line
+        [int]$Pass.Matches[0].Groups[1].Value
+    }
+    if((($Seats|Sort-Object -Unique) -join ',') -ne ((0..$Clients) -join ',')){throw 'Missing Energy Module participant'}
+    if(@(Select-String -LiteralPath $Records -Pattern 'TD energy guest selected boost regulator').Count -ne 1){throw 'Missing guest circuit selection'}
 }elseif($Contracts){
     $Seats=foreach($Log in $Records){
         if(Select-String -LiteralPath $Log -Pattern 'TD contract LAN FAIL|Fatal error|Ensure condition failed' -Quiet){throw "Contract failure in $Log"}
@@ -142,7 +155,7 @@ if($Pop){
     foreach($I in 0,1){
         $Log=$Records[$I]
         if(Select-String -LiteralPath $Log -Pattern 'TD net FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
-        $Expected="TD guest PASS seat=$I calls="+(3*$I)+" mask=1 items=34"
+        $Expected="TD guest PASS seat=$I calls="+(3*$I)+" mask=1 items=45"
         if(!(Select-String -LiteralPath $Log -Pattern $Expected -Quiet)){throw "Guest interaction not confirmed in $Log"}
     }
     $Actions=(Select-String -LiteralPath $Records[1] -Pattern 'TD guest [WE] #\d+ action=(\w+)').Matches | ForEach-Object {$_.Groups[1].Value}
@@ -153,11 +166,11 @@ if($Pop){
     $Vacated=0
     $Seats=foreach($Log in $Records){
         if(Select-String -LiteralPath $Log -Pattern 'TD net FAIL|Fatal error' -Quiet){throw "Failure in $Log"}
-        if(Select-String -LiteralPath $Log -Pattern 'TD reconnect depart seat=3 mask=1 held=2 items=34' -Quiet){
+        if(Select-String -LiteralPath $Log -Pattern 'TD reconnect depart seat=3 mask=1 held=2 items=45' -Quiet){
             $Vacated++
             continue
         }
-        $Pass=Select-String -LiteralPath $Log -Pattern 'TD reconnect PASS seat=([0-3]) replacement=([01]) mask=3 items=33 round=1\b'|Select-Object -Last 1
+        $Pass=Select-String -LiteralPath $Log -Pattern 'TD reconnect PASS seat=([0-3]) replacement=([01]) mask=3 items=44 round=1\b'|Select-Object -Last 1
         if(!$Pass){throw "Reconnect not confirmed in $Log"}
         $Seat=$Pass.Matches[0].Groups[1].Value
         $IsReplacement=$Pass.Matches[0].Groups[2].Value -eq '1'
@@ -177,6 +190,6 @@ if($Pop){
     if(($Seats | Sort-Object -Unique).Count -ne 4){throw 'Duplicate seat'}
 }else{
     foreach($Log in $Records){
-        if(!(Select-String -Path $Log -Pattern 'items=35 held=1 lost=0' -Quiet)){throw "Missing pickup in $Log"}
+        if(!(Select-String -Path $Log -Pattern 'items=46 held=1 lost=0' -Quiet)){throw "Missing pickup in $Log"}
     }
 }

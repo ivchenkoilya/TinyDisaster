@@ -6,7 +6,7 @@ public class TinyDisaster : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
         PrivateDependencyModuleNames.Add("MoviePlayer");
-        PrivateDependencyModuleNames.AddRange(new[] { "Voice", "SignalProcessing", "Sockets", "ApplicationCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Niagara", "Voice", "SignalProcessing", "Sockets", "ApplicationCore" });
         PublicDependencyModuleNames.AddRange(new[] { "AIModule", "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "Slate", "SlateCore", "PhysicsCore" });
     }
 }

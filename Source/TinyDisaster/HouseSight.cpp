@@ -1,4 +1,5 @@
 #include "HouseLife.h"
+#include "ResidentKitchen.h"
 #include "DisasterManager.h"
 #include "TinyMode.h"
 #include "TinyCharacter.h"
@@ -58,9 +59,9 @@ void UHouseLife::Observe(double T)
     if(T-LastObservation<.115)return;
     const float Dt=float(FMath::Clamp(T-LastObservation,0.,.25));
     LastObservation=T;
-    const bool Seated=OwnerTrip.Pose>=2&&OwnerTrip.Pose<=4;
+    const bool Seated=(OwnerTrip.Pose>=2&&OwnerTrip.Pose<=4)||KitchenVisit::Seated(OwnerTrip.Pose);
     const FVector OwnerAt=OwnerTrip.Point(T),CatAt=Cat.Point(T);
-    const FVector Facing=FRotator(0,OwnerTrip.Yaw,0).Vector();
+    const FVector Facing=FRotator(0,KitchenVisit::Serving(OwnerTrip.Pose)?MealYaw(T):OwnerTrip.Yaw,0).Vector();
     const FVector Nose=FRotator(0,Cat.Yaw,0).Vector();
     const FVector Eye=OwnerAt+FVector(0,0,Seated?4250.:5660.)+Facing*(Seated?825.:155.);
     const FVector Muzzle=CatAt+FVector(0,0,Cat.Pose==2?370.:740.)+Nose*380.;
@@ -96,7 +97,7 @@ void UHouseLife::Observe(double T)
             const double Range=AnimalEye?(Active(EHouseEvent::Alert)?7240.:5300.):8150.;
             const bool Close=Distance<(AnimalEye?1630.:(Seated?2600.:1890.));
             const bool Awake=AnimalEye?(Cat.Pose!=255&&(Cat.Pose!=2||Close||NoiseGain>.5f)):
-                (Present()&&OwnerAt.X>-33200.);
+                (Present()&&(OwnerAt.X>-33200.||KitchenVisit::OnRoute(OwnerAt)));
             const double Dot=FVector::DotProduct(AnimalEye?Nose:Facing,Offset.GetSafeNormal2D());
             // Peripheral motion can draw a glance. Even a stationary player at
             // the feet is conspicuous; the occlusion ray is never bypassed.

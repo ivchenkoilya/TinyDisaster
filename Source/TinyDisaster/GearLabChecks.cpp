@@ -6,6 +6,9 @@
 #include "Components/PoseableMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "EngineUtils.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "UnrealClient.h"
 
 // -TDPlay -TDGearLab. Test the equipment path independently of shop prices.
@@ -24,7 +27,13 @@ void ATinyController::CheckGearLab(float Dt)
     };
     if(Duration>30.f){Fail(TEXT("timeout"));return;}
     auto* Hero=Cast<ATinyCharacter>(GetPawn());
-    if(!Hero||!Profile||!Visitor.IsValid()||TimeInGame<(TestStep?.58f:1.4f))return;
+    if(!Hero||!Profile||!Visitor.IsValid())return;
+    if(TestStep==11)
+    {
+        const FVector Stroke=Hero->Pack->ApplyWater(50.f,FVector::ZeroVector,Dt);
+        Samples=FMath::Max(Samples,FMath::RoundToInt(Stroke.Size2D()));
+    }
+    if(TimeInGame<(TestStep?.58f:1.4f))return;
     if(InIntro()){SkipIntro();return;}
     auto* Pack=Hero->Pack.Get();
     auto* Move=Hero->GetCharacterMovement();
@@ -124,14 +133,125 @@ void ATinyController::CheckGearLab(float Dt)
         {Fail(TEXT("upgraded hook"));return;}
         Hero->Climb->ServerDrive(1);
         break;
-    default:
+    case 7:
         if(Hero->Climb->IsClimbing()||!Move->IsMovingOnGround())return;
         if(FMath::Abs(Hero->GetActorLocation().Z-1442.)>15.||TimeInGame>2.4f)
         {Fail(TEXT("pull speed"));return;}
-        UE_LOG(LogTemp,Display,TEXT("TD gearlab PASS grades=3 slots=8 condition repair supply healing pads save wardrobe lamp hook=%.2fs"),TimeInGame);
+        UE_LOG(LogTemp,Display,TEXT("TD gearlab hook=%.2fs"),TimeInGame);
+        if(Hero->bFirstPerson)Hero->ToggleView();
+        Hero->Recover(true);
+        break;
+    case 8:
+    {
+        auto& Record=Profile->Personal;
+        const auto* State=GetWorld()->GetGameState<ATinyState>();
+        if(!State||!State->AtBase(Hero->GetActorLocation())){Fail(TEXT("workshop position"));return;}
+        Record.Crumbs=2400;Record.Scrap=200;Record.XP=1200;Record.Core=12;
+        Pack->Restore({0,0,0,0,0,0});
+        CommitRecord(0);
+        const auto Trade=[&](int Station,int Id){
+            ServerTrade(Station,Id,Record.Revision,State->StoryStep+10*State->BaseLevel);
+        };
+        for(int Id=8;Id<=13;++Id)
+        {
+            if(!Pack->Icons.IsValidIndex(Id)||!Pack->Icons[Id]){Fail(TEXT("gear icon"));return;}
+            const TCHAR* Key=Pack->Spec(Id).Asset;
+            if(!LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Gear/SM_%s.SM_%s"),Key,Key)))
+            {Fail(TEXT("gear mesh"));return;}
+            if(Id%2){Trade(2,200+Id);Trade(0,220+Id);}
+            else Trade(1,320+Id);
+            Trade(1,300+Id);Trade(0,300+Id);
+            if(Pack->At(Id-8)!=Id||Pack->Rank(Id)!=2||Record.Materials[Id])
+            {Fail(TEXT("kitchen shop / blueprint / tier"));return;}
+        }
+        const auto Before=Pack->Cells;
+        Pack->Restore({8,9,10,11,12,255});
+        if(Pack->Cells!=Before||Pack->Supply(14)){Fail(TEXT("invalid tool accepted"));return;}
+        Pack->ServerUse(3,11);
+        Pack->Scorch(4.f);
+        Pack->ServerMove(3,6,11);
+        if(!Pack->IsFitted(6)){Fail(TEXT("foil slot binding"));return;}
+        if(Pack->HealthAt(6)!=95){Fail(TEXT("foil wear"));return;}
+        if(!FMath::IsNearlyEqual(Pack->Insulation(),.15f,UE_KINDA_SMALL_NUMBER))
+        {Fail(TEXT("foil exposure"));return;}
+        break;
+    }
+    case 9:
+    {
+        Pack->ServerUse(0,8);
+        const FVector Flow=Pack->ApplyWater(50.f,FVector(100,0,0),5.f);
+        if(!Pack->Afloat()||!FMath::IsNearlyEqual(Flow.X,40.,.01)||Pack->HealthAt(0)!=96)
+        {Fail(TEXT("foam raft drift"));return;}
+        break;
+    }
+    case 10:
+        Pack->ApplyWater(50.f,FVector::ZeroVector,Dt);
+        Pack->ServerUse(2,10);
+        Pack->ServerUse(2,10);
+        if(Pack->HealthAt(2)!=97){Fail(TEXT("paddle stroke replay"));return;}
+        Samples=0;
+        break;
+    case 11:
+    {
+        if(Samples<540){Fail(TEXT("paddle thrust"));return;}
+        Pack->ServerUse(1,9);
+        const FVector Flow=Pack->ApplyWater(50.f,FVector(100,0,0),Dt);
+        if(!Pack->Afloat()||Pack->IsFitted(0)||!Pack->IsFitted(1)||!FMath::IsNearlyEqual(Flow.X,18.,.01))
+        {Fail(TEXT("cap skiff drift"));return;}
+        break;
+    }
+    case 12:
+    {
+        Pack->ServerUse(5,13);
+        if(Pack->Afloat()||Pack->HaulSpeed()!=300.f){Fail(TEXT("shore or sling"));return;}
+        auto* Disk=UExpeditionProfile::Open(this);
+        if(!Disk||Disk->Personal.Tiers!=Profile->Personal.Tiers||Disk->Personal.Kit!=Pack->Cells||
+           Disk->Personal.Condition!=Pack->Condition)
+        {Fail(TEXT("kitchen gear reload"));return;}
+        Inventory();SetPause(false);Selection=2;
+        if(Screen!=4){Fail(TEXT("kitchen inventory"));return;}
+        break;
+    }
+    case 13:
+        Shot(TEXT("KitchenKit.png"));
+        break;
+    case 14:
+    {
+        ResumePlay();
+        // Known open staging area from the LAN shared lift check.
+        Hero->SetActorLocationAndRotation(FVector(-4400,-1120,105),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+        Move->StopMovementImmediately();
+        Move->SetMovementMode(MOVE_Falling);
+        auto* TestMate=GetWorld()->SpawnActor<ATinyCharacter>(FVector(-3840,-1120,105),FRotator::ZeroRotator);
+        if(!TestMate){Fail(TEXT("casualty spawn"));return;}
+        TestMate->Seat=252;
+        TestMate->GetCharacterMovement()->bRunPhysicsWithNoController=true;
+        TestMate->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+        TestMate->Health=0.f;
+        TestMate->WakeAt=GetWorld()->GetTimeSeconds()+20.;
+        break;
+    }
+    case 15:
+    case 16:
+    {
+        ATinyCharacter* Target=nullptr;
+        for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)if(It->Seat==252)Target=*It;
+        if(!Target){Fail(TEXT("lifeline target"));return;}
+        if(TestStep==15)
+        {
+            SetControlRotation((Target->GetActorLocation()-Hero->GetPawnViewLocation()).Rotation());
+            Pack->ServerUse(4,12);
+            if(Pack->HealthAt(4)!=94){Fail(TEXT("lifeline cast"));return;}
+            break;
+        }
+        if(!Target->IsDown()||FVector::Dist2D(Target->GetActorLocation(),Hero->GetActorLocation())>420.)
+        {Fail(TEXT("casualty tow"));return;}
+        Target->Destroy();
+        UE_LOG(LogTemp,Display,TEXT("TD gearlab PASS grades=3 slots=8 condition repair supply healing pads save wardrobe lamp hook kitchen=6 paddle=%d lifeline"),Samples);
         TestStep=-1;
         FPlatformMisc::RequestExit(false);
         return;
+    }
     }
     ++TestStep;
     TimeInGame=0.f;

@@ -19,8 +19,10 @@ void ATinyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATinyState,StoryStep);
+    DOREPLIFETIME(ATinyState,SamplePulseAt);
     DOREPLIFETIME(ATinyState,BaseLevel);
     DOREPLIFETIME(ATinyState,Mission);
+    DOREPLIFETIME(ATinyState,CargoCount);
     DOREPLIFETIME(ATinyState,Fitted);
     DOREPLIFETIME(ATinyState,Order);
     DOREPLIFETIME(ATinyState,Tuned);
@@ -168,6 +170,9 @@ void ATinyMode::BeginPlay()
         }
         UE_LOG(LogTemp,Display,TEXT("TD layout items=%d"),Plan->Items.Num());
     }
+    // Kitchen surfaces are registered by the household before the server
+    // probes them for contract cargo, including direct starts from the menu.
+    GetWorld()->SpawnActor<ADisasterManager>();
     if(!IsTitle())
     {
         // Spare kits on the rug, near the workshop and atop the coffee table.
@@ -178,7 +183,6 @@ void ATinyMode::BeginPlay()
         StartExpedition();
         GetWorldTimerManager().SetTimer(RecoveryTimer,this,&ATinyMode::CheckParts,2.f,true);
     }
-    GetWorld()->SpawnActor<ADisasterManager>();
 }
 
 void ATinyMode::NewOrder()

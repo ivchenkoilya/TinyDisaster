@@ -17,6 +17,7 @@ public:
     static void Dress(class USkinnedMeshComponent* Mesh,int32 Seat,uint8 Outfit,uint8 Bag,uint8 Hat,uint8 Accent);
     bool LightInHand() const {return bHoldingLamp;}
     FTransform LampPose() const {return LampWorld;}
+    FTransform VestPose() const {return Chest;}
     UFUNCTION(BlueprintCallable, Category="Explorer")
     void SetFirstPerson(bool bEnabled);
     UFUNCTION(BlueprintCallable, Category="Explorer")
@@ -41,8 +42,12 @@ private:
     FQuat MeshBasis = FQuat::Identity;
     FVector Origin = FVector::ZeroVector;
     FTransform LampWorld=FTransform::Identity;
+    FTransform Chest=FTransform::Identity;
     bool bHoldingLamp=false;
     float LampWeight=0.f;
+    float ToolWeight=0.f;
+    FTransform LastToolPose=FTransform::Identity;
+    bool bOarGrip=false;
     float ModelScale = 1.f;
     float LowWeight = 0.f;
     void EvaluatePose(float Dt);

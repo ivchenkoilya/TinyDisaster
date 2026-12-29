@@ -1,4 +1,5 @@
 #include "HouseLife.h"
+#include "ResidentKitchen.h"
 #include "PopDevices.h"
 #include "ResidentVisual.h"
 #include "CatVisual.h"
@@ -123,6 +124,7 @@ void UHouseLife::SetupRoom()
     Rotor=Part(TEXT("Impeller"),Fan()+FVector(0,0,1050),Gust().Rotation().Yaw);
     Rotor->SetCastShadow(false);
     Leaf=Part(TEXT("DoorLeaf"),FVector(-33495,6055,0));
+    SetUpMeal();
     if(GetOwner()->HasAuthority())Devices=GetWorld()->SpawnActor<APopDevices>();
     const bool bVisual=GetNetMode()!=NM_DedicatedServer;
     if(bVisual)
@@ -319,6 +321,10 @@ void UHouseLife::Visuals(float Dt,double T)
         Blocks[I]->AddWorldOffset(Delta);
         if(I==0)for(int J=3;J<=6;++J)Blocks[J]->AddWorldOffset(Delta);
     }
+    FVector MealLeft=FVector::ZeroVector,MealRight=FVector::ZeroVector,MealLook=FVector::ZeroVector;
+    FQuat MealAxis=FQuat::Identity;
+    float MealWeight=0;
+    MealMotion(T,MealLeft,MealRight,MealWeight,MealAxis,MealLook);
     if(GetNetMode()==NM_DedicatedServer)return;
     if(Devices.IsValid()&&Devices->Portal&&DressedShell.Get()!=Devices->Portal.Get())
     {
@@ -364,6 +370,11 @@ void UHouseLife::Visuals(float Dt,double T)
         const bool Snap=Root->bHiddenInGame||FVector::DistSquared(Root->GetComponentLocation(),P)>FMath::Square(4900.);
         if(Root->bHiddenInGame!=(V.Pose==255))Root->SetHiddenInGame(V.Pose==255,true);
         if(V.Pose==255)return;
+        if(Root==Person&&KitchenVisit::Serving(V.Pose))
+        {
+            Root->SetWorldLocationAndRotation(P,FRotator(0,MealYaw(T),0));
+            return;
+        }
         const FRotator R(0,V.Yaw,0);
         const float Rate=V.Speed()>0?28.f:7.f;
         Root->SetWorldLocationAndRotation(Snap?P:FMath::VInterpTo(Root->GetComponentLocation(),P,Dt,Rate),
@@ -420,9 +431,13 @@ void UHouseLife::Visuals(float Dt,double T)
         Left=FVector::ZeroVector;
         Weight=InHand()?1.f:FMath::SmoothStep(.14f,.88f,A);
     }
+    if(KitchenVisit::Serving(OwnerTrip.Pose))
+    {
+        Left=MealLeft;Right=MealRight;Weight=MealWeight;Axis=MealAxis;
+    }
     ResidentArt->LiftPlayer(Raise);
     ResidentArt->SetHands(Left,Right,Weight,Axis,Stool);
-    ResidentArt->LookAt(IsValid(Watched)?Watched->GetActorLocation():FVector::ZeroVector);
+    ResidentArt->LookAt(IsValid(Watched)?Watched->GetActorLocation():MealLook);
     ResidentArt->Animate(Dt,float(T),Walking?OwnerTrip.Speed():0.f,OwnerTrip.Pose,Walking?Gait:A);
     if(Cat.Pose!=255)
     {

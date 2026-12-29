@@ -19,12 +19,15 @@ public:
     }
     void LookAt(FVector Point){Focus=Point;}
     void LiftPlayer(float Height){Lift=Height;}
+#if !UE_BUILD_SHIPPING
+    double ContactError=0.;
+#endif
 private:
     FVector Targets[2]={FVector::ZeroVector,FVector::ZeroVector},Anchors[24];
     int32 Parents[24];
     float Grip=0.f,Lift=0.f;
     FQuat GripAxis=FQuat::Identity;
-    int32 RemoteMorph=INDEX_NONE,BookMorph=INDEX_NONE;
+    int32 RemoteMorph=INDEX_NONE,BookMorph=INDEX_NONE,ServiceMorph=INDEX_NONE;
     bool MovingStool=false;
     FVector Focus=FVector::ZeroVector;
     FRotator Attention=FRotator::ZeroRotator;

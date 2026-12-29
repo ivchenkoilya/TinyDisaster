@@ -1,4 +1,8 @@
 #include "HideoutScene.h"
+#include "TinyMode.h"
+#include "TinyItem.h"
+#include "Sound/SoundBase.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -128,6 +132,19 @@ void AHideoutScene::BeginPlay()
     Analyzer=Part(TEXT("Analyzer"),{-2901,-5679,9},0.f,.72f);
     Gimbal=Part(TEXT("Gimbal"),HideoutArt::Stations[5].Origin+FVector(0,11,0),0.f,.81f);
     Gimbal->SetCastShadow(false);
+    Part(TEXT("CellLabel"),{-43000,-2500,2700.3},-11.f)->SetCastShadow(false);
+    Regulator=Part(TEXT("Energy"),{-2707,-5688,52.24},0.f,.69f);
+    SampleGear=NewObject<UStaticMeshComponent>(this);
+    SampleGear->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SampleGear->SetGenerateOverlapEvents(false);
+    SampleGear->SetCastShadow(false);
+    SampleGear->SetCullDistance(3100.f);
+    if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Props/Gear.Gear")))
+    {
+        SampleGear->SetStaticMesh(Mesh);
+        SampleScale=float(25./FMath::Max(1.,double(Mesh->GetBounds().SphereRadius)));
+    }
+    Attach(SampleGear,HideoutArt::Stations[5].Origin+FVector(0,15,0),0);
 
     auto Light=[this,&Attach](FVector Location,FLinearColor Color,float Candelas,float Radius)
     {
@@ -160,6 +177,8 @@ void AHideoutScene::Present(int32 BaseLevel,int32 StoryStep,int32 TrophyCount)
     Switchgear->SetVisibility(Tier>=3,true);
     Analyzer->SetVisibility(Chapter>=4);
     Gimbal->SetVisibility(Chapter>=4);
+    Regulator->SetVisibility(Chapter>=10);
+    SampleGear->SetVisibility(Chapter>=10);
     PulseLight->SetVisibility(Chapter>=5);
     SetActorTickEnabled(Chapter>=5);
 }
@@ -174,6 +193,27 @@ void AHideoutScene::Tick(float DeltaSeconds)
     FRotator Look;
     PC->GetPlayerViewPoint(Eye,Look);
     if(FVector::DistSquared(Eye,Station(5))>3600.*3600.)return;
-    Gimbal->SetRelativeRotation(FRotator(20.f*Phase,0.f,0.f));
-    PulseLight->SetIntensity(.76f+.28f*FMath::Sin(Phase*PI*2.f/3.f));
+    if(Chapter<10)
+    {
+        Gimbal->SetRelativeRotation(FRotator(20.f*Phase,0.f,0.f));
+        PulseLight->SetIntensity(.76f+.28f*FMath::Sin(Phase*PI*2.f/3.f));
+        return;
+    }
+    // Every peer samples the same test pulse. A save loaded after the
+    // experiment shows the enlarged gear without replaying its sound.
+    const auto* S=GetWorld()->GetGameState<ATinyState>();
+    if(!S)return;
+    const double T=S->GetServerWorldTimeSeconds();
+    const float Age=Chapter<11?-1.f:(S->SamplePulseAt<0.?5.f:float(T-S->SamplePulseAt));
+    if(!bPulseHeard&&Age>=0.f&&Age<1.f)
+    {
+        bPulseHeard=true;
+        UGameplayStatics::PlaySoundAtLocation(this,TinyAudio::Find(TEXT("Transfer")),Station(5),.48f,1.17f);
+    }
+    const float Growth=FMath::SmoothStep(.4f,1.8f,Age);
+    const float Pulse=FMath::SmoothStep(0.f,.4f,Age)*(1.f-FMath::SmoothStep(.5f,2.1f,Age));
+    Gimbal->SetRelativeRotation(FRotator(20.*T+360.*Growth,0.,0.));
+    SampleGear->SetRelativeRotation(FRotator(0.,0.,90.));
+    SampleGear->SetRelativeScale3D(FVector(SampleScale*(1.f+2.f*Growth)/3.f));
+    PulseLight->SetIntensity(1.2f+4.6f*Pulse);
 }

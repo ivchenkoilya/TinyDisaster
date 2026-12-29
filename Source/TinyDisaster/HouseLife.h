@@ -114,6 +114,36 @@ private:
     void Footstep(FVector Where,bool bRight);
     void Plan(uint8 Routine);
     void Resident(double T);
+    void PlanMeal();
+    void StopMeal();
+#if !UE_BUILD_SHIPPING
+    void CheckMeal(double T);
+    void CheckTransit(double T);
+    struct FTransitCheck
+    {
+        uint8 Mask=0;
+        double Start=-1.,Last=-1.;
+        FVector CatAt=FVector::ZeroVector,RobotAt=FVector::ZeroVector;
+    } Transit;
+    uint32 MealVisited=0;
+    uint8 MealPicture=255;
+    double MealStarted=-1.,MealChecked=-1.,MealError=0.;
+    TWeakObjectPtr<class ACameraActor> MealCamera;
+#endif
+    void SetUpMeal();
+    bool WantsMeal() const;
+    void UseAppliance(uint8 Pose);
+    void FinishMealStep(uint8 Pose);
+    float MealYaw(double T) const;
+    void MealMotion(double T,FVector& Left,FVector& Right,float& Weight,FQuat& Axis,FVector& LookAt);
+    bool PatrolKitchen(const FVector& P,double T);
+    UPROPERTY(Replicated) uint8 DishStop=0;
+    UPROPERTY(Replicated) bool DishEmpty=false;
+    UPROPERTY(Replicated) float MealFacing=0;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Tableware;
+    UPROPERTY(Transient) TArray<TObjectPtr<UBoxComponent>> MealBases;
+    bool bKitchenBound=false;
+    double NextPatrol=0.;
     void Animal(double T);
     void Observe(double T);
     struct FAttention

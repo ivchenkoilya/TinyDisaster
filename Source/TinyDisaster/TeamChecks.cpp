@@ -62,12 +62,14 @@ void ATinyController::CheckTeamGear(float Dt)
     const TArray<uint8> Standard={1,2,3,4,5,0};
     const TArray<uint8> Gave={1,2,3,0,5,0};
     const TArray<uint8> Received={1,2,3,4,5,4};
+    const TArray<uint8> RiverKit={1,2,3,4,5,8};
     auto* A=Leader->Pack.Get();
     auto* B=Guest->Pack.Get();
 
     // Only the owners receive their stock. All peers must independently see
     // the guest's lamp, shared load, release, unconscious state and rescue.
-    enum : int32 { Light=1, Together=2, Released=4, Down=8, Lifted=16, Moved=32, Revived=64, CargoMoved=128, All=255 };
+    enum : int32 { Light=1, Together=2, Released=4, Down=8, Lifted=16, Moved=32, Revived=64, CargoMoved=128,
+        GuestRaft=256,HostRaft=512,All=1023 };
     const bool Joint=Battery->IsHeavy()&&Battery->Holder==Leader&&Battery->Assistant==Guest&&
         Leader->Carry==Battery&&Guest->Carry==Battery;
     if(B->bLight)Samples|=Light;
@@ -86,11 +88,16 @@ void ATinyController::CheckTeamGear(float Dt)
     }
     if((Samples&Lifted)&&!Guest->IsDown()&&!Guest->Carrier&&!Leader->Casualty&&FMath::IsNearlyEqual(Guest->Health,45.f))
         Samples|=Revived;
+    // The authority samples a controlled current, while a guest performs
+    // real RPC use / handoff. Observers only know which hull is deployed.
+    if((Samples&Revived)&&B->Afloat())Samples|=GuestRaft;
+    if((Samples&GuestRaft)&&A->Afloat()&&!B->Afloat())Samples|=HostRaft;
     if(Samples==All)
     {
-        if(Local->Pack->Cells!=Standard||Held||Paired||State->DeliveredMask)
+        if(Local->Pack->Cells!=(Leader==Local?RiverKit:Standard)||Held||Paired||State->DeliveredMask||
+           (Leader==Local&&A->HealthAt(5)!=96))
         {Fail(TEXT("unexpected final inventory or ownership"));return;}
-        UE_LOG(LogTemp,Display,TEXT("TD team PASS seat=%d players=%d events=%d battery=%d held=%d kits=1"),
+        UE_LOG(LogTemp,Display,TEXT("TD team PASS seat=%d players=%d events=%d battery=%d held=%d kits=1 foam=96"),
             Local->Seat,Count,Samples,Batteries,Held);
         TestStep=-1;
         // Keep the host connected until each client has received the revive.
@@ -131,6 +138,15 @@ void ATinyController::CheckTeamGear(float Dt)
             if(Joint&&Guest->GetActorLocation().X<Side.X+65.)Guest->AddMovementInput(FVector::ForwardVector);
             if(Duration<1.6f||!(Samples&CargoMoved))return;
             Local->Interact();
+            Next();break;
+        case 7:
+            if(!(Samples&Revived)||B->Cells!=RiverKit)return;
+            B->ServerUse(5,8);
+            Next();break;
+        case 8:
+            if(Duration<1.f||!(Samples&GuestRaft)||!B->Afloat()||B->HealthAt(5)!=96||B->Neighbor()!=Leader)return;
+            B->ServerDrop(5,8,true);
+            B->ServerDrop(5,8,true);
             Next();break;
         }
         return;
@@ -235,6 +251,27 @@ void ATinyController::CheckTeamGear(float Dt)
         }
         Leader->Interact();
         if(Guest->IsDown()){Fail(TEXT("revive rejected"));return;}
+        Next();break;
+    case 12:
+        if(!(Samples&Revived)||Duration<.55f)return;
+        if(A->Cells!=Standard||B->Cells!=Standard||!B->Supply(8)){Fail(TEXT("pre-handoff inventory"));return;}
+        Next();break;
+    case 13:
+        if(!B->IsFitted(5))return;
+        if(!FMath::IsNearlyEqual(B->ApplyWater(50.f,FVector(100,0,0),5.f).X,60.,.01)||B->HealthAt(5)!=96)
+        {Fail(TEXT("guest current or wear"));return;}
+        Next();break;
+    case 14:
+        if(B->Has(8))
+        {
+            B->ApplyWater(50.f,FVector(100,0,0),Dt);
+            return;
+        }
+        if(A->Cells!=RiverKit||B->Cells!=Standard||B->Afloat()||A->HealthAt(5)!=96)
+        {Fail(TEXT("raft transfer or stale request"));return;}
+        A->ServerUse(5,8);
+        A->ApplyWater(50.f,FVector(100,0,0),Dt);
+        if(!A->Afloat()){Fail(TEXT("second owner launch"));return;}
         Next();break;
     }
 #endif

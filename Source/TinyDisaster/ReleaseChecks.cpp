@@ -3,6 +3,7 @@
 #include "TinyMode.h"
 #include "TinyMenu.h"
 #include "DisasterManager.h"
+#include "KitchenLife.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UnrealClient.h"
@@ -63,7 +64,7 @@ void ATinyController::CheckRelease(float Dt)
     // and the full sequence including changes of view. Real elapsed time, including waits for the selected frame limit.
     static TArray<double> Total,Segment;
     static double Last=0.;
-    static const TCHAR* Areas[]={TEXT("lounge"),TEXT("rug"),TEXT("desk"),TEXT("armchair"),TEXT("library"),TEXT("vacuum")};
+    static const TCHAR* Areas[]={TEXT("lounge"),TEXT("rug"),TEXT("desk"),TEXT("armchair"),TEXT("library"),TEXT("vacuum"),TEXT("threshold"),TEXT("table"),TEXT("flood"),TEXT("hob")};
     const double Now=FPlatformTime::Seconds();
     auto Report=[&](const TCHAR* Section,TArray<double>& Series)
     {
@@ -95,7 +96,7 @@ void ATinyController::CheckRelease(float Dt)
         FPlatformMisc::RequestExit(false);
         return;
     }
-    static constexpr double Heading[]={20.,28.,118.,-111.,80.,90.};
+    static constexpr double Heading[]={20.,28.,118.,-111.,80.,90.,180.,-90.,-130.,-169.};
     if(TestStep!=Index+1)
     {
         if(TestStep)Report(Areas[TestStep-1],Segment);
@@ -112,12 +113,22 @@ void ATinyController::CheckRelease(float Dt)
             if(auto* D=ADisasterManager::Find(GetWorld()))D->StartWarning(3.f);
             break;
         case 5:Warp({-5256,1200,94},90,0,false);break;
+        case 6:Warp({-33400,-5508,105},180,13,false);break;
+        case 7:
+            Warp({-43120,-2500,2820},-90,13,false);
+            if(auto* Room=UKitchenLife::Find(GetWorld()))Room->Begin(EKitchenEvent::Flood,1);
+            break;
+        case 8:Warp({-41400,-5830,107},-130,16,false);break;
+        case 9:
+            Warp({-37990,-10166,3350},-169,8,true);
+            if(auto* Room=UKitchenLife::Find(GetWorld()))Room->Set(EKitchenDevice::Stove,true);
+            break;
         }
         if(Index==0)Hero->Sprint(true);
         if(Index==1)Hero->Sprint(false);
     }
-    if(Phase<3.5f&&Index!=5)Hero->AddMovementInput(FRotator(0,Heading[Index],0).Vector(),1);
-    const double Pitch[]={2.5,7.,17.,12.,12.,0.};
+    if(Phase<3.5f&&Index!=5&&Index<7)Hero->AddMovementInput(FRotator(0,Heading[Index],0).Vector(),1);
+    const double Pitch[]={2.5,7.,17.,12.,12.,0.,13.,13.,16.,8.};
     SetControlRotation(FRotator(Pitch[Index],Heading[Index]+(Index==5?4.:20.)*FMath::Sin(Phase*1.0472),0));
 #endif
 }

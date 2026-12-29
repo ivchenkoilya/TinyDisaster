@@ -30,6 +30,7 @@ class TINYDISASTER_API ADisasterManager : public AActor
     GENERATED_BODY()
 public:
     ADisasterManager();
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class UKitchenLife> Kitchen;
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UPopSet> SetDressing;
     void Struggle(ATinyCharacter* Hero,int Key);
     int EscapeKey(const ATinyCharacter* Hero) const;

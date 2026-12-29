@@ -1,4 +1,6 @@
 #include "HouseLife.h"
+#include "ResidentKitchen.h"
+#include "KitchenLife.h"
 #include "DisasterManager.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
@@ -28,6 +30,7 @@ void UHouseLife::Plan(uint8 Routine)
     using namespace Home;
     // Authored walking lanes in the existing apartment. The itinerary never samples a player location.
     LastRoutine=Routine;
+    if(Routine==KitchenVisit::Routine){PlanMeal();return;}
     FVector At=Home::Door;
     auto Pause=[&](uint8 Pose,float Yaw,float Seconds){Visits.Add({At,Yaw,Pose,Seconds});};
     auto Go=[&](FVector P,uint8 Pose=1,float Speed=3650.f)
@@ -116,7 +119,11 @@ void UHouseLife::Plan(uint8 Routine)
 }
 void UHouseLife::Footstep(FVector Where,bool bRight)
 {
-    Cue(bRight?0:1,Where);
+    if(KitchenVisit::InRoom(Where))
+    {
+        if(auto* Room=UKitchenLife::Find(GetWorld()))Room->Cue(EKitchenSound::Step,Where);
+    }
+    else Cue(bRight?0:1,Where);
     const double T=Now();
     const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
@@ -168,7 +175,8 @@ void UHouseLife::Resident(double T)
 #endif
     if(!Present()&&Visits.IsEmpty())
     {
-        if(T<NextVisit)return;
+        const bool Meal=WantsMeal();
+        if((T<NextVisit&&!Meal)||(Meal&&Robot()->Phase!=EDisasterPhase::Docked))return;
         // The owner works by day, looks for a misplaced object after loud
         // activity or a disturbance, and favours reading or TV after dusk.
         const bool Late=Night()>.48f;
@@ -180,10 +188,11 @@ void UHouseLife::Resident(double T)
         uint8 Type=uint8(Jobs[Slot]);
         if(NoiseUntil>T&&LastRoutine!=4)Type=4;
         const uint8 Mission=GetWorld()->GetGameState<ATinyState>()->Mission;
-        if(!Scripted&&Mission!=6&&T<QuietUntil)return;
+        if(!Meal&&!Scripted&&Mission!=6&&T<QuietUntil)return;
         AttentionUntil=0.;
         if(Mission==7)Type=3;
         if(Mission==8)Type=5;
+        if(Meal)Type=KitchenVisit::Routine;
         Plan(Type);
         OwnerTrip=FHomeTrip();
         OwnerTrip.From=OwnerTrip.To=Home::Door;
@@ -198,19 +207,26 @@ void UHouseLife::Resident(double T)
         const uint8 Pose=OwnerTrip.Pose;
         if(Pose==1||Pose==9)
         {
+            const FVector P=OwnerTrip.Point(T);
+            if(KitchenVisit::OnRoute(P)&&Cat.Pose!=255&&FVector::DistSquared2D(P,Cat.Point(T))<2250.*2250.)
+                YieldToVacuum(P);
             const double Walk=OwnerTrip.Gait+FVector::Dist2D(OwnerTrip.From,OwnerTrip.Point(T));
             if(Walk>=LastBeat)
             {
                 const bool Right=FMath::RoundToInt(LastBeat/2657.5)%2==0;
-                const auto Heel=OwnerTrip.Point(T)+FRotator(0,OwnerTrip.Yaw,0).RotateVector(FVector(1070,Right?345.:-345.,0));
+                const auto Heel=OwnerTrip.Point(T)+FRotator(0,Pose==9?MealYaw(T):OwnerTrip.Yaw,0).RotateVector(FVector(1070,Right?345.:-345.,0));
                 Footstep(Heel,Right);
                 LastBeat+=2657.5;
             }
         }
         const bool Reposition=Pose==6||(Pose==7&&OwnerTrip.To.Y<0.);
-        if(!bMoved&&OwnerTrip.Alpha(T)>(Reposition||Pose==14?.28f:.45f))
+        const bool PutDown=Pose==KitchenVisit::SetCounter||Pose==KitchenVisit::SetPan||
+            Pose==KitchenVisit::Serve||Pose==KitchenVisit::SetSink||Pose==KitchenVisit::Stow;
+        const float ContactPhase=PutDown?.73f:(Reposition||Pose==14||KitchenVisit::Action(Pose)?.28f:.45f);
+        if(!bMoved&&OwnerTrip.Alpha(T)>ContactPhase)
         {
             bMoved=true;
+            if(KitchenVisit::Action(Pose))UseAppliance(Pose);
             if(Reposition)MoveFurniture(T);
             if(Pose==14){DoorUntil=T+3.55;Cue(2,Home::Threshold);Sync();}
             if(Pose==5||Pose==7)
@@ -226,8 +242,10 @@ void UHouseLife::Resident(double T)
         }
     }
     if(T<OwnerTrip.End())return;
+    if(KitchenVisit::Action(OwnerTrip.Pose))FinishMealStep(OwnerTrip.Pose);
     if(Visits.IsEmpty())
     {
+        StopMeal();
         OwnerTrip=FHomeTrip();
         const bool Contact=GetWorld()->GetGameState<ATinyState>()->Mission==6;
         NextVisit=T+(Contact?FMath::FRandRange(20.f,38.f):FMath::FRandRange(46.f,99.f));
@@ -245,12 +263,17 @@ void UHouseLife::Resident(double T)
     Visits.RemoveAt(0);
     auto& V=OwnerTrip;
     if(V.Pose==1||V.Pose==9)V.Gait+=float(FVector::Dist2D(V.From,V.To));
+    if(KitchenVisit::Serving(Next.Pose))MealFacing=KitchenVisit::Serving(V.Pose)?MealYaw(T):V.Yaw;
     V.From=V.To;
     V.To=Next.Point;
     V.Pose=Next.Pose;V.Seconds=Next.Seconds;V.Start=T;V.Yaw=Next.Yaw;
     bMoved=false;
     if(V.From==Home::Door){LastBeat=0;V.Gait=0;}
     if(Next.Point==Home::Threshold&&V.From==Home::Lobby){DoorUntil=T+1.7;Cue(2,Home::Threshold);}
-    if(V.Pose!=1&&V.Pose!=9)Cue(V.Pose>=2&&V.Pose<=4?4:3,V.To);
+    if(KitchenVisit::Action(V.Pose))
+    {
+        UE_LOG(LogTemp,Display,TEXT("TD service pose=%d place=%d duration=%.2f"),V.Pose,DishStop,V.Seconds);
+    }
+    else if(V.Pose!=1&&V.Pose!=9)Cue(V.Pose>=2&&V.Pose<=4?4:3,V.To);
     Sync();
 }

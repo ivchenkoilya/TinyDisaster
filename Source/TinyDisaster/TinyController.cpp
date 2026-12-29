@@ -10,6 +10,7 @@
 #include "TinyItem.h"
 #include "TinyClimb.h"
 #include "DisasterManager.h"
+#include "KitchenLife.h"
 #include "Engine/Engine.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
@@ -281,7 +282,10 @@ void ATinyController::PlayerTick(float Dt)
 #if !UE_BUILD_SHIPPING
     if(FParse::Param(FCommandLine::Get(),TEXT("TDHideout"))){CheckHideout(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDGearLab"))){CheckGearLab(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDKitchen"))){CheckKitchen(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDKitchenNet"))){CheckKitchenLan(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDContracts"))){ContractCheck(Dt);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDEnergy"))){CheckEnergy(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDAfterglow"))){CheckAfterglow(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDBotCheck"))){CheckBot(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDWorkshop"))){CheckWorkshop(Dt);return;}
@@ -315,11 +319,16 @@ void ATinyHUD::DrawHUD()
     auto Prop=[C](const ATinyItem* Part)->FString
     {
         if(!C->bEnglish)return Part->Label;
+        if(const auto* MissionState=C->GetWorld()->GetGameState<ATinyState>();
+            MissionState&&MissionState->Route>=ATinyState::KitchenChip&&Part->MissionPart)
+            return MissionState->CargoName(Part->MissionPart-1,true);
         static const TMap<FString,FString> Names={
             {TEXT("Chip"),TEXT("Microchip")},{TEXT("Gear"),TEXT("Gear")},{TEXT("Battery"),TEXT("AA battery")},
             {TEXT("Clip"),TEXT("Paper clip")},{TEXT("Coin"),TEXT("Coin")},{TEXT("BottleCap"),TEXT("Bottle cap")},
             {TEXT("Button"),TEXT("Button")},{TEXT("Pencil"),TEXT("Pencil")},{TEXT("Dice"),TEXT("Die")},
             {TEXT("Eraser"),TEXT("Eraser")},{TEXT("Spool"),TEXT("Thread spool")},{TEXT("Nut"),TEXT("Hex nut")},
+            {TEXT("Berry"),TEXT("Berry")},{TEXT("Lid"),TEXT("Jar lid")},
+            {TEXT("Roll"),TEXT("Dish cloth")},{TEXT("Wafer"),TEXT("Wafer packet")},
             {TEXT("Marble"),TEXT("Glass marble")},{TEXT("Cork"),TEXT("Cork")}
         };
         if(const FString* Name=Names.Find(Part->Model))return *Name;
@@ -347,7 +356,7 @@ void ATinyHUD::DrawHUD()
     const auto* Home=Danger?Danger->Life.Get():nullptr;
     const bool HeldByResident=Home&&Home->InHand()&&Home->Pinned==Hero;
     const bool Trapped=HeldByResident||(Danger&&Danger->IsTrapped(Hero));
-    const bool Nuts=State->Mission==3||State->Mission==7;
+    const bool Nuts=State->NeedsNuts();
     const bool Locked=Home&&!Home->Window(State->Mission);
     const bool Complete=State->DeliveredMask==7;
     const bool AtBase=State->AtBase(P);
@@ -470,6 +479,11 @@ void ATinyHUD::DrawHUD()
             Banner(Tr(TEXT("В укрытии"),TEXT("In cover")),W*.5f,H-63*S,1.06f,Sky,Dark);
         bool Urgent=false;
         FString Hint=Home->Warning(P,C->bEnglish,Urgent);
+        if(Danger->Kitchen&&UKitchenLife::Inside(P))
+        {
+            const FString Effect=Danger->Kitchen->Exposure(Hero,C->bEnglish);
+            if(!Effect.IsEmpty()){Hint=Effect;Urgent=true;}
+        }
         if(Danger->DrawingIn(Hero))Hint=Tr(TEXT("Тяга пылесоса"),TEXT("Vacuum suction"));
         if(CatWindup&&!Urgent)
         {
@@ -478,6 +492,7 @@ void ATinyHUD::DrawHUD()
         }
         if(!Hint.IsEmpty())Banner(FString::Format(*Hint,{C->KeyText(EKeys::LeftControl),C->KeyText(EKeys::F)}),W*.5f,42*S,1.14f,Urgent?Red:Amber,Dark);
     }
+    int32 TrackedEdges[2]={};
     auto Waypoint=[&](FVector Goal,const FString& Name,bool Caption,bool Track)
     {
         FVector2D XY;
@@ -487,7 +502,8 @@ void ATinyHUD::DrawHUD()
             if(!Track)return;
             const auto Relative=C->GetControlRotation().UnrotateVector(Goal-P);
             const float Side=Relative.Y<0?-1.f:1.f;
-            XY=FVector2D(W*.5f+(W*.5f-104*S)*Side,H*.46f);
+            const int32 EdgeRow=TrackedEdges[Side>0.f?1:0]++;
+            XY=FVector2D(W*.5f+(W*.5f-104*S)*Side,H*.46f+EdgeRow*56*S);
             DrawLine(XY.X+Side*16*S,XY.Y-6*S,XY.X+Side*22*S,XY.Y,Amber,2*S);
             DrawLine(XY.X+Side*16*S,XY.Y+6*S,XY.X+Side*22*S,XY.Y,Amber,2*S);
         }
@@ -525,6 +541,12 @@ void ATinyHUD::DrawHUD()
     }
     if(State->Mission==ATinyState::SearchParty&&IsValid(State->RescueCargo))
         Waypoint(State->RescueCargo->Carrier?State->Crate():State->RescueCargo->GetActorLocation()+FVector(0,0,92),State->RescueCargo->Carrier?Tr(TEXT("На базу"),TEXT("Return")):Tr(TEXT("Сигнал SOS"),TEXT("SOS")),true,true);
+    if(State->Mission==ATinyState::SearchParty&&State->Route==ATinyState::FloodRescue&&!State->Fitted)
+        Waypoint(State->Survey,Tr(TEXT("Последний сигнал"),TEXT("Last signal")),true,true);
+    if(State->KitchenSurvey())
+        Waypoint(State->Survey,Tr(TEXT("Замер"),TEXT("Reading")),true,true);
+    if(Guide&&State->Route>=ATinyState::KitchenChip&&P.X>-34200&&!Deliver&&State->Mission!=ATinyState::Extraction&&!Hero->Casualty)
+        Waypoint(FVector(-34200,-5508,150),Tr(TEXT("Кухня"),TEXT("Kitchen")),true,false);
     if(State->Mission==11)Waypoint(State->Crate(),Tr(TEXT("Возвращение"),TEXT("Extraction")),true,true);
     if(Guide&&State->Route>=11&&!State->BonusDone)Waypoint(State->BonusSpot+FVector(0,0,84),Tr(TEXT("Доп. цель"),TEXT("Optional")),true,true);
     if(State->Mission==2)Waypoint(State->Survey,Tr(TEXT("Вершина"),TEXT("Summit")),true,true);
@@ -561,7 +583,9 @@ void ATinyHUD::DrawHUD()
             const TCHAR* Dir=FMath::Abs(Local.Y)>FMath::Abs(Local.X)?(Local.Y>0?Tr(TEXT("справа"),TEXT("right")):Tr(TEXT("слева"),TEXT("left"))):(Local.X>0?Tr(TEXT("впереди"),TEXT("ahead")):Tr(TEXT("позади"),TEXT("behind")));
             if(Guide)Hint[I]=It->Holder?Tr(TEXT("в пути"),TEXT("in transit")):(C->bEnglish?FString::Printf(TEXT("%s   %.1f m"),Dir,To.Size()/3600.):FString::Printf(TEXT("%s   %.1f м"),Dir,To.Size()/3600.));
             if(!It->Holder && (Guide||To.SizeSquared()<FMath::Square(2450.)))
-                Waypoint(It->GetActorLocation()+FVector(0,0,91),Parts[(State->Mission==5||State->Mission==8)?1:I],Guide||To.SizeSquared()<FMath::Square(930.),Guide&&State->Required()==1);
+                Waypoint(It->GetActorLocation()+FVector(0,0,91),
+                    State->Route>=ATinyState::KitchenChip?State->CargoName(I,C->bEnglish):Parts[(State->Mission==5||State->Mission==8)?1:I],
+                    Guide||To.SizeSquared()<FMath::Square(930.),Guide&&(State->Required()==1||State->Mission==ATinyState::EnergyModule));
         }
         if(Guide&&State->Mission&&State->Mission!=10)
         {
@@ -570,6 +594,8 @@ void ATinyHUD::DrawHUD()
             DrawRect(Ink,24*S,118*S,530*S,194*S);
             DrawRect(Amber,24*S,118*S,4*S,194*S);
             Label(MissionTitle,48*S,139*S,1.71f,White);
+            if(State->Mission==ATinyState::EnergyModule||State->Mission==ATinyState::MaterialRun)
+                Label(FString::Printf(TEXT("%d / %d"),Count,Required),465*S,143*S,1.19f,Sky);
             Label(FString(State->Mission>=10?State->Hint(C->bEnglish):Tr(TipsRu[State->Mission],TipsEn[State->Mission])).Replace(TEXT("{E}"),*C->KeyText(EKeys::E)).Replace(TEXT("{G}"),*C->KeyText(EKeys::G)),48*S,187*S,1.13f,White);
             if(State->Route>=11)Label(State->BonusText(C->bEnglish),48*S,224*S,1.1f,Sky);
             Label(Hideout::Story(State->StoryStep,C->bEnglish),48*S,264*S,1.08f,Amber);
@@ -715,6 +741,11 @@ void ATinyHUD::DrawHUD()
     else if(State->NearBonus(P))Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Проверить связь"),TEXT("    Test radio"));
     else if(State->Mission==11&&State->AtCrate(P))Prompt=State->CanFile()?C->KeyText(EKeys::E)+Tr(TEXT("    Сдать отчёт"),TEXT("    Check in")):Tr(TEXT("Соберите команду на базе"),TEXT("Regroup at the hideout"));
     else if(State->RescueCargo&&Patient==State->RescueCargo)Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Эвакуировать"),TEXT("    Evacuate"));
+    else if(State->Mission==ATinyState::ReadMeter&&State->NearSurvey(P))
+        Prompt=C->KeyText(EKeys::E)+Tr(TEXT("    Сверить маркировку   /   1,2 В"),TEXT("    Verify cell rating   /   1.2 V"));
+    else if(State->KitchenSurvey()&&State->NearSurvey(P))
+        Prompt=State->SurveyOpen()?C->KeyText(EKeys::E)+Tr(TEXT("    Снять показания"),TEXT("    Take reading")):
+            Tr(TEXT("Снимите показания во время готовки"),TEXT("Take the reading while the resident cooks"));
     else if(State->Mission==9&&State->NearSurvey(P))Prompt=FString::Format(Tr(TEXT("{0}    Осмотреть место"),TEXT("{0}    Survey area")),{C->KeyText(EKeys::E)});
     else if(State->NearSurvey(P))Prompt=FString::Format(Tr(TEXT("{0}    Исследовать высоту"),TEXT("{0}    Survey high ground")),{C->KeyText(EKeys::E)});
     else if(Nuts&&Deliver&&State->AtCrate(P))Prompt=FString::Format(Tr(TEXT("{0}    Сдать гайку"),TEXT("{0}    Deliver nut")),{C->KeyText(EKeys::E)});
@@ -734,6 +765,8 @@ void ATinyHUD::DrawHUD()
     else if(Move->IsFalling()&&Hero->CanDeployGlider())Prompt=Slot(3)+(Hero->bGliding?Tr(TEXT("Сложить купол"),TEXT("Fold canopy")):Tr(TEXT("Раскрыть парашют"),TEXT("Deploy parachute")));
     else if(Hero->Climb->CanClimb())Prompt=C->KeyText(EKeys::W)+TEXT(" / ")+C->KeyText(EKeys::V)+Tr(TEXT("  Вверх     "),TEXT("  Up     "))+C->KeyText(EKeys::S)+Tr(TEXT("  Вниз"),TEXT("  Down"));
     else if(Hero->Carry)Prompt=FString::Format(Tr(TEXT("{0}  Положить    ·    Зажать {1}  Бросить"),TEXT("{0}  Place    ·    Hold {1}  Throw")),{C->KeyText(EKeys::E),C->KeyText(EKeys::G)});
+    else if(const FString Action=Danger&&Danger->Kitchen?Danger->Kitchen->Prompt(Hero,C->bEnglish):FString();!Action.IsEmpty())
+        Prompt=C->KeyText(EKeys::E)+TEXT("    ")+Action;
     else if(const auto* Item=Hero->Target())
         Prompt=FString(FString::Format(Tr(TEXT("{0}    Подобрать    ·    "),TEXT("{0}    Pick up    ·    ")),{C->KeyText(EKeys::E)}))+Prop(Item)+(Item->MissionPart?Tr(TEXT("   /   Компонент"),TEXT("   /   Mission part")):TEXT(""));
     if(AtBase&&Prompt.IsEmpty())Prompt=C->KeyText(EKeys::Q)+TEXT("    ")+Hideout::StationName(C->ClosestStation(),C->bEnglish);

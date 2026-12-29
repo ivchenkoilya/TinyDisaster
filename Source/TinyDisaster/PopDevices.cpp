@@ -146,7 +146,7 @@ void APopDevices::BeginPlay()
     auto Mesh=[&](const TCHAR* Label,FVector P,FRotator R=FRotator::ZeroRotator)
     {
         auto*& Asset=Loaded.FindOrAdd(Label);
-        if(!Asset)Asset=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Devices/SM_%s.SM_%s"),Label,Label));
+        if(!Asset)Asset=LoadObject<UStaticMesh>(nullptr,FCString::Strcmp(Label,TEXT("OpenPlan"))==0?TEXT("/Game/Kitchen/SM_OpenPlan.SM_OpenPlan"):*FString::Printf(TEXT("/Game/Devices/SM_%s.SM_%s"),Label,Label));
         auto* C=NewObject<UStaticMeshComponent>(this);
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetGenerateOverlapEvents(false);
@@ -199,7 +199,7 @@ void APopDevices::BeginPlay()
     Clock({-18519,7391,3395.86},177.66,.362);
     Clock({-10220.4,-7253,4429.78},0,.362);
     Clock({-27043.2,7267,4429.78},180,.362);
-    Portal=Mesh(TEXT("PortalShell"),FVector::ZeroVector,FRotator(0,90,0));
+    Portal=Mesh(TEXT("OpenPlan"),FVector::ZeroVector,FRotator(0,90,0));
     if(Portal->GetStaticMesh())
         for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
         {

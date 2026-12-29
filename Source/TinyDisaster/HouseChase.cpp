@@ -1,4 +1,5 @@
 #include "HouseLife.h"
+#include "ResidentKitchen.h"
 #include "DisasterManager.h"
 #include "TinyCharacter.h"
 #include "TinyMode.h"
@@ -30,7 +31,7 @@ bool UHouseLife::MakeStep(const FVector& Origin,const FVector& Goal,bool bCat,FV
         }
         else
         {
-            if(P.X< -31800.||P.X>4670.||FMath::Abs(P.Y)>6200.||ATinyState::AtBase(P))continue;
+            if(!KitchenVisit::OnRoute(P)&&(P.X< -31800.||P.X>4670.||FMath::Abs(P.Y)>6200.||ATinyState::AtBase(P)))continue;
             if(GetWorld()->SweepTestByObjectType(Origin+Up,P+Up,FQuat::Identity,
                 FCollisionObjectQueryParams(ECC_WorldStatic),FCollisionShape::MakeBox(FVector(480,480,2430))))continue;
             if(FurnitureInWay(Origin,P,465.))continue;
@@ -145,7 +146,8 @@ bool UHouseLife::HuntResident(double T)
     if(!bChasing)
     {
         if(!Present()||!IsValid(Watched)||T<HumanRetry||Pinned||OwnerTrip.Pose==14||
-            OwnerTrip.Point(T).X< -30000.||Prey.Get()==Watched.Get()||
+            KitchenVisit::Hallway(OwnerTrip.Point(T))||KitchenVisit::Serving(OwnerTrip.Pose)||
+            DishStop==KitchenVisit::Held||Prey.Get()==Watched.Get()||
             Awareness(Watched,false)<1.f||!Suspect(Watched,false))return false;
         const auto& V=OwnerTrip;
         const FVector Here=V.Point(T);

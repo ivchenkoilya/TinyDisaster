@@ -1,4 +1,5 @@
 #include "ResidentVisual.h"
+#include "ResidentKitchen.h"
 #include "Animation/MorphTarget.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -30,7 +31,7 @@ namespace TDResidentMotion
     }
     static bool Seated(int32 Pose)
     {
-        return Pose>=2 && Pose<=4;
+        return (Pose>=2 && Pose<=4)||KitchenVisit::Seated(Pose);
     }
 }
 
@@ -38,7 +39,8 @@ void FResidentVisual::Setup(AActor* Owner,USceneComponent* Root)
 {
     using namespace TDResidentMotion;
     if(!Owner||!Root||Owner->GetNetMode()==NM_DedicatedServer||Body.IsValid())return;
-    auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_ResidentHands.SK_ResidentHands"));
+    auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_ResidentService.SK_ResidentService"));
+    if(!Mesh)Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_ResidentHands.SK_ResidentHands"));
     if(Mesh)
     {
         const auto& Shapes=Mesh->GetMorphTargets();
@@ -47,8 +49,9 @@ void FResidentVisual::Setup(AActor* Owner,USceneComponent* Root)
             const FString Name=Shapes[I]->GetName();
             if(Name.Contains(TEXT("HoldRemote")))RemoteMorph=I;
             if(Name.Contains(TEXT("HoldVolume")))BookMorph=I;
+            if(Name.Contains(TEXT("HoldService")))ServiceMorph=I;
         }
-        UE_LOG(LogTemp,Display,TEXT("TD resident grip remote=%d volume=%d"),RemoteMorph,BookMorph);
+        UE_LOG(LogTemp,Display,TEXT("TD resident grip remote=%d volume=%d service=%d"),RemoteMorph,BookMorph,ServiceMorph);
     }
     else Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Resident/SK_Resident.SK_Resident"));
     if(!Mesh)
@@ -184,6 +187,24 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     case 9:Action=&Carry;break;
     default:break;
     }
+    const bool Service=KitchenVisit::Serving(Pose);
+    const bool MealGrip=KitchenVisit::Dish(Pose)||KitchenVisit::Pull(Pose)||Pose==KitchenVisit::Eat;
+    if(KitchenVisit::Action(Pose))
+    {
+        if(KitchenVisit::Seated(Pose))Action=&Desk;
+        else if(Pose==KitchenVisit::Stand)Action=&Carry;
+        else if(Pose==KitchenVisit::Watch){Action=&Look;Amount=.81f;}
+        else
+        {
+            const bool Low=Pose==KitchenVisit::OpenCabinet||Pose==KitchenVisit::CloseCabinet;
+            Action=Low?&Pick:&Clean;
+            Amount=Grip;
+            if(Pose==KitchenVisit::Fetch||Pose==KitchenVisit::Stow)Amount*=.46f;
+            // Stay upright while supporting a load close to the chest.
+            if(KitchenVisit::Dish(Pose)&&Pose!=KitchenVisit::Wash)
+                Amount*=FMath::SmoothStep(.02f,.28f,Phase)*(1.f-FMath::SmoothStep(.71f,.97f,Phase));
+        }
+    }
     const float Alpha=Frame-Tick;
     const bool Catch=Pose==15||Pose==16;
     const float Bend=Pose==15?FMath::SmoothStep(0.f,.9f,Phase):1.f;
@@ -203,6 +224,8 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         const FRotator G=(P-FVector(0,0,Seated(Pose)?4350.:5710.)).Rotation();
         Target=FRotator(FMath::Clamp(G.Pitch+(Pose==8?26.:0.),-56.,24.),FMath::Clamp(G.Yaw,-68.,68.),0);
     }
+    if(Service&&!Seated(Pose)&&Pose!=KitchenVisit::Carry)
+        Target.Pitch*=KitchenVisit::Pull(Pose)?.29:.46;
     Attention=FMath::RInterpTo(Attention,Target,Delta,6.f);
     const FVector Anchor=FMath::Lerp(Center(Idle),Center(*Action),double(Amount));
     FVector Destination=FMath::Lerp(Anchor,FMath::Lerp(Center(A),Center(B),double(Alpha)),double(Motion));
@@ -291,18 +314,27 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     }
     // Work in the same centred centimetres as the captured poses. Pose rotations
     // are component-space deltas, so no child inherits the wrist correction twice.
-    const bool ObjectGrip=Catch||Pose==3||(Pose>=11&&Pose<=13);
+    const bool ObjectGrip=Catch||Pose==3||(Pose>=11&&Pose<=13)||MealGrip;
+    // Kitchen transfers can continue uninterrupted from one pose into
+    // the next. The server already eased the IK weight before liftoff.
+    const float GripWeight=Service?Grip:Grip*Blend;
     Skin->ActiveMorphTargets.Reset();
     for(float& Weight:Skin->MorphTargetWeights)Weight=0.f;
-    const int32 Shape=Pose==3?RemoteMorph:BookMorph;
+    const int32 Shape=MealGrip&&ServiceMorph!=INDEX_NONE?ServiceMorph:
+        ((Pose==3||MealGrip)?RemoteMorph:BookMorph);
     // UV seam duplicates in the source HoldVolume / HoldRemote blend
     // diverge by up to 2.58 cm at the thumb web. The catch aligns the
     // intact reference hand's thumb and index around the player's shoulders.
     if(ObjectGrip&&!Catch&&Grip>0.f&&Skin->MorphTargetWeights.IsValidIndex(Shape))
     {
-        Skin->MorphTargetWeights[Shape]=FMath::SmoothStep(.66f,1.f,Grip*Blend);
+        // A spoon needs a lighter pinch than the drawer's broad handle.
+        const float Curl=Pose==KitchenVisit::Eat?.84f:1.f;
+        Skin->MorphTargetWeights[Shape]=Curl*FMath::SmoothStep(.66f,1.f,GripWeight);
         Skin->ActiveMorphTargets.Add(Skin->GetSkinnedAsset()->GetMorphTargets()[Shape].Get(),Shape);
     }
+#if !UE_BUILD_SHIPPING
+    ContactError=0.;
+#endif
     if(Grip>0.f&&Skin->GetAttachParent())for(int32 K=0;K<2;++K)
     {
         if(Targets[K].IsZero())continue;
@@ -310,18 +342,33 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         FVector Shoulder=Pelvis;
         for(int32 I=Arm;Parents[I]!=INDEX_NONE;I=Parents[I])
             Shoulder+=Current[Parents[I]].RotateVector(Anchors[I]-Anchors[Parents[I]]);
-        const FVector Tip=Skin->GetAttachParent()->GetComponentTransform().InverseTransformPosition(Targets[K])*(178./6480.);
+        FVector HandPoint=Targets[K];
+        FQuat HandAxis=GripAxis;
+        if(K==1&&KitchenVisit::Dish(Pose)&&!Targets[0].IsZero())
+        {
+            // Pivot around the porcelain loop, turning the fingertips along
+            // the rim. Offset the palm outwards to clear the inner wall.
+            const FVector Offset(-3.4,-2.35,11.5);
+            const FVector Loop=HandPoint-GripAxis.RotateVector(Offset)*(6480./178.);
+            HandAxis=FQuat(FVector::UpVector,FMath::DegreesToRadians(28.))*GripAxis;
+            HandPoint=Loop+HandAxis.RotateVector(Offset)*(6480./178.)+(Loop-Targets[0]).GetSafeNormal2D()*73.;
+        }
+        const FVector Tip=Skin->GetAttachParent()->GetComponentTransform().InverseTransformPosition(HandPoint)*(178./6480.);
         // Measurements from the weighted SK_Resident hand vertices. Use
         // the fingertip for keys and the rocker, the palm for a held object.
-        const bool Finger=Pose==4||Pose==10||Pose==14;
+        const bool Finger=Pose==4||Pose==10||Pose==14||KitchenVisit::Button(Pose);
         const FVector Hand=Finger?(K?FVector(.37,5.18,-19.72):FVector(.16,-5.58,-19.73)):
             (K?FVector(.73,4.28,-12.4):FVector(.91,-4.68,-12.4));
-        const bool Supporting=Pose==6||MovingStool;
-        const FVector Palm=ObjectGrip?FVector::ZeroVector:
+        // HoldRemote is a right-hand shape. The other hand cups the
+        // opposite loop from below with its open palm.
+        const bool WristTarget=ObjectGrip&&(!MealGrip||K==1);
+        const bool Supporting=Pose==6||MovingStool||Pose==KitchenVisit::Wipe||(MealGrip&&K==0);
+        const FVector Palm=WristTarget?FVector::ZeroVector:
             (Pose==4?FVector(1.,K?-.10:.10,-.34):(Supporting?FVector(.85,K?-.35:.35,-.34):FVector::ForwardVector)).GetSafeNormal()*Hand.Size();
         const FVector Upper=Anchors[Elbow]-Anchors[Arm],Lower=Anchors[Wrist]-Anchors[Elbow];
         const double U=Upper.Size(),L=Lower.Size();
-        const FVector Aim=Tip-Palm-Shoulder;
+        const FVector Contact=Finger&&Service?FVector(.68,.02,-.73).GetSafeNormal()*Hand.Size():Palm;
+        const FVector Aim=Tip-Contact-Shoulder;
         const double Dist=FMath::Clamp(Aim.Size(),FMath::Abs(U-L)+.05,U+L-.05);
         const FVector Axis=Aim.GetSafeNormal(UE_SMALL_NUMBER,FVector::ForwardVector);
         const FVector Pole(-.68,K?.75:-.75,-1.);
@@ -331,14 +378,14 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
         auto Solve=[&](int32 Joint,FVector From,FVector To)
         {
             const FQuat Goal=FQuat::FindBetweenNormals(From.GetSafeNormal(),To.GetSafeNormal());
-            Current[Joint]=FQuat::Slerp(Current[Joint],Goal,Grip*Blend);
+            Current[Joint]=FQuat::Slerp(Current[Joint],Goal,GripWeight);
         };
         Solve(Arm,Upper,Bent);
         Solve(Elbow,Lower,Axis*Dist-Bent);
-        if(ObjectGrip)
+        if(WristTarget)
         {
-            const FQuat Desired=Skin->GetAttachParent()->GetComponentQuat().Inverse()*GripAxis;
-            Current[Wrist]=FQuat::Slerp(Current[Wrist],Desired,Grip*Blend);
+            const FQuat Desired=Skin->GetAttachParent()->GetComponentQuat().Inverse()*HandAxis;
+            Current[Wrist]=FQuat::Slerp(Current[Wrist],Desired,GripWeight);
         }
         else if(Pose==4||Supporting)
         {
@@ -347,9 +394,17 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
             const FVector Across=K?FVector(-.97,.24,.05):FVector(.97,.22,-.05);
             const FQuat RestHand=FRotationMatrix::MakeFromXY(Hand,Across).ToQuat();
             const FQuat Flat=FRotationMatrix::MakeFromXZ(Palm,FVector::UpVector).ToQuat()*RestHand.Inverse();
-            Current[Wrist]=FQuat::Slerp(Current[Wrist],Flat,Grip*Blend);
+            Current[Wrist]=FQuat::Slerp(Current[Wrist],Flat,GripWeight);
         }
-        else Solve(Wrist,Hand,Palm);
+        else Solve(Wrist,Hand,Contact);
+#if !UE_BUILD_SHIPPING
+        if(Service&&GripWeight>.998f)
+        {
+            const FVector PalmEnd=Shoulder+Current[Arm].RotateVector(Upper)+Current[Elbow].RotateVector(Lower)
+                +(WristTarget?FVector::ZeroVector:Current[Wrist].RotateVector(Hand));
+            ContactError=FMath::Max(ContactError,(Tip-PalmEnd).Size()*(6480./178.));
+        }
+#endif
     }
     Skin->SetRelativeLocation(Pelvis*(6480./178.)-Origin);
     const FReferenceSkeleton& Ref=Skin->GetSkinnedAsset()->GetRefSkeleton();

@@ -80,6 +80,8 @@ void ATinyItem::InitializeBody()
 {
     if(Model.IsEmpty())return;
     const FString Path=Model==TEXT("Dice") ? TEXT("/Game/Pop/Dice.Dice") :
+        (Model==TEXT("Berry")||Model==TEXT("Wafer")||Model==TEXT("Lid")||Model==TEXT("Roll"))?
+        FString::Printf(TEXT("/Game/Kitchen/SM_%s.SM_%s"),*Model,*Model):
         FString::Printf(TEXT("/Game/Props/%s.%s"),*Model,*Model);
     if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path))
     {

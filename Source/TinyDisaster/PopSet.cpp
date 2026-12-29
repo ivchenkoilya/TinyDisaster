@@ -99,7 +99,7 @@ void UPopSet::BeginPlay()
         if(Shell)ShellActor=*It;
         if(Shell||Key==TEXT("LivedIn"))
         {
-            const TCHAR* Path=Shell?TEXT("/Game/Pop/SM_Structure.SM_Structure"):
+            const TCHAR* Path=Shell?TEXT("/Game/Kitchen/SM_Contact.SM_Contact"):
                                     TEXT("/Game/Pop/SM_DeskProps.SM_DeskProps");
             if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,Path))
             {

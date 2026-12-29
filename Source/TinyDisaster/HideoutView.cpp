@@ -31,7 +31,7 @@ void ATinyController::HideoutTick()
     auto* S=GetWorld()->GetGameState<ATinyState>();
     if(!ShelterScene)ShelterScene=GetWorld()->SpawnActor<AHideoutScene>();
     int Medals=FMath::CountBits(uint32(Profile->Personal.Medals)&7);
-    int Code=S->BaseLevel*100+S->StoryStep*10+Medals;
+    int Code=S->BaseLevel*1000+S->StoryStep*10+Medals;
     if(ShelterScene&&LastShelter!=Code)
     {
         LastShelter=Code;
@@ -165,10 +165,15 @@ void ATinyController::UpdatePreview(const FBenchEntry& Entry)
         else
         {
             UStaticMesh* Mesh=nullptr;
-            if(I>=10&&I<18)Mesh=AHideoutScene::StationMesh(I-10);
+            if(I>=28&&I<=33)
+            {
+                const TCHAR* Name=UFieldPack::Spec(I-20).Asset;
+                Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Gear/SM_%s.SM_%s"),Name,Name));
+            }
+            else if(I>=10&&I<18)Mesh=AHideoutScene::StationMesh(I-10);
             else
             {
-                const TCHAR* Extra[]={TEXT("Analyzer"),TEXT("Loupe"),TEXT("Switchgear"),TEXT("Badge")};
+                const TCHAR* Extra[]={TEXT("Analyzer"),TEXT("Loupe"),TEXT("Switchgear"),TEXT("Badge"),TEXT("Energy")};
                 const TCHAR* Name=I>=18?Extra[I-18]:UFieldPack::Spec(I).Asset;
                 Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/%s/SM_%s.SM_%s"),I>=18?TEXT("Hideout"):TEXT("Gear"),Name,Name));
             }

@@ -71,8 +71,18 @@ public:
     bool Armed() const {return Calibrating()&&Order.Len()>0&&Tuned==Order.Len();}
     // Route identifies the accepted contract. Mission is the current operation,
     // shared with the physical cargo, local compass and household scheduler.
-    enum : uint8 { ReturnPulse=10, Circuit=11, Expert=12, Electronics=13, SearchParty=14, MissionCount=15 };
-    enum : uint8 { Extraction=11 };
+    // Route IDs are stored as bits in FExplorerRecord::Routes. Append only.
+    enum : uint8
+    {
+        ReturnPulse=10, Circuit=11, Expert=12, Electronics=13, SearchParty=14,
+        KitchenChip=15, PowerHaul, MealWatch, FloodRescue, ColdSurvey, HighSalvage,
+        MaterialRun, EnergyModule, MissionCount
+    };
+    enum : uint8 { Extraction=11, ReadMeter=23, AmbientProbe=24 };
+    static bool RouteUnlocked(int32 Index,int32 Step)
+    {
+        return Index>=0&&Index<MissionCount&&(Index!=Electronics||Step==2)&&(Index!=EnergyModule||Step==8);
+    }
     UPROPERTY(Replicated) uint8 Route=0;
     UPROPERTY(Replicated) uint8 Leg=0;
     UPROPERTY(Replicated) uint8 LegCount=1;
@@ -86,11 +96,23 @@ public:
     bool NearBonus(const FVector& P) const {return Route>=Circuit&&!BonusDone&&DeliveredMask!=7&&FVector::Dist2D(P,BonusSpot)<285.&&FMath::Abs(P.Z-BonusSpot.Z)<140.;}
     UPROPERTY(Replicated) uint8 Mission=0;
     UPROPERTY(Replicated) FVector Survey=FVector::ZeroVector;
-    int32 Required() const {return Mission==0||Mission==3||Mission==10?3:(Mission==7?2:1);}
+    UPROPERTY(Replicated) uint8 CargoCount=1;
+    bool NeedsNuts() const {return Mission==3||Mission==7||Mission==MaterialRun;}
+    bool KitchenSurvey() const {return Mission==MealWatch||Mission==ColdSurvey||Mission==ReadMeter||Mission==AmbientProbe;}
+    bool SurveyOpen() const;
+    const TCHAR* CargoName(int32 Index,bool English) const;
+    int32 Required() const
+    {
+        if(Mission==MaterialRun||Mission==EnergyModule)return CargoCount;
+        return Mission==0||Mission==3||Mission==10?3:(Mission==7?2:1);
+    }
     int32 Progress() const {return DeliveredMask==7?Required():FMath::CountBits(uint32(Mission==10?Fitted:DeliveredMask));}
     static const TCHAR* Title(int Index,bool English);
     const TCHAR* Task(bool English) const;
-    bool NearSurvey(const FVector& P) const {return (Mission==2||Mission==9)&&FVector::Dist2D(P,Survey)<380.&&FMath::Abs(P.Z-Survey.Z)<140.;}
+    bool NearSurvey(const FVector& P) const
+    {
+        return (Mission==2||Mission==9||KitchenSurvey())&&FVector::Dist2D(P,Survey)<380.&&FMath::Abs(P.Z-Survey.Z)<140.;
+    }
     UPROPERTY(Replicated) bool bLobby = false;
     UPROPERTY(Replicated) uint8 DeliveredMask=0;
     UPROPERTY(Replicated) int32 Round=0;
@@ -100,6 +122,7 @@ public:
     static bool AtBase(FVector P){return P.Y < -4710 && P.Y > -6020 && P.X > -3540 && P.X < -1800 && P.Z<430;}
     static bool AtCrate(FVector P){return AtBase(P)&&FVector::DistSquared(P,Crate())<405.*405.;}
     UPROPERTY(Replicated) uint8 StoryStep=0;
+    UPROPERTY(Replicated) double SamplePulseAt=-1.;
     UPROPERTY(Replicated) int32 BaseLevel=1;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
@@ -138,9 +161,11 @@ private:
     void Mark(uint8 Bits, ATinyCharacter* Hero);
     void ClearObjectives();
     void StartLeg();
+    void SpawnScout();
     void TickRescue();
     void BuildRoute();
     void SetUpMission(uint8 Operation);
+    void SetUpKitchenMission();
     FTimerHandle RescueTimer;
     TArray<uint8> Operations;
     int32 PlannedCrew=1;

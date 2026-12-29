@@ -10,9 +10,9 @@
 
 void FExplorerRecord::Normalize()
 {
-    Tiers.SetNumZeroed(7);
+    Tiers.SetNumZeroed(UFieldPack::ToolCount);
     Dress.SetNumZeroed(4);
-    Materials.SetNumZeroed(6);
+    Materials.SetNumZeroed(UFieldPack::ToolCount);
     for(auto& Value:Tiers)Value=FMath::Min<uint8>(2,Value);
     for(auto& Value:Dress)Value=FMath::Min<uint8>(2,Value);
     Crumbs=FMath::Max(0,Crumbs);
@@ -32,11 +32,12 @@ FString UExpeditionProfile::Slot()
     for(const TCHAR* Check:{TEXT("TDBotCheck"),TEXT("TDWorkshop"),TEXT("TDAfterglow"),TEXT("TDPop"),TEXT("TDRoutine"),TEXT("TDHouse"),TEXT("TDSurvivorCheck"),TEXT("TDTeamGear"),
         TEXT("TDGear"),TEXT("TDChaos"),TEXT("TDLan"),TEXT("TDNetTest"),TEXT("TDShowcase"),TEXT("TDShots"),
         TEXT("TDPerf"),TEXT("TDVacuum"),TEXT("TDFooting"),TEXT("TDSmoke"),TEXT("TDHideout"),
-        TEXT("TDGearLab"),TEXT("TDContracts"),TEXT("TDHomeNet")})
+        TEXT("TDGearLab"),TEXT("TDContracts"),TEXT("TDEnergy"),TEXT("TDOrders"),TEXT("TDHomeNet"),
+        TEXT("TDKitchen"),TEXT("TDKitchenCook"),TEXT("TDKitchenTransit"),TEXT("TDKitchenNet")})
         if(FParse::Param(FCommandLine::Get(),Check))
             return FString::Printf(TEXT("TD_Test_%u"),FPlatformProcess::GetCurrentProcessId());
 #endif
-    return TEXT("TinyExplorer_Hideout");
+    return TEXT("TinyExplorer_KitchenChaos");
 }
 void UExpeditionProfile::Apply(const FExplorerRecord& R)
 {
@@ -47,7 +48,16 @@ void UExpeditionProfile::Apply(const FExplorerRecord& R)
 }
 void UExpeditionProfile::Migrate()
 {
-    if(Version>2){bReadOnly=true;return;}
+    if(Version>3)
+    {
+        // Unknown saves must stay on disk untouched. Keep read-only UI
+        // indexes valid even when later versions use a longer chapter list.
+        bReadOnly=true;
+        Personal.Normalize();
+        Chapter=FMath::Min<uint8>(Chapter,11);
+        Shelter=FMath::Clamp(Shelter,1,3);
+        return;
+    }
     if(Version==0)
     {
         Personal.Crumbs=Crumbs; Personal.Scrap=Scrap;
@@ -65,8 +75,10 @@ void UExpeditionProfile::Migrate()
     }
     if(!Key.IsValid())Key=FGuid::NewGuid();
     if(!WorldKey.IsValid())WorldKey=FGuid::NewGuid();
-    Version=2;
-    Chapter=FMath::Min<uint8>(Chapter,6);
+    // Older slots could only have completed chapter one. A stray byte must
+    // never grant a power module during migration.
+    Chapter=FMath::Min<uint8>(Chapter,Version<3?6:11);
+    Version=3;
     Shelter=FMath::Clamp(Shelter,1,3);
     Personal.Normalize();
     Apply(Personal);
@@ -75,7 +87,8 @@ UExpeditionProfile* UExpeditionProfile::Open(UObject* Outer)
 {
     FString Source=Slot();
     if(!UGameplayStatics::DoesSaveGameExist(Source,0)&&!Source.StartsWith(TEXT("TD_Test_")))
-        Source=TEXT("TinyExplorer_01");
+        Source=UGameplayStatics::DoesSaveGameExist(TEXT("TinyExplorer_Hideout"),0)?
+            TEXT("TinyExplorer_Hideout"):TEXT("TinyExplorer_01");
     bool Exists=UGameplayStatics::DoesSaveGameExist(Source,0);
 #if !UE_BUILD_SHIPPING
     // Windows may recycle a process id from an older test run.
@@ -210,7 +223,8 @@ void ATinyMode::RewardExpedition(ATinyCharacter* Hero)
     auto* S=GetGameState<ATinyState>();
     if(!Hero||!S||S->DeliveredMask!=7||PaidRound==S->Round)return;
     PaidRound=S->Round;
-    if(S->Route==13&&S->StoryStep==2)S->StoryStep=3;
+    if(S->Route==ATinyState::Electronics&&S->StoryStep==2)S->StoryStep=3;
+    if(S->Route==ATinyState::EnergyModule&&S->StoryStep==8)S->StoryStep=9;
     const auto Pay=Hideout::Payout(S->Route,S->BonusDone);
     for(const auto& Entry:Seats)
         if(auto* C=Cast<ATinyController>(Entry.Key.Get());C&&C->Visitor.IsValid()&&C->Profile)

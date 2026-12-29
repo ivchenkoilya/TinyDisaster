@@ -67,7 +67,7 @@ namespace
         case 3:return Hero->CanDeployGlider();
         case 4:return Hero->Health<100.f;
         case 5:return Hero->Stamina>=12.f&&Hero->Climb->CanUseLine(true);
-        default:return false;
+        default:return Hero->Pack->CanUseKitchenTool(Id);
         }
     }
 }
@@ -212,7 +212,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     const bool Fold=Id==3&&Hero->bGliding;
     const bool CanUse=Repair?(PC->Profile&&PC->Profile->Personal.Scrap>=1):((Fold||Pack->HealthAt(Focus)>0)&&CanActivateTool(Hero,Id));
     const bool CanDrop=Id&&Hero->CanAct()&&!Hero->bGliding&&Hero->GetCharacterMovement()->IsMovingOnGround();
-    const auto* Mate=CanDrop?Pack->Neighbor():nullptr;
+    const auto* Mate=CanDrop?Pack->Neighbor(true):nullptr;
     const float Load=float(Pack->Weight())/float(Pack->MaxWeight());
     const FString Units=PC->bEnglish?TEXT("g"):TEXT("г");
     DrawRect(FLinearColor(.001f,.007f,.009f,.34f),0,0,Canvas->SizeX,Canvas->SizeY);
@@ -249,7 +249,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         {
             Icon(Item,X+23,Y+5,Layout.Slot-46);
             Text(Tr(Tool.Ru,Tool.En),X+Layout.Slot*.5f,Y+Layout.Slot-34,Layout.Count>6?9.5f:11.5f,Active?Ember:Milk,true);
-            if(Item==2&&Pack->IsLit(I))Text(Tr(TEXT("ВКЛ"),TEXT("ON")),X+Layout.Slot-22,Y+10,9.5f,Iris,true);
+            if((Item==2&&Pack->IsLit(I))||Pack->IsFitted(I))Text(Tr(TEXT("ВКЛ"),TEXT("ON")),X+Layout.Slot-22,Y+10,9.5f,Iris,true);
         }
         else
         {
@@ -260,7 +260,7 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
         Text(FString::FromInt(I+1),X+20.5f,Y+11,11.5f,Active?Ink:Pale,true);
     }
     Text(FString::Printf(TEXT("%d  /  %d"),Occupied,Layout.Count),525,95,10.5f,Pale,true);
-    const FString Grade=Id>=1&&Id<=4?FString::Printf(TEXT("   /   MK %d"),Pack->Rank(Id)+1):TEXT("");
+    const FString Grade=(Id>=1&&Id<=4)||Pack->KitchenTool(Id)?FString::Printf(TEXT("   /   MK %d"),Pack->Rank(Id)+1):TEXT("");
     Text(Tr(TEXT("ПРЕДМЕТ"),TEXT("ITEM"))+Grade,614,34,10.5f,Iris);
     Frame(890,23,68,40,1,Hover==Grid::Close?Ember:Rail);
     Text(PC->KeyText(EKeys::Tab),924,33,11.5f,Hover==Grid::Close?Ember:Milk,true);
@@ -313,6 +313,13 @@ void ATinyHUD::DrawPack(ATinyController* PC,ATinyCharacter* Hero)
     case 3: Action=Hero->bGliding?Tr(TEXT("Сложить купол"),TEXT("Fold canopy")):Tr(TEXT("Раскрыть купол"),TEXT("Deploy canopy"));break;
     case 4: Action=Tr(TEXT("Лечиться"),TEXT("Heal"));break;
     case 5: Action=Tr(TEXT("Спуститься"),TEXT("Descend"));break;
+    case UFieldPack::Sponge:
+    case UFieldPack::Skiff:
+    case UFieldPack::Foil:
+    case UFieldPack::Sling:
+        Action=Pack->IsFitted(Focus)?Tr(TEXT("Снять"),TEXT("Stow")):Tr(TEXT("Надеть"),TEXT("Equip"));break;
+    case UFieldPack::Paddle: Action=Tr(TEXT("Грести"),TEXT("Paddle"));break;
+    case UFieldPack::Winch: Action=Tr(TEXT("Бросить трос"),TEXT("Throw line"));break;
     }
     if(Repair)Action=CanUse?Tr(TEXT("Починить · 1 лом"),TEXT("Repair · 1 scrap")):Tr(TEXT("Нужен 1 лом"),TEXT("Need 1 scrap"));
     else if(!Fold&&!Pack->HealthAt(Focus))Action=Tr(TEXT("Нужен верстак"),TEXT("Repair at base"));

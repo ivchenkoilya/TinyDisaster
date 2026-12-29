@@ -21,4 +21,5 @@ namespace TDContracts
         static FLengths Load();
     };
     TArray<uint8> Draw(uint8 Route,const FCrew& Crew,const FLengths& Lengths,FRandomStream& Random);
+    const TCHAR* KitchenBrief(int32 Route,bool English);
 }

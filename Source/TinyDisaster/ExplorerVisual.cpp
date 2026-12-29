@@ -235,6 +235,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const auto* Climber=Hero->Climb.Get();
     const auto* State=GetWorld()->GetGameState();
     const double Now=State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds();
+    const bool Afloat=Hero->Pack&&Hero->Pack->Afloat()&&Hero->CanAct();
     bPinned=false;
     if(Hero->GetCharacterMovement()->MovementMode==MOVE_None&&!Hero->IsDown()&&!Climber->IsClimbing())
     {
@@ -304,9 +305,9 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const float Bend = GripWeight * (1.f - FMath::SmoothStep(30.f, 98.f, float(GripPosition.Z)));
     const float TargetLow = FMath::Max3(Bend,FMath::Max(AssistWeight,PinWeight), FMath::Clamp((90.f - StandHeight) / 33.f, 0.f, 1.f));
     LowWeight = Dt > 0.f ? FMath::FInterpTo(LowWeight, TargetLow, Dt, 17.f) : TargetLow;
-    Motion = FMath::FInterpTo(Motion, FMath::Clamp(Speed / 110.f, 0.f, 1.f), Dt, 13.f);
+    Motion = FMath::FInterpTo(Motion, Afloat?0.f:FMath::Clamp(Speed / 110.f, 0.f, 1.f), Dt, 13.f);
     Run = FMath::FInterpTo(Run, FMath::Clamp((Speed - 340.f) / 320.f, 0.f, 1.f), Dt, 9.f);
-    Air = FMath::FInterpTo(Air, bAirborne ? 1.f : 0.f, Dt, 12.f);
+    Air = FMath::FInterpTo(Air, bAirborne&&!Afloat ? 1.f : 0.f, Dt, 12.f);
     const float SideSpeed=FVector::DotProduct(Velocity,Hero->GetActorRightVector());
     Bank=FMath::FInterpTo(Bank,FMath::Clamp(SideSpeed/550.f,-1.f,1.f)*(1.f-Cling),Dt,9.f);
     if(!bAirborne && PreviousVerticalSpeed < -185.)
@@ -319,7 +320,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const float OldPhase=Phase;
     Phase += (bReverse ? -1.f : 1.f) * Dt * (1.f - Air) * Speed / Stride;
     Phase -= FMath::FloorToFloat(Phase);
-    if((OldPhase<.5f)!=(Phase<.5f)&&Hero->GetCharacterMovement()->IsMovingOnGround()&&
+    if(!Afloat&&(OldPhase<.5f)!=(Phase<.5f)&&Hero->GetCharacterMovement()->IsMovingOnGround()&&
         Speed>22.f&&Now-LastStepTime>.105)
     {
         LastStepTime=float(Now);
@@ -353,6 +354,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
     Center.Z+=GlideWeight*2.*FMath::Sin(Rest);
     Center.Z-=LandWeight*3.5f;
     Center.Y+=Bank*1.85f;
+    if(Afloat)Center.Z+=.7*FMath::Sin(Now*4.);
     Body->SetRelativeLocation(Center - Origin);
 
     // Restore imported parent axes from sampled component-space rotation offsets.
@@ -437,6 +439,9 @@ void UExplorerVisual::EvaluatePose(float Dt)
         const FQuat GlobalQ = MeshBasis * Delta * MeshBasis.Inverse() * RestPose[I].GetRotation();
         Absolute.Add(GlobalQ);
         Body->BoneSpaceTransforms[I].SetRotation((ParentQ.Inverse() * GlobalQ).GetNormalized());
+        static const FName UpperTorso(TEXT("Spine02"));
+        if(Joints[Joint]==UpperTorso)
+            Chest=FTransform(Delta,Center+Delta.RotateVector(FVector(0,0,21.)));
     }
     // UPoseableMeshComponent has no animation instance. Supply its active
     // shape map independently on every peer, after ordinary pose blending.
@@ -445,7 +450,16 @@ void UExplorerVisual::EvaluatePose(float Dt)
     // Two-bone solve with outward elbows. Never scale bones to reach a
     // distant item. Preserve the previous contact briefly on release.
     const float OtherTask=FMath::Max(FMath::Max3(FMath::Max(GlideWeight,PinWeight),AssistWeight,LiftWeight),BalanceWeight*(1.f-GripWeight));
-    const bool Lamp=Hero->Pack&&Hero->Pack->bLight&&Hero->CanAct()&&!Hero->bGliding&&!Hero->Casualty&&
+    const bool Rowing=Hero->Pack&&Hero->Pack->Rowing(Now);
+    const bool Winding=Hero->Pack&&Hero->Pack->Winding(Now)&&Hero->CanAct()&&!Hero->Carry&&!Hero->Casualty;
+    const bool Handling=Rowing||Winding;
+    ToolWeight=FMath::FInterpConstantTo(ToolWeight,Handling?1.f:0.f,Dt,9.f);
+    if(Handling)
+    {
+        bOarGrip=Rowing;
+        LastToolPose=Rowing?Hero->Pack->OarPose(Now):Hero->Pack->ReelPose(Now);
+    }
+    const bool Lamp=!Handling&&Hero->Pack&&Hero->Pack->bLight&&Hero->CanAct()&&!Hero->bGliding&&!Hero->Casualty&&
         !Hero->Carry&&AssistWeight<.05f&&Cling<.05f;
     LampWeight=FMath::FInterpConstantTo(LampWeight,Lamp?1.f:0.f,Dt,5.6f);
     const float Raise=FMath::SmoothStep(0.f,1.f,LampWeight);
@@ -454,10 +468,11 @@ void UExplorerVisual::EvaluatePose(float Dt)
         FMath::Clamp(FRotator::NormalizeAxis(View.Yaw-Hero->GetActorRotation().Yaw),-45.,45.),0.);
     const FVector LampDirection=LightAngles.Vector();
     bHoldingLamp=false;
-    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f || OtherTask>0.f || Raise>0.f) && Arm < 2; ++Arm)
+    for (int32 Arm = 0; (GripWeight > 0.f || Cling > 0.f || OtherTask>0.f || Raise>0.f || ToolWeight>0.f) && Arm < 2; ++Arm)
     {
-        const bool RightLight=Arm==1&&Raise>.001f&&!Ascending&&!bGripping&&GlideWeight<.01f;
-        const float Special=RightLight?Raise:OtherTask;
+        const bool HandTool=ToolWeight>.001f&&!Ascending&&!bGripping&&GlideWeight<.01f;
+        const bool RightLight=!HandTool&&Arm==1&&Raise>.001f&&!Ascending&&!bGripping&&GlideWeight<.01f;
+        const float Special=HandTool?ToolWeight:RightLight?Raise:OtherTask;
         const int32 U = UpperArms[Arm], F = Forearms[Arm], W = Wrists[Arm];
         if (F < 0 || W < 0 || Ref.GetParentIndex(F) != U || Ref.GetParentIndex(W) != F) continue;
         const double Side = Arm == 0 ? -1. : 1.;
@@ -489,7 +504,7 @@ void UExplorerVisual::EvaluatePose(float Dt)
         FVector Palm=FVector(1.,-Side*.26,.18-.45*Bend).GetSafeNormal();
         FVector Rung(45.+Push*7.,Side*21.,154.-Push*46.);
         const bool OnLine=Ascending&&Climber->IsOnLine();
-        const float Wrap=RightLight?Raise:FMath::Max(OnLine||Ladder||Lip?Hand:0.f,GlideWeight);
+        const float Wrap=HandTool?ToolWeight:RightLight?Raise:FMath::Max(OnLine||Ladder||Lip?Hand:0.f,GlideWeight);
         FQuat Wrapped=FQuat::Identity;
         FVector ClosedOffset=FVector::ZeroVector;
         const int32 Shape=GripShapes[Arm];
@@ -503,7 +518,13 @@ void UExplorerVisual::EvaluatePose(float Dt)
             FVector Axis=-FVector::ForwardVector;
             FVector Radial(0.,Side*.35,.94);
             float Curl=1.f;
-            if(RightLight)
+            if(HandTool)
+            {
+                Axis=LastToolPose.GetRotation().GetUpVector()*(-Side);
+                Radial=FVector(1.,-Side*.45,.12);
+                Curl=bOarGrip?.88f:.75f;
+            }
+            else if(RightLight)
             {
                 Axis=-LampDirection;
                 Radial=LightAngles.RotateVector(FVector(0.,-.73,.68));
@@ -560,6 +581,14 @@ void UExplorerVisual::EvaluatePose(float Dt)
                 Palm=LampDirection;
                 Pose=Shoulder+FVector(17.,4.,-11.)+LampDirection*30.-(Grasp?ClosedOffset:Palm*Fingers.Size());
             }
+            if(HandTool)
+            {
+                // SM_Paddle's upper and lower sleeves and SM_Winch's handle
+                // and hub are authored in local model space.
+                const FVector Handle=bOarGrip?FVector(0.,0.,Arm?-52.:0.):
+                    (Arm?FVector(10.5,0.,14.7):FVector(0.,0.,-10.));
+                Pose=LastToolPose.TransformPosition(Handle)+FootOffset-(Grasp?ClosedOffset:Palm*Fingers.Size());
+            }
             Contact=FMath::Lerp(Contact,Pose,double(Special/Influence));
         }
         const FVector Reach = Contact - Shoulder;
@@ -602,12 +631,9 @@ void UExplorerVisual::EvaluatePose(float Dt)
         }
     }
     SolveFall(Dt,*Hero,Center);
-    // Keep actual wrist and sleeve contacts visible from both cameras.
-    const bool EyeHands=bFirstPerson&&Hero->bFirstPerson&&(bHoldingLamp||Ascending);
-    Body->SetOwnerNoSee(bFirstPerson&&!EyeHands);
-    const int32 NeckBone=Ref.FindBoneIndex(TEXT("neck"));
-    if(NeckBone!=INDEX_NONE)Body->BoneSpaceTransforms[NeckBone].SetScale3D(
-        EyeHands?FVector::ZeroVector:Ref.GetRefBonePose()[NeckBone].GetScale3D());
+    // All grips remain visible to teammates. Keep the owner's first-person
+    // view clear, including while lighting, climbing or operating a tool.
+    Body->SetOwnerNoSee(bFirstPerson);
     Body->MarkRefreshTransformDirty();
 }
 

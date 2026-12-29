@@ -58,7 +58,9 @@ public:
     void UpdatePreview(const FBenchEntry& Entry);
     void CheckHideout(float Dt);
     void CheckGearLab(float Dt);
+    void CheckKitchenLan(float Dt);
     void ContractCheck(float Dt);
+    void CheckEnergy(float Dt);
     uint8 SelectedMission=10;
     int32 Selection=0;
     bool bSaveError=false;
@@ -161,6 +163,7 @@ private:
     void CheckChaos(float Dt);
     void CheckVacuum(float Dt);
     void CheckNetwork(float Dt);
+    void CheckKitchen(float Dt);
     void CheckRelease(float Dt);
     void CheckHouse(float Dt);
 };

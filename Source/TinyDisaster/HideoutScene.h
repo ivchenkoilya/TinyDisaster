@@ -31,10 +31,14 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Switchgear;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Analyzer;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Gimbal;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Regulator;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SampleGear;
     UPROPERTY() TObjectPtr<UPointLightComponent> ReadingLight;
     UPROPERTY() TObjectPtr<UPointLightComponent> PulseLight;
     int32 Tier = 1;
     int32 Chapter = 0;
     int32 Accomplishments = 0;
     float Phase = 0.f;
+    float SampleScale = 1.f;
+    bool bPulseHeard = false;
 };

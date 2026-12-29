@@ -37,7 +37,7 @@ struct FHideoutCost
     FString Label() const;
 };
 
-enum class EBench : uint8 { Read, Buy, Build, Mend, Treat, Dress, Improve, Mission, Analyze, Parts, Salvage, Collect };
+enum class EBench : uint8 { Read, Buy, Build, Mend, Treat, Dress, Improve, Mission, Analyze, Parts, Salvage, Collect, Order };
 struct FBenchEntry
 {
     int32 Id;

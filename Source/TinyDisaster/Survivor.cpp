@@ -29,7 +29,7 @@ void ATinyCharacter::UpdatePace()
     if(bBalancing)Pace=FMath::Min(Pace,245.f);
     if(bGliding)Pace=565.f;
     if(Casualty)Pace=225.f;
-    if(Carry&&Carry->IsHeavy())Pace=FMath::Min(Pace,Carry->Assistant?330.f:150.f);
+    if(Carry&&Carry->IsHeavy())Pace=FMath::Min(Pace,Carry->Assistant?330.f:Pack->HaulSpeed());
     if(IsDown()||IsStunned())Pace=0.f;
     Move->MaxWalkSpeed=Pace;
     Move->MaxWalkSpeedCrouched=FMath::Min(215.f,Pace);
@@ -334,7 +334,8 @@ void ATinyCharacter::Recover(bool bRespawn)
 
 ATinyCharacter* ATinyCharacter::RescueTarget() const
 {
-    if(!CanAct()||Carry||Casualty||!GetCharacterMovement()->IsMovingOnGround())return nullptr;
+    const bool Afloat=Pack&&Pack->Afloat();
+    if(!CanAct()||Carry||Casualty||(!Afloat&&!GetCharacterMovement()->IsMovingOnGround()))return nullptr;
     ATinyCharacter* Best=nullptr;
     double Score=-1.;
     for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
@@ -344,13 +345,14 @@ ATinyCharacter* ATinyCharacter::RescueTarget() const
         const FVector D=Hero->GetActorLocation()-GetActorLocation();
         if(D.SizeSquared2D()>345.*345.||D.Z< -440.||D.Z>105.)continue;
         const bool Injured=Hero->IsDown()||Hero->IsStunned();
+        if(Afloat&&!Injured)continue;
         if(!Injured&&(!Hero->CanAct()||D.Z> -70.||Hero->bIsCrouched||(Hero->Carry&&Hero->Carry->IsHeavy())))continue;
         const double Aim=FVector::DotProduct(GetBaseAimRotation().Vector().GetSafeNormal2D(),D.GetSafeNormal2D());
         if(Aim<.30)continue;
         const FVector From=GetPawnViewLocation();
         const FVector To=Hero->GetActorLocation()+FVector(0,0,68.);
         const FCollisionObjectQueryParams Solid(ECC_WorldStatic);
-        if(Injured&&(D.Size()>285.||GetWorld()->LineTraceTestByObjectType(From,To,Solid)))continue;
+        if(Injured&&(D.Size()>(Afloat?340.:285.)||GetWorld()->LineTraceTestByObjectType(From,To,Solid)))continue;
         const double Rank=Aim-.001*D.Size()+(Injured?2.:0.);
         if(Rank>Score){Score=Rank;Best=Hero;}
     }
@@ -376,7 +378,7 @@ void ATinyCharacter::ServerShoulder_Implementation()
     if(!State||State->bLobby||State->DeliveredMask==7||!CanAct())return;
     if(Casualty){SetDown();return;}
     ATinyCharacter* Patient=RescueTarget();
-    if(!Patient||!Patient->IsDown()||bIsCrouched||!Patient->GetCharacterMovement()->IsMovingOnGround())return;
+    if(!Patient||!Patient->IsDown()||bIsCrouched||(!Pack->Afloat()&&!Patient->GetCharacterMovement()->IsMovingOnGround()))return;
     Casualty=Patient;
     Patient->Carrier=this;
     Patient->OnRep_Carrier();

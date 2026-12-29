@@ -4,6 +4,7 @@
 #include "DisasterManager.h"
 #include "FieldPack.h"
 #include "HouseLife.h"
+#include "KitchenLife.h"
 #include "TinyCharacter.h"
 #include "TinyController.h"
 #include "TinyItem.h"
@@ -124,7 +125,8 @@ void ATinyMode::BuildRoute()
     State->Leg=0;
     State->LegCount=uint8(Operations.Num());
     State->BonusDone=false;
-    State->BonusSpot=State->Route>=ATinyState::Circuit?
+    State->BonusSpot=State->Route>=ATinyState::KitchenChip?FVector(-39000,-10600,92):
+        State->Route>=ATinyState::Circuit?
         TDContracts::FloorSite(GetWorld(),State->Route==ATinyState::Expert,State->BonusSpot)+FVector(0,0,92):FVector::ZeroVector;
     UE_LOG(LogTemp,Display,TEXT("TD route=%d round=%d crew=%d legs=%d hook=%d lamp=%d"),State->Route,
         State->Round,Crew.Count,State->LegCount,Crew.bCanClimb,Crew.bHasLamp);
@@ -133,8 +135,7 @@ void ATinyMode::BuildRoute()
 void ATinyMode::ChooseRoute(uint8 NewRoute)
 {
     auto* State=GetGameState<ATinyState>();
-    if(!HasAuthority()||!State||NewRoute>=ATinyState::MissionCount||
-        (NewRoute==ATinyState::Electronics&&State->StoryStep!=2))return;
+    if(!HasAuthority()||!State||!ATinyState::RouteUnlocked(NewRoute,State->StoryStep))return;
     // An abandoned route can still have passengers. Release them before
     // the new round respawns the party, or the robot will keep its grip.
     if(State->Round>0&&State->DeliveredMask!=7)
@@ -155,7 +156,7 @@ void ATinyMode::StartExpedition()
     // Legacy direct routes and test fixtures assign Mission before starting.
     // Replaying a chain must instead restore the route, never the last leg.
     uint8 Selected=State->Round>0&&State->LegCount>1?State->Route:State->Mission;
-    if(Selected==ATinyState::Electronics&&State->StoryStep!=2)Selected=0;
+    if(!ATinyState::RouteUnlocked(Selected,State->StoryStep))Selected=0;
     ChooseRoute(Selected);
 }
 
@@ -212,33 +213,26 @@ void ATinyMode::SetUpMission(uint8 Operation)
 {
     auto* State=GetGameState<ATinyState>();
     State->Mission=Operation;
+    State->CargoCount=1;
     State->Fitted=State->ReadyBits=State->Tuned=0;
     State->Order.Empty();
     WaitUntil=0.;
     NewOrder();
+    if(Operation>=ATinyState::KitchenChip)
+    {
+        SetUpKitchenMission();
+        return;
+    }
     const bool Expert=State->Route==ATinyState::Expert;
     const bool LongHaul=State->Route>=ATinyState::Circuit;
     if(State->Mission==ATinyState::SearchParty)
     {
-        ScoutHome=TDContracts::FloorSite(GetWorld(),Expert||Seats.Num()>=3,State->BonusSpot)+FVector(0,0,99);
-        FActorSpawnParameters Options;
-        Options.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-        auto* Scout=GetWorld()->SpawnActor<ATinyCharacter>(ScoutHome,FRotator(0,22,0),Options);
-        if(!Scout)
-        {
-            UE_LOG(LogTemp,Error,TEXT("TD failed to place scout, using salvage fallback"));
-            SetUpMission(3);
-            return;
-        }
-        State->RescueCargo=Scout;
-        Scout->Seat=253;
-        Scout->Pack->Cells.Init(0,Scout->Pack->Cells.Num());
-        Scout->Health=0;
-        Scout->WakeAt=1.e10;
-        Scout->GetCharacterMovement()->bRunPhysicsWithNoController=true;
-        Scout->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
-        Scout->ForceNetUpdate();
+        const bool Flood=State->Route==ATinyState::FloodRescue;
+        ScoutHome=Flood?FVector(-44300,-8500,99):TDContracts::FloorSite(GetWorld(),Expert||Seats.Num()>=3,State->BonusSpot)+FVector(0,0,99);
+        if(Flood)State->Survey=ScoutHome;
+        else SpawnScout();
         GetWorldTimerManager().SetTimer(RescueTimer,this,&ATinyMode::TickRescue,.12f,true);
+        return;
     }
     if(State->Mission==2)
     {
@@ -339,6 +333,24 @@ void ATinyMode::SetUpMission(uint8 Operation)
     }
 }
 
+void ATinyMode::SpawnScout()
+{
+    FActorSpawnParameters Options;
+    Options.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+    auto* Scout=GetWorld()->SpawnActor<ATinyCharacter>(ScoutHome,FRotator(0,22,0),Options);
+    if(!Scout)return; // TickRescue will retry.
+    auto* State=GetGameState<ATinyState>();
+    State->RescueCargo=Scout;
+    Scout->Seat=253;
+    Scout->Pack->Cells.Init(0,Scout->Pack->Cells.Num());
+    Scout->Health=0;
+    Scout->WakeAt=1.e10;
+    Scout->GetCharacterMovement()->bRunPhysicsWithNoController=true;
+    Scout->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+    Scout->ForceNetUpdate();
+    State->ForceNetUpdate();
+}
+
 void ATinyMode::TickRescue()
 {
     auto* State=GetGameState<ATinyState>();
@@ -346,7 +358,16 @@ void ATinyMode::TickRescue()
     auto* Scout=State->RescueCargo.Get();
     if(!IsValid(Scout))
     {
-        SetUpMission(ATinyState::SearchParty);
+        // The distress call becomes a casualty when the sink overflows.
+        // Once spawned, the scout remains rescuable as the water drains.
+        if(State->Route==ATinyState::FloodRescue&&!State->Fitted)
+        {
+            const auto* Kitchen=UKitchenLife::Find(GetWorld());
+            FVector Current=FVector::ZeroVector;
+            if(!Kitchen||!Kitchen->IsFlooded()||Kitchen->Water(ScoutHome,Current)<=0.f)return;
+            State->Fitted=1;
+        }
+        SpawnScout();
         return;
     }
     if(auto* Carrier=Scout->Carrier.Get();IsValid(Carrier))
@@ -397,7 +418,8 @@ void ATinyMode::CheckParts()
         auto* Item=Parts[I].Get();
         if(!Item||Item->Holder)continue;
         const FVector P=Item->GetActorLocation();
-        if(P.Z>=-5 && P.Z<9500 && P.X>-34220 && P.X<6860 && FMath::Abs(P.Y)<8290)continue;
+        const bool Lounge=P.X>-34220&&P.X<6860&&FMath::Abs(P.Y)<8290;
+        if(P.Z>=-5&&P.Z<9500&&(Lounge||UKitchenLife::Inside(P)))continue;
         Item->SetActorTransform(Homes[I],false,nullptr,ETeleportType::TeleportPhysics);
         Item->Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
         Item->Body->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
@@ -451,10 +473,20 @@ bool ATinyMode::Deposit(ATinyCharacter* Hero)
     }
     if(State->NearSurvey(Here)&&Grounded)
     {
+        if(!State->SurveyOpen())return true;
+        if(State->KitchenSurvey())
+        {
+            // Height alone cannot distinguish opposite sides of a fridge
+            // door. Require an unobstructed path from the explorer's eyes.
+            FCollisionQueryParams Check(SCENE_QUERY_STAT(KitchenSurvey),true,Hero);
+            if(GetWorld()->LineTraceTestByObjectType(Hero->GetPawnViewLocation(),State->Survey,
+                FCollisionObjectQueryParams(ECC_WorldStatic),Check))return false;
+            Hero->Pack->Cue(2);
+        }
         Mark(7,Hero);
         return true;
     }
-    if((State->Mission==3||State->Mission==7)&&ATinyState::AtCrate(Hero->GetActorLocation())&&Hero->Pack->SubmitNut())
+    if(State->NeedsNuts()&&ATinyState::AtCrate(Hero->GetActorLocation())&&Hero->Pack->SubmitNut())
     {
         Mark(State->Progress()+1==State->Required()?7:(State->DeliveredMask<<1)|1,Hero);
         return true;
@@ -494,7 +526,10 @@ bool ATinyMode::AcceptPart(ATinyItem* Item,ATinyCharacter* Hero)
             return true;
         }
     }
-    Mark(State->Required()==1?7:1<<I,Hero);
+    // The last Return Pulse component enters calibration above. Count
+    // delivered slots here, never Fitted (which already includes this item).
+    const uint8 Slots=State->DeliveredMask|(1<<I);
+    Mark(FMath::CountBits(uint32(Slots))==State->Required()?7:Slots,Hero);
     return true;
 }
 

@@ -1,4 +1,5 @@
 #include "HouseLife.h"
+#include "ResidentKitchen.h"
 #include "DisasterManager.h"
 #include "TinyMode.h"
 #include "TinyItem.h"
@@ -10,8 +11,10 @@
 
 bool UHouseLife::CatPath(const FVector& A,const FVector& B) const
 {
-    if(ATinyState::AtBase(B)||B.Z>210||B.X<-32400||B.X>5350||FMath::Abs(B.Y)>6860)return false;
+    if(ATinyState::AtBase(B)||B.Z>210||
+        (!KitchenVisit::OnRoute(B)&&(B.X<-32400||B.X>5350||FMath::Abs(B.Y)>6860)))return false;
     const FVector Up(0,0,530);
+    if((A.X< -34000.||B.X< -34000.)&&FurnitureInWay(A+Up,B+Up,328.))return false;
     if(GetWorld()->SweepTestByObjectType(A+Up,B+Up,FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),
         FCollisionShape::MakeBox(FVector(328,328,455))))return false;
     if(Props.Num()&&FMath::PointDistToSegment(Props[0]->GetComponentLocation(),A,B)<960.)return false;
@@ -301,6 +304,7 @@ void UHouseLife::Animal(double T)
     {
         SetCat(3,P,FMath::FRandRange(2.f,5.f),Cat.Yaw);return;
     }
+    if(!bStageRoutine&&PatrolKitchen(P,T))return;
     if(!Alerted&&Cat.Pose==1&&FMath::FRand()<.54f)
     {
         SetCat(FMath::RandBool()?2:3,P,FMath::FRandRange(6.f,15.f),Cat.Yaw);return;
@@ -318,4 +322,53 @@ void UHouseLife::Animal(double T)
         SetCat(1,B,float(D/(Alerted?1640.:1120.)),(B-P).Rotation().Yaw);return;
     }
     SetCat(0,P,2.5f,Cat.Yaw+30);
+}
+
+bool UHouseLife::PatrolKitchen(const FVector& P,double T)
+{
+    using namespace KitchenVisit;
+    // Noise, hunting and the vacuum can interrupt any leg. Re-enter the
+    // corridor at a currently visible waypoint instead of replaying a path.
+    if(!bKitchenBound&&P.X> -22500.)
+    {
+        if(T<NextPatrol)return false;
+        NextPatrol=T+FMath::FRandRange(46.f,86.f);
+        bool Interested=WantsMeal()||FMath::FRand()<.19f;
+        for(TActorIterator<ATinyCharacter> It(GetWorld());It&&!Interested;++It)
+            Interested=It->GetController()&&InRoom(It->GetActorLocation());
+        if(!Interested)return false;
+        bKitchenBound=true;
+    }
+    if(bKitchenBound&&P.X< -45400.)
+    {
+        bKitchenBound=false;
+        NextPatrol=T+FMath::FRandRange(91.f,135.f);
+        SetCat(3,P,FMath::FRandRange(9.f,24.f),Cat.Yaw+55.f);
+        return true;
+    }
+    static const FVector Route[]={{-4770,260,0},{-10240,0,0},{-15500,0,0},{-21600,0,0},
+        {-26700,0,0},Landing,Entry,Tile,Aisle,{-40700,-7370,0},{-46500,-7320,0}};
+    constexpr int Count=UE_ARRAY_COUNT(Route);
+    int Nearest=0;
+    for(int I=1;I<Count;++I)
+        if(FVector::DistSquared2D(P,Route[I])<FVector::DistSquared2D(P,Route[Nearest]))Nearest=I;
+    const int Direction=bKitchenBound?1:-1;
+    const bool Nearby=FVector::DistSquared2D(Route[Nearest],P)<440.*440.;
+    const int First=Nearest+(Nearby?Direction:0);
+    const int End=bKitchenBound?Count-1:0;
+    for(int I=End;(I-First)*Direction>=0;I-=Direction)
+    {
+        const FVector& B=Route[I];
+        const double D=FVector::Dist2D(B,P);
+        if(D>9400.||D<75.||!CatPath(P,B))continue;
+        if(Present()&&FMath::PointDistToSegment(OwnerTrip.Point(T),P,B)<1850.)continue;
+        if(Robot()->Phase!=EDisasterPhase::Docked&&
+            FMath::PointDistToSegment(Robot()->GetActorLocation(),P,B)<1500.)continue;
+        SetCat(1,B,float(D/1540.),float((B-P).Rotation().Yaw));
+        return true;
+    }
+    if(P.X> -22500.)return false;
+    // An occupied doorway is temporary. Wait off the threshold.
+    SetCat(0,P,1.6f,Cat.Yaw+18);
+    return true;
 }

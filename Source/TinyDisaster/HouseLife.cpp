@@ -34,6 +34,9 @@ void UHouseLife::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UHouseLife,OwnerTrip);
+    DOREPLIFETIME(UHouseLife,DishStop);
+    DOREPLIFETIME(UHouseLife,DishEmpty);
+    DOREPLIFETIME(UHouseLife,MealFacing);
     DOREPLIFETIME(UHouseLife,Cat);
     DOREPLIFETIME(UHouseLife,Alert);
     DOREPLIFETIME(UHouseLife,Pinned);
@@ -83,7 +86,10 @@ FVector UHouseLife::Gust(){return FVector(.79,-.613,0).GetSafeNormal();}
 void UHouseLife::ResetRound(ATinyState* State,double T)
 {
     if(Pinned)ReleaseHold(T);
+    if(Present())StopMeal();
     CurrentRound=State->Round;
+    DishStop=0;DishEmpty=false;MealFacing=0;
+    bKitchenBound=false;NextPatrol=T+15.;
     OwnerTrip=FHomeTrip();
     Alert=FHomeAlert();
     DoorUntil=0.;
@@ -317,7 +323,13 @@ void UHouseLife::Advance(float Dt)
         {
             if(Pinned)ReleaseHold(T);
             if(Suspicion.Num()||Watched){Suspicion.Reset();Watched=nullptr;CatFocus.Reset();Sync();}
-            if(Alert.Kind!=EHouseEvent::Quiet||Present()){Alert=FHomeAlert();OwnerTrip=FHomeTrip();Sync();}
+            if(Alert.Kind!=EHouseEvent::Quiet||Present())
+            {
+                StopMeal();
+                Alert=FHomeAlert();OwnerTrip=FHomeTrip();
+                Visits.Reset();DishStop=0;DishEmpty=false;
+                Sync();
+            }
         }
         else
         {
@@ -331,6 +343,15 @@ void UHouseLife::Advance(float Dt)
         }
     }
     Visuals(Dt,T);
+#if !UE_BUILD_SHIPPING
+    static const bool TestCook=FParse::Param(FCommandLine::Get(),TEXT("TDKitchenCook"));
+    static const bool TestTransit=FParse::Param(FCommandLine::Get(),TEXT("TDKitchenTransit"));
+    if(GetOwner()->HasAuthority()&&!bInMenu&&State->Round)
+    {
+        if(TestCook)CheckMeal(T);
+        else if(TestTransit)CheckTransit(T);
+    }
+#endif
 }
 
 bool UHouseLife::Disturbance() const

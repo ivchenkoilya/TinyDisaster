@@ -1,5 +1,7 @@
 #include "DisasterManager.h"
+#include "KitchenLife.h"
 #include "HouseLife.h"
+#include "ResidentKitchen.h"
 #include "PopSet.h"
 #include "TinyCharacter.h"
 #include "TinyItem.h"
@@ -33,6 +35,7 @@ namespace Vacuum
 ADisasterManager::ADisasterManager()
 {
     SetDressing=CreateDefaultSubobject<UPopSet>(TEXT("SetDressing"));
+    Kitchen=CreateDefaultSubobject<UKitchenLife>(TEXT("KitchenLife"));
     Life=CreateDefaultSubobject<UHouseLife>(TEXT("ApartmentLife"));
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.TickGroup=TG_PrePhysics;
@@ -165,6 +168,26 @@ void ADisasterManager::StartWarning(float Duration)
 // world sweep. Probe the furniture separately, including the moved ottoman.
 bool UHouseLife::FurnitureInWay(FVector From,FVector To,double Radius) const
 {
+    if(From.X< -34000.||To.X< -34000.)
+    {
+        // Moving leaves and the cutlery tray share the manager's actor.
+        // Sweep against their local bounds, not a world-axis-aligned box
+        // that would seal the entire gap beside a half-open fridge.
+        const auto* K=Robot()->Kitchen.Get();
+        if(K)for(int I=0;I<3&&K->Devices.IsValidIndex(I);++I)
+        {
+            const auto* Part=K->Devices[I].Get();
+            if(!Part||!Part->GetStaticMesh()||!Part->IsCollisionEnabled())continue;
+            const auto& Frame=Part->GetComponentTransform();
+            const FVector A=Frame.InverseTransformPosition(From),B=Frame.InverseTransformPosition(To);
+            const FBox Volume=Part->GetStaticMesh()->GetBoundingBox().ExpandBy(FVector(Radius,Radius,163.));
+            if(Volume.IsInsideOrOn(A))
+            {
+                if(FVector::DistSquared2D(B,Volume.GetCenter())<=FVector::DistSquared2D(A,Volume.GetCenter()))return true;
+            }
+            else if(FMath::LineBoxIntersection(Volume,A,B,B-A))return true;
+        }
+    }
     for(const auto& C:Blocks)
     {
         if(!C||!C->IsCollisionEnabled())continue;
@@ -183,7 +206,10 @@ bool ADisasterManager::Clear(const FVector& A,const FVector& B,double Margin) co
 {
     // Clearance under the skirt includes both floor mouldings and the rug.
     // WorldStatic avoids the characters and loose props influencing the route.
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(VacuumProbe),false,this);
+    // The west room's fixed meshes are components of this manager too.
+    // The moving vacuum hull uses WorldDynamic and never masks them.
+    const bool West=A.X< -33500.||B.X< -33500.;
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(VacuumProbe),false,West?nullptr:this);
     const FVector Offset(0,0,216);
     if(Life->FurnitureInWay(FVector(A.X,A.Y,216),FVector(B.X,B.Y,216),Vacuum::Radius+Margin))return false;
     return !GetWorld()->SweepTestByObjectType(FVector(A.X,A.Y,0)+Offset,FVector(B.X,B.Y,0)+Offset,
@@ -219,6 +245,29 @@ void ADisasterManager::Plan()
     Trail.Reset();
     Trail.Add(Vacuum::Bay);
     Leg=0;
+    // A westbound run uses the central lane before crossing the doorway,
+    // leaving enough cleaning time for the far end of the counter. The
+    // same hull sweeps and breadcrumb return protect both rooms.
+    bool West=false;
+    if(!bQuick)
+    {
+        for(TActorIterator<ATinyCharacter> It(GetWorld());It&&!West;++It)
+            West=It->GetController()&&KitchenVisit::InRoom(It->GetActorLocation());
+        if(!West)West=FMath::FRand()<.24f;
+    }
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDKitchenTransit")))West=true;
+#endif
+    if(West)
+    {
+        Path.Add(FVector(Vacuum::Bay.X,0,0));
+        Path.Add(KitchenVisit::Landing);
+        Path.Add(KitchenVisit::Entry);
+        Path.Add(KitchenVisit::Tile);
+        Path.Add(KitchenVisit::Aisle);
+        Path.Add(FVector(-48000,-7230,0));
+        return;
+    }
     // Traverse alternating lanes. This itinerary depends only on room geometry.
     const double Sign=FMath::RandBool()?1.:-1.;
     const double Lane=Sign*FMath::FRandRange(.19,.32);
@@ -593,6 +642,7 @@ void ADisasterManager::Tick(float Dt)
 {
     Super::Tick(Dt);
     Life->Advance(Dt);
+    Kitchen->Advance(Dt);
     if(HasAuthority())
     {
         if(Clock()>=NextCleanup)
@@ -620,7 +670,8 @@ void ADisasterManager::Tick(float Dt)
         else if(Phase==EDisasterPhase::Warning&&Remaining()<=0.f)
         {
             Plan();
-            Enter(EDisasterPhase::Cleaning,bQuick?27.f:FMath::FRandRange(59.f,99.f));
+            const bool West=!Path.IsEmpty()&&KitchenVisit::InRoom(Path.Last());
+            Enter(EDisasterPhase::Cleaning,bQuick?27.f:FMath::FRandRange(West?76.f:59.f,99.f));
         }
         else if(Phase==EDisasterPhase::Cleaning&&Remaining()<=0.f)ReturnToDock();
         // Bound the distance travelled between capsule/catch tests when

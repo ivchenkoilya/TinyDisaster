@@ -29,7 +29,10 @@ namespace TinyTraversal
         // Art/Wide/room.py. The visible ends differ from the landing pads.
         {Room(-.475,-.267,.009),Room(-.475,-.2011,.375),Room(-.475,-.156,.375),Room(-.475,-.2041,.375),22,.62,14.22},
         {Room(1.765,-.307,0),Room(1.850,-.307,.549),Room(1.898,-.307,.549),Room(1.847,-.307,.549),33,.62,14.22},
-        {Room(1.05,-4.39,0),Room(1.34,-4.39,.7875),Room(1.39,-4.39,.7875),Room(1.34,-4.39,.7875),24,.60,17.28}
+        {Room(1.05,-4.39,0),Room(1.34,-4.39,.7875),Room(1.39,-4.39,.7875),Room(1.34,-4.39,.7875),24,.60,17.28},
+        // Cloth folds, authored in Art/Kitchen/kitchen.py. The endpoints stop beyond the hem.
+        {{-37800,-9650,0},{-37800,-9870,3240},{-37800,-10115,3240},{-37800,-9870,3240},46,.6,4.},
+        {{-40960,-3100,0},{-41140,-3100,2700},{-41380,-3100,2700},{-41140,-3100,2700},39,.6,4.}
     };
     static FVector Position(const FTinyTraversal& Path,float T)
     {
@@ -87,7 +90,7 @@ FVector UTinyClimb::LadderContact(int32 Arm,float& Open) const
     const FVector At=GetOwner()->GetActorLocation();
     const FVector Rail=L.RailTop-L.Base;
     const FVector Along=Rail.GetSafeNormal2D();
-    const bool Desk=Route.Ladder==2;
+    const bool Desk=Route.Ladder>=2;
     const FVector Offset=Desk?-Along*L.Offset:
         FVector::CrossProduct(Rail,FVector::CrossProduct(FVector::UpVector,Along)).GetSafeNormal()*L.Offset;
     const double Pitch=Rail.Z/L.Count;

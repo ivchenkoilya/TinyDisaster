@@ -1,6 +1,6 @@
 # Isolated Development checks. Never supply a Shipping executable.
 param(
-    [ValidateSet('TDHideout','TDGearLab','TDContracts','TDBotCheck','TDWorkshop','TDAfterglow','TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf')]
+    [ValidateSet('TDHideout','TDGearLab','TDContracts','TDEnergy','TDOrders','TDBotCheck','TDWorkshop','TDAfterglow','TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf','TDKitchen','TDKitchenCook','TDKitchenTransit')]
     [string[]]$Scenarios=@('TDGear','TDSurvivorCheck','TDChaos','TDVacuum'),
     [string]$Game,[switch]$FileCache,[switch]$Render,[switch]$Sound,[switch]$English,[switch]$Uncapped,[switch]$Fixed,
     [int]$Width=1600,[int]$Height=900,[int]$Seconds=200
@@ -22,6 +22,7 @@ foreach($Case in $Scenarios){
     $Line=$Prefix+"-TDPlay -$Case -TDMedium -unattended -NoLiveCoding -NoCrashDialog -NoSplash -NoP4 -forcelogflush "+'-abslog="'+$Log+'"'
     $Line+=" -ModelContextProtocolPort=39695"
     if($Case -eq 'TDKeyboard'){$Line+=' -TDPop'}
+    if($Case -eq 'TDOrders'){$Line+=' -TDEnergy'}
     if($Render){$Line+=" -windowed -ResX=$Width -ResY=$Height -ForceRes -RenderOffscreen -ExecCmds=`"DisableAllScreenMessages`""}else{$Line+=' -nullrhi -NoShaderCompile -ExecCmds="t.MaxFPS 60"'}
     if(!$Sound){$Line+=' -nosound'}
     if($English){$Line+=' -TDEnglish'}
@@ -36,9 +37,14 @@ foreach($Case in $Scenarios){
     }elseif($Process.ExitCode -ne 0){$Failures++}
     if(Test-Path -LiteralPath $Log){
         $Expected=@{
+            TDKitchen='TD kitchen PASS'
+            TDKitchenCook='TD kitchen cook PASS'
+            TDKitchenTransit='TD kitchen transit PASS'
             TDHideout='TD hideout PASS'
             TDGearLab='TD gearlab PASS'
             TDContracts='TD contracts PASS'
+            TDEnergy='TD energy PASS'
+            TDOrders='TD orders PASS'
             TDRoutine='TD routine PASS'
             TDBotCheck='TD bot PASS'
             TDWorkshop='TD workshop PASS'
@@ -57,7 +63,7 @@ foreach($Case in $Scenarios){
             Write-Warning "Missing completion marker for $Case"
             $Failures++
         }
-        Select-String -LiteralPath $Log -Pattern 'TD (hideout|gearlab|contracts|bot|workshop|afterglow|pop|house|routine|gear|surviv|chaos summary|vacuum|perf|footing|sound bank)|Fatal error|Error: |Assertion failed|Ensure condition failed' | Select-Object -Last 25 -ExpandProperty Line
+        Select-String -LiteralPath $Log -Pattern 'TD (kitchen|hideout|gearlab|contracts|energy|orders|bot|workshop|afterglow|pop|house|routine|gear|surviv|chaos summary|vacuum|perf|footing|sound bank)|Fatal error|Error: |Assertion failed|Ensure condition failed' | Select-Object -Last 25 -ExpandProperty Line
         if(Select-String -LiteralPath $Log -Pattern 'TD .*FAIL|Fatal error|Ensure condition failed|pass=0' -Quiet){$Failures++}
     }else{$Failures++}
 }
