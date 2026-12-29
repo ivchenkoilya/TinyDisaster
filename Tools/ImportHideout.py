@@ -21,8 +21,11 @@ bounds = {
     'Vault': (230,32,97), 'Clinic': (169,130,299), 'AtlasBoard': (460,36,256),
     'Resizer': (225,130,199), 'Locker': (267,148,301), 'Showcase': (247,115,129),
     'Badge': (50,11,62), 'Loupe': (236,102,194), 'Switchgear': (1496,704,94),
-    'Analyzer': (252,128,134), 'Gimbal': (107,15,119)
+    'Analyzer': (252,128,134), 'Gimbal': (107,15,119),
+    'Energy': (221.69,99,70.24), 'CellLabel': (218,148,2.06)
 }
+if globals().get('only_energy',False):
+    bounds={key:bounds[key] for key in ('Energy','CellLabel')}
 for key,expected in bounds.items():
     path=base/('SM_'+key+'.fbx')
     options=attrs(u.FbxImportUI(),automated_import_should_detect_type=False,

@@ -1,0 +1,26 @@
+# Kitchen Chaos · Foley
+
+BigSoundBank / LaSonotheque, CC0. Mono edits at 48 kHz with fades, normalization and loop seams. Use Tools/MixKitchen.py with the numbered WAV downloads.
+
+- [KitchenStep1](https://bigsoundbank.com/footsteps-shoe-on-concrete-s0514.html)
+- [KitchenStep2](https://bigsoundbank.com/footsteps-shoe-on-concrete-s0514.html)
+- [KitchenDish1](https://bigsoundbank.com/large-plate-set-on-table-s1189.html)
+- [KitchenDish2](https://bigsoundbank.com/small-plate-set-on-table-s1190.html)
+- [KitchenCutlery](https://bigsoundbank.com/cutlery-set-on-a-plate-s1191.html)
+- [KitchenSlide1](https://bigsoundbank.com/wooden-drawer-opening-s1499.html)
+- [KitchenSlide2](https://bigsoundbank.com/wooden-drawer-closing-s1500.html)
+- [KitchenSplash1](https://bigsoundbank.com/splash-small-1-s1529.html)
+- [KitchenSplash2](https://bigsoundbank.com/splash-small-2-s1530.html)
+- [KitchenSurge](https://bigsoundbank.com/splash-big-1-s1519.html)
+- [KitchenSwitch1](https://bigsoundbank.com/electric-switch-s0026.html)
+- [KitchenSwitch2](https://bigsoundbank.com/electric-switch-2-s0052.html)
+- [KitchenCrash1](https://bigsoundbank.com/broken-plate-1-s1643.html)
+- [KitchenCrash2](https://bigsoundbank.com/broken-plate-2-s1644.html)
+- [KitchenPour](https://bigsoundbank.com/faucet-3-s0652.html)
+- [KitchenFill](https://bigsoundbank.com/glass-of-water-filling-1-s1242.html)
+- [KitchenBoil](https://bigsoundbank.com/boiling-water-s0149.html)
+- [KitchenHum](https://bigsoundbank.com/fridge-s1157.html)
+- [KitchenSteam](https://bigsoundbank.com/electric-kettle-s0660.html)
+- [KitchenSizzle](https://bigsoundbank.com/frying-in-the-pan-1-s0143.html)
+- [KitchenMotor](https://bigsoundbank.com/microwave-oven-s0059.html)
+- [KitchenSeal](https://bigsoundbank.com/fridge-door-s1158.html)
