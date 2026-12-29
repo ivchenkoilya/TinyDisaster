@@ -32,4 +32,3 @@ if __name__=='__main__':
         with wave.open(str(base/'Art'/'Audio'/('Kitchen'+name+'.wav')),'wb') as f:
             f.setparams((1,2,48000,len(x),'NONE',''))
             f.writeframes((x*(23500/np.max(abs(x)))).astype('<i2').tobytes())
-
