@@ -1,12 +1,28 @@
-# TINY DISASTER · THE HIDEOUT
+# TINY DISASTER · KITCHEN CHAOS
 
-**0.7.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
+**0.8.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
 
 В лаборатории 04 вы впервые испытываете перенос на себе. Перегрузка меняет масштаб, и через мгновение вы уже в чужой гостиной. Ваш рост теперь пять сантиметров. Часть установки уцелела под диваном. Успеете вернуть остальные детали, пока кот занят катящейся монеткой?
 
 In Lab 04 you test the transporter on yourself. An overload changes your scale and drops you into a stranger’s living room, five centimetres tall. Part of the machine survives under the sofa. Can you get the rest back while the cat chases a rolling coin?
 
 [Начать игру](#ru) · [Quick start](#en) · [Маршруты / Routes](#routes) · [Управление / Controls](#controls) · [Сборка и тесты / Build and test](#build)
+
+![Вход на кухню / At the threshold](Docs/Kitchen/KitchenDoor.png)
+
+**Глава 02 · Энергомодуль**
+
+Откройте журнал сбоя в лаборатории. Чертёж показывает, почему нестабильный импульс не возвращает прежний размер. Проверьте напряжение на обеденном столе, доберитесь до регулятора в шкафу и верните источник питания под диван. Семь повторяемых заказов на кухне доступны сразу.
+
+**Chapter 02 · Energy Module**
+
+Inspect the fault log after the first experiment. Read the cell rating on the dining table, climb into the cupboard for a boost regulator and bring the power supply home. The kitchen connects directly to the living room. All seven repeatable kitchen contracts are available from the start.
+
+[Скриншоты / Screenshots](Docs/Kitchen/README.md) · [Кухня / Kitchen](Docs/KitchenChaos.md) · [Заказы и глава 02 / Jobs and story](Docs/KitchenContracts.md) · [Снаряжение / Gear](Docs/KitchenGear.md) · [Жилец / Resident](Docs/KitchenResident.md)
+
+![Столешница / Across the kitchen](Docs/Kitchen/KitchenDining.png)
+
+![Три игрока на плотах / Three explorers on the water](Docs/Kitchen/KitchenCrew.png)
 
 ![Лаборатория под диваном / Under-sofa laboratory](Docs/Hideout/ShelterIII.png)
 
@@ -29,7 +45,7 @@ Press **Q** under the sofa, inspect the converter in the laboratory and reconnec
 
 [Замах кота](Docs/Instinct/PawStrike.png) · [В руке жильца](Docs/Instinct/InHand.png) · [Телепрограмма](Docs/Instinct/Broadcast.png) · [Стенд](Docs/Instinct/Board.png) · [Пылесборник](Docs/Instinct/DustRun.png) · [Настройка управления](Docs/Instinct/Controls_RU.png)
 
-Распакуйте **TinyDisaster-0.7.0-TheHideout-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
+Распакуйте **TinyDisaster-0.8.0-KitchenChaos-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
 
 Выберите **RU**, затем кнопкой **Маршрут** выберите доступный контракт. Сюжетный «Обратный импульс» выбран по умолчанию. Для короткой вылазки подойдёт «Первый контакт». Нажмите **Одиночная игра** или соберите команду.
 
@@ -51,7 +67,7 @@ Press **Q** under the sofa, inspect the converter in the laboratory and reconnec
 <a id="en"></a>
 ## Quick start
 
-Extract **TinyDisaster-0.7.0-TheHideout-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
+Extract **TinyDisaster-0.8.0-KitchenChaos-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
 
 Select **EN** and click **Route** to cycle through available contracts. **Return Pulse** is the default story route. Try **First Contact** for a shorter trip. Choose **Play solo** or invite a crew.
 
@@ -90,10 +106,18 @@ Select **EN** and click **Route** to cycle through available contracts. **Return
 | Красная смена · Red Shift | Пройдите длинный маршрут с опасными доставками. | Complete an extended route with deliveries during hazards. |
 | Цепь обратной связи · Feedback Circuit | Восстановите схему и верните электронные компоненты. | Repair the diagram, then bring back the electronics. |
 | Пропавший разведчик · Missing Scout | Найдите сигнал SOS и отнесите разведчика на базу. | Track the SOS signal and carry the scout home. |
+| За дверцей · Behind the Door | Заберите регулятор из шкафа. | Retrieve the regulator from the cupboard. |
+| Резерв питания · Power Reserve | Изучите вкладыш и перенесите аккумулятор. | Read the insert and haul the heavy cell. |
+| В час обеда · Lunch Rush | Проведите замер на столешнице во время готовки. | Take a reading while the resident prepares a meal. |
+| Сигнал под водой · Signal Underwater | Вытащите разведчика из зоны разлива. | Rescue the stranded scout by the sink. |
+| Холодная цепь · Cold Chain | Сравните показания на кухне и в холодильнике. | Compare readings at the counter and inside the fridge. |
+| Верхний ярус · Top Shelf | Достаньте микросхему с верхней полки. | Reach the protection IC on the open shelf. |
+| Крепёж для базы · Shelter Supplies | Найдите запас гаек на кухне. | Find fasteners and deliver them to the shelter. |
+| Энергомодуль · Energy Module | Подберите схему питания и верните детали. | Select the circuit and retrieve the components. |
 
-Одиннадцать прежних маршрутов приносят по **120 CRUMBS, 6 SCRAP и 250 XP**. Новые маршруты дают ещё и CORE. Уровень убежища и глава принадлежат миру ведущего. Баланс, экипировка и гардероб закреплены за участником в этом мире. При первом запуске игра переносит прогресс из `TinyExplorer_01` в `TinyExplorer_Hideout`. Старый файл сохраняется.
+Одиннадцать прежних маршрутов приносят по **120 CRUMBS, 6 SCRAP и 250 XP**. Часть заказов даёт ещё и CORE. Уровень убежища и глава принадлежат миру ведущего. Баланс, экипировка и гардероб закреплены за участником в этом мире. При первом запуске игра переносит прогресс из `TinyExplorer_Hideout` или, при его отсутствии, из `TinyExplorer_01` в `TinyExplorer_KitchenChaos`. Старые файлы сохраняются.
 
-The eleven original routes each pay **120 CRUMBS, 6 SCRAP and 250 XP**. New routes also pay CORE. The host owns the shelter and chapter. Each explorer keeps their balance, equipment and clothing per host world. The new `TinyExplorer_Hideout` slot imports `TinyExplorer_01` once and leaves it intact.
+The eleven original routes each pay **120 CRUMBS, 6 SCRAP and 250 XP**. Some jobs also pay CORE. The host owns the shelter and chapter. Each explorer keeps their balance, equipment and clothing per host world. The new `TinyExplorer_KitchenChaos` slot imports `TinyExplorer_Hideout` or, if missing, `TinyExplorer_01`. Old saves stay intact.
 
 <a id="controls"></a>
 ## Управление / Controls
@@ -188,6 +212,9 @@ git lfs fsck
 ### Development
 
 ~~~powershell
+./Tools/Play.ps1 -Scenarios TDKitchen,TDKitchenCook,TDKitchenTransit,TDEnergy,TDOrders -FileCache -Fixed -Uncapped
+./Tools/TestKitchenLan.ps1 -FileCache -Clients 1 -Drain
+./Tools/TestLan.ps1 -FileCache -Energy -Clients 3
 ./Tools/Play.ps1 -Scenarios TDHideout,TDGearLab,TDContracts -FileCache
 1..3 | ForEach-Object { ./Tools/TestLan.ps1 -Contracts -Clients $_ -FileCache }
 ~~~
@@ -223,9 +250,9 @@ The scripts use the editor by default or a **Development** executable supplied v
 python Tools/Release.py ./Saved/Distribution
 ~~~
 
-Сборка Shipping попадает в `Saved/TheHideout/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.7.0-TheHideout-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
+Сборка Shipping попадает в `Saved/KitchenChaos/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.8.0-KitchenChaos-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
 
-Shipping is staged in `Saved/TheHideout/Windows`. The release script creates `TinyDisaster-0.7.0-TheHideout-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
+Shipping is staged in `Saved/KitchenChaos/Windows`. The release script creates `TinyDisaster-0.8.0-KitchenChaos-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
 
 ## Документация / Documentation
 

@@ -1,4 +1,4 @@
-TINY DISASTER   /   THE HIDEOUT   /   0.7.0
+TINY DISASTER   /   KITCHEN CHAOS   /   0.8.0
 Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
 
 
@@ -24,6 +24,19 @@ Visual C++, запустите Engine\Extras\Redist\en-us\vc_redist.x64.exe.
 Текущий заказ при смене маршрута отменяется. Глава и постройки хранятся
 у ведущего. Личная запись гостя восстанавливается при входе в тот же мир.
 В папке Docs есть руководство Hideout.md с ценами, наградами и рецептами.
+
+КУХНЯ И ГЛАВА 02
+
+Идите через гостиную к широкому проёму с плиткой. У пола есть фиксаторы
+дверец и ящика. Нажмите E, когда появится подсказка. Поднимайтесь по ткани
+на W, спускайтесь на S. На доске сразу доступны семь повторяемых заказов.
+Для спасения у мойки пристегните плот через Tab и Enter. Для похода
+в холодильник наденьте термонагрудник.
+
+После первого опыта прочитайте журнал сбоя. На верстаке выберите схему
+питания и возьмите «Энергомодуль» у доски. Сверьте напряжение на столе.
+После сдачи деталей нажмите R. Завершите сборку в лаборатории III.
+Подробности в Docs/KitchenChaos.md, KitchenContracts.md и KitchenGear.md.
 
 КОМНАТА И БОТЫ
 
@@ -133,7 +146,8 @@ Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Вы
 сместитесь в сторону. Пока противник ищет вас на последнем месте,
 смените маршрут. Кота можно отвлечь броском монетки.
 
-В руке жильца или под лапой кота выполните три движения A или D
+Уходите от замаха кота в сторону. Удар отбрасывает героя.
+В руке жильца выполните три движения A или D
 по подсказке, затем нажмите E. Товарищ со свободными руками может
 помочь клавишей E рядом с местом захвата.
 
@@ -167,6 +181,18 @@ Feedback Circuit at the board. On success press R, upgrade to a workshop and
 build the module. Test it in the lab. Use the wheel to browse, Enter to confirm
 and Q to close. Switching routes cancels the current job. The host keeps the
 chapter and buildings. Guest records resume when returning to the same world.
+
+KITCHEN AND CHAPTER 02
+
+Follow the tiled doorway across the living room. Press E at the low releases.
+Climb the runner or tea towel with W and S. Seven repeatable jobs are available
+at the board. Equip a sponge raft with Tab and Enter before a rescue. Use a
+foil vest in the fridge. See Docs/KitchenChaos.md for routes and equipment.
+
+Read the fault log after your first experiment. Choose the boost regulator
+at the bench and take Energy Module at the board. Read the insert on the table.
+Deliver the parts and file the report. Press R to start the next run, assemble
+the module at the bench with a tier III lab, then test it on a sample.
 
 LAN LOBBY AND BOTS
 
@@ -272,7 +298,8 @@ on the floor. Once you see “In cover”, wait or take the other exit.
 and change routes while the pursuer searches your last known position.
 A thrown coin can distract the cat.
 
-If the resident picks you up or the cat pins you, follow three A or D
+Dodge the cat’s paw sideways. A swat knocks you back.
+If the resident picks you up, follow three A or D
 prompts, then press E. A teammate with free hands can press E at the
 point of capture to help.
 
