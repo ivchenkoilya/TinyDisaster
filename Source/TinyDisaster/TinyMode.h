@@ -107,11 +107,22 @@ struct FTDRunPlan : public FTDOffer
     FHideoutCost Settlement(bool Bonus) const;
 };
 
+USTRUCT()
+struct FHostClock
+{
+    GENERATED_BODY()
+    UPROPERTY() double Epoch=0.;
+    UPROPERTY() float Minute=0.f;
+    UPROPERTY() int32 Round=-1;
+    UPROPERTY() uint8 Rate=1;
+};
+
 UCLASS()
 class TINYDISASTER_API ATinyState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(Replicated) FHostClock HostClock;
     UPROPERTY(Replicated) FTDRunPlan RunPlan;
     UPROPERTY(Replicated) uint8 Fitted=0;
     UPROPERTY(Replicated) FString Order;

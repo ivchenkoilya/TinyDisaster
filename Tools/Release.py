@@ -30,7 +30,7 @@ def package(out):
     for file in (root / 'Art').glob('*/SOURCES.md'):
         files[file.relative_to(root).as_posix()] = file
     out.mkdir(parents=True, exist_ok=True)
-    archive = out / 'TinyDisaster-0.9.0-AfterDark-Win64.zip'
+    archive = out / 'TinyDisaster-0.9.1-AfterDark-Win64.zip'
     with ZipFile(archive, 'x', ZIP_DEFLATED, compresslevel=4) as z:
         for name, src in sorted(files.items()):
             z.write(src, name, ZIP_STORED if src.suffix in ('.ucas', '.pak') else ZIP_DEFLATED)

@@ -69,9 +69,21 @@ void ATinyController::CheckNight(float Dt)
     }
     if(Crew>1)
     {
+        if(TestStep==2&&Mode&&Duration>.7f)
+        {
+            AdminKey(EKeys::F8,IE_Pressed);
+            AdminKey(EKeys::F7,IE_Pressed);
+            AdminKey(EKeys::Seven,IE_Pressed);
+            ++TestStep;
+        }
+        if(!Mode&&AdminKey(EKeys::F7,IE_Pressed)){Fail(TEXT("guest clock privilege"));return;}
+        const bool Received=State->HostClock.Round==State->Round&&!State->HostClock.Rate&&Life->MinutesOfDay()==1380;
+        if(!Mode&&!Received&&Duration<8.f)return;
         if(Duration>(Mode?5.f:2.f))
         {
-            UE_LOG(LogTemp,Display,TEXT("TD night PASS seat=%d"),Hero->Seat);
+            if(State->HostClock.Round!=State->Round||State->HostClock.Rate||Life->MinutesOfDay()!=1380)
+            {Fail(TEXT("host clock mismatch"));return;}
+            UE_LOG(LogTemp,Display,TEXT("TD night PASS seat=%d hostclock=1380"),Hero->Seat);
             TestStep=-1;FPlatformMisc::RequestExit(false);
         }
         return;

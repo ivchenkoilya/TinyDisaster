@@ -1,4 +1,5 @@
 #include "TinyCharacter.h"
+#include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "FieldPack.h"
 #include "TinyVoice.h"
@@ -114,7 +115,7 @@ bool ATinyCharacter::Playing() const
 {
     const ATinyController* C=Cast<ATinyController>(Controller);
     const ATinyState* State=GetWorld()->GetGameState<ATinyState>();
-    return C && !C->InIntro() && C->Screen==0 && State && !State->bLobby && State->DeliveredMask!=7;
+    return C && !C->ScoutCamera && !C->bHostFlight && !C->InIntro() && C->Screen==0 && State && !State->bLobby && State->DeliveredMask!=7;
 }
 void ATinyCharacter::SetupPlayerInputComponent(UInputComponent* Component)
 {
@@ -193,7 +194,17 @@ void ATinyCharacter::EndOrbit(){bOrbit=false;}
 
 void ATinyCharacter::ApplyLook(float Yaw,float Pitch)
 {
-    if(!Playing())return;
+    auto* Pilot=Cast<ATinyController>(Controller);
+    if(!Pilot||Pilot->Screen)return;
+    if(Pilot->ScoutCamera)
+    {
+        FRotator View=Pilot->ScoutCamera->GetActorRotation();
+        View.Yaw+=Yaw*Pilot->Sensitivity;
+        View.Pitch=FMath::Clamp(View.Pitch+Pitch*Pilot->Sensitivity,-89.,89.);
+        Pilot->ScoutCamera->SetActorRotation(View);
+        return;
+    }
+    if(!Playing()&&!Pilot->bHostFlight)return;
     // One conversion for both cameras. Legacy AddController*Input can
     // apply additional per-axis engine scaling after our user setting.
     auto* PC=CastChecked<ATinyController>(Controller);
@@ -572,8 +583,9 @@ void ATinyCharacter::Landed(const FHitResult& Hit)
     {
         if(bGliding){bGliding=false;ForceNetUpdate();}
         const float Threshold=865.f+(Pack->Has(3)?40.f*Pack->Rank(3):0.f);
-        if(Speed>Threshold)Harm(FMath::Min(125.f,(Speed-Threshold)*.077f),GetVelocity()*.18);
+        if(!bHostLanding&&Speed>Threshold)Harm(FMath::Min(125.f,(Speed-Threshold)*.077f),GetVelocity()*.18);
     }
+    bHostLanding=false;
     Landing=FMath::Clamp(float(-GetVelocity().Z-170.)*.019f,0.f,9.f);
     Super::Landed(Hit);
     if(Landing>1)TinyAudio::At(this,TEXT("Land"),.6f);

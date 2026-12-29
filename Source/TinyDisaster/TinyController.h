@@ -130,6 +130,14 @@ public:
     bool bEnglish=false;
     void SetEnglish(bool Enabled);
     FString L(const TCHAR* Ru,const TCHAR* En) const {return FString(bEnglish?En:Ru);}
+    bool bAdminPanel=false,bCleanView=false,bHostFlight=false;
+    UPROPERTY(Transient) TObjectPtr<class ACameraActor> ScoutCamera;
+    int32 AdminRound=-1;
+    float SavedFlySpeed=0.f;
+    bool AdminKey(FKey Key,EInputEvent Event);
+    void AdminTick(float Dt);
+    void EndFlight();
+    void CheckAdmin(float Dt);
     bool bPreviewGuide=false;
     int32 Screen=0;
     float FOV=90,MasterVolume=.8f,Sensitivity=.052f;

@@ -1,6 +1,6 @@
 # Isolated Development checks. Never supply a Shipping executable.
 param(
-    [ValidateSet('TDNight','TDFauna','TDRunChecks','TDNightPerf','TDHideout','TDGearLab','TDContracts','TDEnergy','TDOrders','TDBotCheck','TDWorkshop','TDAfterglow','TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf','TDKitchen','TDKitchenCook','TDKitchenTransit')]
+    [ValidateSet('TDAdmin','TDNight','TDFauna','TDRunChecks','TDNightPerf','TDHideout','TDGearLab','TDContracts','TDEnergy','TDOrders','TDBotCheck','TDWorkshop','TDAfterglow','TDKeyboard','TDPop','TDRoutine','TDHouse','TDGear','TDChaos','TDVacuum','TDFooting','TDSurvivorCheck','TDSmoke','TDShowcase','TDPerf','TDKitchen','TDKitchenCook','TDKitchenTransit')]
     [string[]]$Scenarios=@('TDGear','TDSurvivorCheck','TDChaos','TDVacuum'),
     [string]$Game,[switch]$FileCache,[switch]$Render,[switch]$Sound,[switch]$English,[switch]$Uncapped,[switch]$Fixed,
     [int]$Width=1600,[int]$Height=900,[int]$Seconds=200,
@@ -39,6 +39,7 @@ foreach($Case in $Scenarios){
     }elseif($Process.ExitCode -ne 0){$Failures++}
     if(Test-Path -LiteralPath $Log){
         $Expected=@{
+            TDAdmin='TD admin PASS'
             TDNight='TD night PASS'
             TDNightPerf='TD perf .*section=all'
             TDRunChecks='TD runs PASS'
@@ -69,7 +70,7 @@ foreach($Case in $Scenarios){
             Write-Warning "Missing completion marker for $Case"
             $Failures++
         }
-        Select-String -LiteralPath $Log -Pattern 'TD (night|fauna|runs|kitchen|hideout|gearlab|contracts|energy|orders|bot|workshop|afterglow|pop|house|routine|gear|surviv|chaos summary|vacuum|perf|footing|sound bank)|Fatal error|Error: |Assertion failed|Ensure condition failed' | Select-Object -Last 25 -ExpandProperty Line
+        Select-String -LiteralPath $Log -Pattern 'TD (admin|night|fauna|runs|kitchen|hideout|gearlab|contracts|energy|orders|bot|workshop|afterglow|pop|house|routine|gear|surviv|chaos summary|vacuum|perf|footing|sound bank)|Fatal error|Error: |Assertion failed|Ensure condition failed' | Select-Object -Last 25 -ExpandProperty Line
         if(Select-String -LiteralPath $Log -Pattern 'TD .*FAIL|Fatal error|Ensure condition failed|pass=0' -Quiet){$Failures++}
     }else{$Failures++}
 }

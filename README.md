@@ -1,12 +1,26 @@
 # TINY DISASTER · AFTER DARK
 
-**0.9.0** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
+**0.9.1** · Windows x64 · Unreal Engine 5.9 · 1–4 игрока / players · RU / EN
 
 В лаборатории 04 вы впервые испытываете перенос на себе. Перегрузка меняет масштаб, и через мгновение вы уже в чужой гостиной. Ваш рост теперь пять сантиметров. Часть установки уцелела под диваном. Успеете вернуть остальные детали, пока кот занят катящейся монеткой?
 
 In Lab 04 you test the transporter on yourself. An overload changes your scale and drops you into a stranger’s living room, five centimetres tall. Part of the machine survives under the sofa. Can you get the rest back while the cat chases a rolling coin?
 
 [Начать игру](#ru) · [Quick start](#en) · [Маршруты / Routes](#routes) · [Управление / Controls](#controls) · [Сборка и тесты / Build and test](#build)
+
+## Пульт ведущего / Host controls
+
+ПУЛЬТ ВЕДУЩЕГО
+
+После вступления нажмите F7 для перехода к 23:00 с погашенным светом. F8 открывает и закрывает панель. Пока она открыта, клавиши 1–6 выбирают рассвет, утро, день, вечер, сумерки и ночь. Стрелки влево и вправо сдвигают часы на 15 минут. 7 останавливает или запускает часы, 8 меняет темп, 9 переключает освещение, 0 возвращает исходный ход времени задания. Срок сдачи продолжает идти. В новой экспедиции часы сбросятся.
+
+F9 включает полёт героя и повторно возвращает на землю. F5 отделяет камеру от стоящего на земле героя. Для выхода нажмите F5 ещё раз. Движение — WASD и мышь, вверх — пробел, вниз — Ctrl, ускорение — Shift. Освободите руки перед взлётом. Оставляйте героя в убежище для осмотра камерой. F10 убирает и возвращает интерфейс. Доступно в одиночной игре и ведущему LAN. Изменение времени и света видит вся группа.
+
+HOST CONTROLS
+
+After the intro, press F7 for 23:00 with the lights off. F8 toggles the panel. Use 1–6 for daylight presets, left/right for 15-minute steps, 7 to freeze or resume the clock, 8 for speed, 9 for lights, 0 for contract time. Deadlines keep running. A new expedition resets the clock. Available in solo and to the LAN host. Time and lighting changes affect the whole team.
+
+F9 toggles character flight. F5 toggles free camera from the ground. Empty your hands first. Leave the explorer in the shelter for safe scouting. Use WASD and mouse, Space to rise, Ctrl to descend and Shift to boost. F10 toggles the HUD.
 
 ## Ночная смена / Night shift
 
@@ -65,7 +79,7 @@ Press **Q** under the sofa, inspect the converter in the laboratory and reconnec
 
 [Замах кота](Docs/Instinct/PawStrike.png) · [В руке жильца](Docs/Instinct/InHand.png) · [Телепрограмма](Docs/Instinct/Broadcast.png) · [Стенд](Docs/Instinct/Board.png) · [Пылесборник](Docs/Instinct/DustRun.png) · [Настройка управления](Docs/Instinct/Controls_RU.png)
 
-Распакуйте **TinyDisaster-0.9.0-AfterDark-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
+Распакуйте **TinyDisaster-0.9.1-AfterDark-Win64.zip** целиком. Запустите `TinyDisaster.exe` рядом с папками `Engine` и `TinyDisaster`. Если Windows сообщает об отсутствии библиотек Visual C++, запустите `Engine/Extras/Redist/en-us/vc_redist.x64.exe` из архива.
 
 Выберите **RU**, затем кнопкой **Маршрут** выберите доступный контракт. Сюжетный «Обратный импульс» выбран по умолчанию. Для короткой вылазки подойдёт «Первый контакт». Нажмите **Одиночная игра** или соберите команду.
 
@@ -87,7 +101,7 @@ Press **Q** under the sofa, inspect the converter in the laboratory and reconnec
 <a id="en"></a>
 ## Quick start
 
-Extract **TinyDisaster-0.9.0-AfterDark-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
+Extract **TinyDisaster-0.9.1-AfterDark-Win64.zip** in full. Run `TinyDisaster.exe` alongside the `Engine` and `TinyDisaster` folders. If Windows reports missing Visual C++ libraries, run `Engine/Extras/Redist/en-us/vc_redist.x64.exe` from the archive.
 
 Select **EN** and click **Route** to cycle through available contracts. **Return Pulse** is the default story route. Try **First Contact** for a shorter trip. Choose **Play solo** or invite a crew.
 
@@ -272,9 +286,9 @@ The scripts use the editor by default or a **Development** executable supplied v
 python Tools/Release.py ./Saved/Distribution
 ~~~
 
-Сборка Shipping попадает в `Saved/AfterDark/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.9.0-AfterDark-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
+Сборка Shipping попадает в `Saved/AfterDark/Windows`. Скрипт выпуска создаёт `TinyDisaster-0.9.1-AfterDark-Win64.zip` и файл `.sha256` в указанной папке. Для повторной упаковки выберите новую папку. Команда `./Tools/Build.ps1 -Package` создаёт Development в `Saved/Release/Windows`.
 
-Shipping is staged in `Saved/AfterDark/Windows`. The release script creates `TinyDisaster-0.9.0-AfterDark-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
+Shipping is staged in `Saved/AfterDark/Windows`. The release script creates `TinyDisaster-0.9.1-AfterDark-Win64.zip` and a `.sha256` checksum in the chosen directory. Use a fresh output directory when repackaging. Run `./Tools/Build.ps1 -Package` for a Development build in `Saved/Release/Windows`.
 
 ## Документация / Documentation
 

@@ -15,6 +15,9 @@ float UHouseLife::SolarMinute() const
     if(bInMenu)return 920.f;
     const auto* State=GetWorld()->GetGameState<ATinyState>();
     if(!State||State->bLobby)return 360.f;
+    const auto& Override=State->HostClock;
+    if(Override.Round==State->Round)
+        return float(FMath::Fmod(Override.Minute+.75*Override.Rate*FMath::Max(0.,Now()-Override.Epoch),1440.));
     const int32 Start=State->RunPlan.StartMinute<0?360:State->RunPlan.StartMinute;
     return float(FMath::Fmod(Start+.75*FMath::Max(0.,Now()-State->StartedAt),1440.));
 }

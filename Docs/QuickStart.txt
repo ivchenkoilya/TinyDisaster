@@ -1,8 +1,24 @@
-TINY DISASTER   /   AFTER DARK   /   0.9.0
+TINY DISASTER   /   AFTER DARK   /   0.9.1
 Windows x64   •   Unreal Engine 5.9   •   1–4   •   RU / EN
 
 
 РУССКИЙ
+
+ПУЛЬТ ВЕДУЩЕГО
+
+После вступления нажмите F7 для перехода к 23:00 с погашенным светом.
+F8 открывает и закрывает панель. Пока она открыта, клавиши 1–6 выбирают
+рассвет, утро, день, вечер, сумерки и ночь. Стрелки влево и вправо
+сдвигают часы на 15 минут. 7 останавливает или запускает часы, 8 меняет
+темп, 9 переключает освещение, 0 возвращает исходный ход времени задания.
+Срок сдачи продолжает идти. В новой экспедиции часы сбросятся.
+
+F9 включает полёт героя и повторно возвращает на землю. F5 отделяет
+камеру от стоящего на земле героя. Для выхода нажмите F5 ещё раз.
+Движение — WASD и мышь, вверх — пробел, вниз — Ctrl, ускорение — Shift.
+Освободите руки перед взлётом. Оставляйте героя в убежище для осмотра
+камерой. F10 убирает и возвращает интерфейс. Доступно в одиночной игре
+и ведущему LAN. Изменение времени и света видит вся группа.
 
 ПЕРВЫЙ ЗАПУСК
 
@@ -170,6 +186,19 @@ Tab или B открывает рюкзак на 6 ячеек и 1 500 г. Вы
 
 
 ENGLISH
+
+HOST CONTROLS
+
+After the intro, press F7 for 23:00 with the lights off. F8 toggles the
+panel. Use 1–6 for daylight presets, left/right for 15-minute steps, 7 to
+freeze or resume the clock, 8 for speed, 9 for lights, 0 for contract time.
+Deadlines keep running. A new expedition resets the clock. Available in
+solo and to the LAN host. Time and lighting changes affect the whole team.
+
+F9 toggles character flight. F5 toggles free camera from the ground. Empty
+your hands first. Leave the explorer in the shelter for safe scouting.
+Use WASD and mouse, Space to rise, Ctrl to descend and Shift to boost.
+F10 toggles the HUD.
 
 GETTING STARTED
 

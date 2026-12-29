@@ -54,6 +54,7 @@ public:
     float GliderOpen() const {return GliderSpread;}
     bool IsDown() const {return WakeAt>0.;}
     bool IsStunned() const {return StunUntil>0.;}
+    bool bHostLanding=false;
     bool CanAct() const;
     bool UseGear(uint8 Id);
     void WindEffort(float Cost);

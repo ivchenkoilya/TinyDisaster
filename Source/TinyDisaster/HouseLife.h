@@ -72,6 +72,7 @@ public:
     float Pace() const {return EventRate;}
     bool InRecovery() const {return Pressure==EPressure::Rest;}
     bool Peak() const {return Pressure==EPressure::Peak;}
+    float SolarMinute() const;
     int MinutesOfDay() const;
     float Awareness(const ATinyCharacter* Hero,bool bCat) const;
     // One byte per observer for each seat. The server retains the unquantised values.
@@ -166,7 +167,7 @@ private:
     FAttention Attention[4];
     double LastObservation=-1.,NextCuriosity=0.;
     TWeakObjectPtr<ATinyCharacter> CatFocus;
-    float SolarMinute() const;
+
     void Direct(const ATinyState* State,double T);
     void NightSound(double T,float Dark);
     float EventRate=1.f,Stress=0.f;

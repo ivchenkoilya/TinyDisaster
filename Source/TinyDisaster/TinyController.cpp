@@ -1,4 +1,5 @@
 #include "TinyController.h"
+#include "Camera/CameraActor.h"
 #include "FieldHud.h"
 #include "HouseLife.h"
 #include "FieldPack.h"
@@ -257,6 +258,7 @@ void ATinyController::PlayerTick(float Dt)
     }
     if(!IsLocalController())return;
     UpdatePresentation(Dt);
+    if(IsRoomHost())AdminTick(Dt);
     if(auto* State=GetWorld()->GetGameState<ATinyState>())
     {
         if(auto* Hero=Cast<ATinyCharacter>(GetPawn()); Hero&&Profile&&Screen!=1)
@@ -284,6 +286,7 @@ void ATinyController::PlayerTick(float Dt)
         PreviousMask=State->DeliveredMask;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("TDAdmin"))){CheckAdmin(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDRunChecks"))){CheckRuns(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDHideout"))){CheckHideout(Dt);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("TDGearLab"))){CheckGearLab(Dt);return;}
@@ -319,6 +322,7 @@ void ATinyHUD::DrawHUD()
     auto* C=Cast<ATinyController>(GetOwningPlayerController());
     auto* Hero=C?Cast<ATinyCharacter>(C->GetPawn()):nullptr;
     if(!Canvas||!Hero)return;
+    if(C->Screen==0&&C->bCleanView&&!C->bAdminPanel)return;
     if(C->Screen==5){DrawHideout(C,Hero);return;}
     if(C->Screen==4){DrawPack(C,Hero);return;}
     if(C->Screen!=0)return;
@@ -361,6 +365,48 @@ void ATinyHUD::DrawHUD()
     if(!State)return;
     const auto* Danger=ADisasterManager::Find(GetWorld());
     const auto* Home=Danger?Danger->Life.Get():nullptr;
+    if(C->bAdminPanel&&Home)
+    {
+        const float U=FMath::Min(H/850.f,W/1440.f),X=W-460*U,Y=H*.5f-309*U;
+        const int M=Home->MinutesOfDay();
+        const int Rate=State->HostClock.Round==State->Round?State->HostClock.Rate:1;
+        const FLinearColor Gold(1.f,.65f,.21f),Mint(.38f,.92f,.82f),Gray(.68f,.74f,.8f);
+        DrawRect(FLinearColor(.006f,.013f,.022f,.96f),X,Y,428*U,618*U);
+        DrawRect(Gold,X,Y,428*U,3*U);
+        Label(Tr(TEXT("ПУЛЬТ ВЕДУЩЕГО"),TEXT("HOST CONTROLS")),X+22*U,Y+19*U,1.35f*U/S,Gold);
+        Label(FString::Printf(TEXT("%02d:%02d"),M/60,M%60),X+22*U,Y+47*U,3.1f*U/S,White);
+        Label(Rate?FString::Printf(TEXT("× %d"),Rate):C->L(TEXT("Пауза часов"),TEXT("Clock paused")),X+246*U,Y+65*U,1.4f*U/S,Mint);
+        auto Row=[&](int Index,const TCHAR* Key,const FString& Name,bool Active=false)
+        {
+            const float Top=Y+(109+Index*33)*U;
+            if(Active)DrawRect(FLinearColor(.025f,.095f,.1f,.95f),X+12*U,Top,404*U,32*U);
+            Label(Key,X+22*U,Top+6*U,1.29f*U/S,Gold);
+            Label(Name,X+102*U,Top+6*U,1.27f*U/S,Active?Mint:White);
+        };
+        Row(0,TEXT("1   2   3"),Tr(TEXT("Рассвет   /   Утро   /   День"),TEXT("Dawn   /   Morning   /   Day")));
+        Row(1,TEXT("4   5   6"),Tr(TEXT("Вечер   /   Сумерки   /   Ночь"),TEXT("Evening   /   Dusk   /   Night")));
+        Row(2,TEXT("←    →"),Tr(TEXT("Сдвиг на 15 минут"),TEXT("Adjust by 15 minutes")));
+        Row(3,TEXT("7"),Rate?Tr(TEXT("Остановить часы"),TEXT("Pause clock")):Tr(TEXT("Запустить часы"),TEXT("Resume clock")),!Rate);
+        Row(4,TEXT("8"),Tr(TEXT("Скорость часов   ×1   ×4   ×12"),TEXT("Clock speed   ×1   ×4   ×12")),Rate>1);
+        Row(5,TEXT("9"),Tr(TEXT("Свет в обеих комнатах"),TEXT("Toggle both room lights")));
+        Row(6,TEXT("0"),Tr(TEXT("Вернуть время контракта"),TEXT("Restore contract time")));
+        Row(7,TEXT("F7"),Tr(TEXT("23:00   /   Погасить свет"),TEXT("23:00   /   Lights out")));
+        Row(8,TEXT("F9"),C->bHostFlight?Tr(TEXT("Приземлиться"),TEXT("Land")):Tr(TEXT("Полёт героя"),TEXT("Fly character")),C->bHostFlight);
+        Row(9,TEXT("F5"),C->ScoutCamera?Tr(TEXT("К герою"),TEXT("Back to character")):Tr(TEXT("Свободная камера с земли"),TEXT("Free camera from ground")),C->ScoutCamera!=nullptr);
+        Row(10,TEXT("F10"),Tr(TEXT("Скрыть интерфейс"),TEXT("Hide HUD")));
+        Row(11,TEXT("F8"),Tr(TEXT("Закрыть панель"),TEXT("Close panel")));
+        DrawRect(FLinearColor(.12f,.15f,.18f),X+22*U,Y+515*U,384*U,U);
+        Label(Tr(TEXT("WASD   Полёт      Shift   Ускорение"),TEXT("WASD   Fly      Shift   Boost")),X+22*U,Y+532*U,1.2f*U/S,Mint);
+        Label(Tr(TEXT("Пробел   Вверх      Ctrl   Вниз"),TEXT("Space   Ascend      Ctrl   Descend")),X+22*U,Y+557*U,1.2f*U/S,Mint);
+        Label(Tr(TEXT("Часы общие. Таймер задания идёт."),TEXT("Shared clock. Deadlines keep running.")),X+22*U,Y+585*U,1.07f*U/S,Gray);
+        return;
+    }
+    if(C->ScoutCamera||C->bHostFlight)
+    {
+        Label(C->ScoutCamera?Tr(TEXT("F5   К герою"),TEXT("F5   Return")):Tr(TEXT("F9   Приземлиться"),TEXT("F9   Land")),W*.5f,H*.91f,1.32f,White,true);
+        Label(TEXT("WASD    /    Space + Ctrl    /    Shift    /    F8    /    F10"),W*.5f,H*.95f,1.08f,Amber,true);
+        return;
+    }
     const bool HeldByResident=Home&&Home->InHand()&&Home->Pinned==Hero;
     const bool Trapped=HeldByResident||(Danger&&Danger->IsTrapped(Hero));
     const bool Nuts=State->NeedsNuts();

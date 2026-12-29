@@ -99,6 +99,7 @@ void ATinyController::ResetControls(bool Save)
 
 bool ATinyController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if(Params.Event!=IE_Axis&&AdminKey(Params.Key,Params.Event))return true;
     // Translate before PlayerInput. Enhanced actions, legacy inventory controls
     // and the held-key ladder checks all consume the same logical key state.
     if(!Bindings.IsEmpty()&&(Screen==0||Screen==4||Screen==5)&&Params.Event!=IE_Axis)

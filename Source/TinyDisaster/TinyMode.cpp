@@ -19,6 +19,7 @@
 void ATinyState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ATinyState,HostClock);
     DOREPLIFETIME(ATinyState,RunPlan);
     DOREPLIFETIME(ATinyState,StoryStep);
     DOREPLIFETIME(ATinyState,SamplePulseAt);
