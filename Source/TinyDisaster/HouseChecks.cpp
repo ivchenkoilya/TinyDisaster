@@ -9,9 +9,11 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "EngineUtils.h"
 #include "UnrealClient.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 
 // Development fixture. Only the listen host stages positions and shortens event timers.
-// All four processes sample replicated poses, hazard clocks, grip and their own profile.
+// All four processes sample the cat's follow-through, the resident's grip and their own profile.
 void ATinyController::CheckHouse(float Dt)
 {
 #if !UE_BUILD_SHIPPING
@@ -38,11 +40,16 @@ void ATinyController::CheckHouse(float Dt)
     if(Count<1||Count>4){Fail(TEXT("invalid count"));return;}
     if(Life->Present())Samples|=1;
     if(Life->Cat.Pose==4)Samples|=2;
-    if(Life->Pinned)
+    static bool SawSwipe=false;
+    if(Life->Cat.Pose==7)
+    {
+        if(Life->Pinned){Fail(TEXT("cat pinned a player"));return;}
+        SawSwipe=true;
+    }
+    if(Life->InHand())
     {
         Samples|=4;
-        const bool RescueWindow=Life->InHand()?T-Life->OwnerTrip.Start>1.7:T-Life->Cat.Start>.88;
-        if(Count>1&&Local->Seat==1&&Life->Help(Local)&&RescueWindow)Local->Interact();
+        if(Count>1&&Local->Seat==1&&T-Life->OwnerTrip.Start>1.7&&Life->Help(Local))Local->Interact();
     }
     if(Life->Active(EHouseEvent::Alert))Samples|=8;
     if(Life->Active(EHouseEvent::Falling))Samples|=16;
@@ -54,6 +61,7 @@ void ATinyController::CheckHouse(float Dt)
     {
         if(Done==0.)Done=T;
         if(T-Done<(Mode?3.:1.35))return;
+        if(!SawSwipe){Fail(TEXT("missing replicated paw follow-through"));return;}
         if(State->DeliveredMask!=7||Samples!=255||Profile->Completed!=5||Profile->Crumbs!=600||
             Profile->Experience!=1250||Profile->Scrap!=30||bSaveError||Life->Pinned)
         {Fail(TEXT("final replication or rewards"));return;}
@@ -63,15 +71,18 @@ void ATinyController::CheckHouse(float Dt)
     }
     if(!Mode)return;
     for(int I=0;I<Count;++I)if(!Team[I])return;
-    auto* H=Team[0];
+    // Exercise the autonomous client launch as well as host movement in solo.
+    const bool ClientSwipe=Count>1&&State->Mission==5&&(TestStep<7||TestStep==41||TestStep==45);
+    auto* H=Team[ClientSwipe?1:0];
     auto Next=[&]()
     {
         UE_LOG(LogTemp,Display,TEXT("TD house step=%d mission=%d mask=%d seen=%d hp=%.0f"),TestStep,State->Mission,State->DeliveredMask,Samples,H->Health);
         ++TestStep;Duration=0;
     };
+    const bool Reel=Count==1&&FParse::Param(FCommandLine::Get(),TEXT("TDPawReel"))&&!FParse::Param(FCommandLine::Get(),TEXT("nullrhi"));
     auto Shot=[&](const TCHAR* File)
     {
-        if(!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
+        if(!Reel&&!FParse::Param(FCommandLine::Get(),TEXT("nullrhi")))
             FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("Screenshots"),File),true,false);
     };
     auto Warp=[&](ATinyCharacter* Hero,FVector P,FRotator Aim)
@@ -114,6 +125,28 @@ void ATinyController::CheckHouse(float Dt)
     static FVector Prior=FVector::ZeroVector;
     static bool SawPaw=false,SawChase=false,SawReach=false;
     static float BeforeGrab=0.f;
+    static double ContactDue=0.,ImpactAt=0.;
+    static float ExpectedHealth=0.f;
+    static FVector Away=FVector::ZeroVector;
+    // Optional fixed-step side view of the real chase and impact for visual QA.
+    if(Reel&&(TestStep==44||TestStep==4||TestStep==5||TestStep==6||TestStep==45||TestStep==46||TestStep==47))
+    {
+        static int32 Index=0;
+        static TWeakObjectPtr<ACameraActor> PawCamera;
+        if(!PawCamera.IsValid())
+        {
+            PawCamera=GetWorld()->SpawnActor<ACameraActor>();
+            PawCamera->GetCameraComponent()->SetFieldOfView(62.f);
+            PawCamera->GetCameraComponent()->bConstrainAspectRatio=false;
+            SetViewTarget(PawCamera.Get());
+        }
+        const double Travel=FMath::Clamp((Place.X-H->GetActorLocation().X)/850.,0.,1.);
+        const FVector Eye(-6550.-480.*Travel,-876.+175.*Travel,447.);
+        const FVector Focus(-5110.-711.*Travel,1160.+273.*Travel,447.);
+        PawCamera->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+        const FString Name=FString::Printf(TEXT("Swipe%04d.png"),Index++);
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("Screenshots"),TEXT("PawReel"),Name),false,false);
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("TDRoutine")))
     {
         // Real Windstorm itinerary. No forced poses, shortened timers or scripted footsteps.
@@ -170,7 +203,7 @@ void ATinyController::CheckHouse(float Dt)
     case 1:
         if(Duration<.75f)return;
         Warp(H,Place,{10,0,0});
-        if(Count>1)Warp(Team[1],Place+FVector(0,-385,0),{0,60,0});
+        if(Count>1)Warp(Team[0],Bin,{0,60,0});
         Life->Cat.From=Life->Cat.To=FVector(-3490,1160,0);
         Life->SetCat(4,Life->Cat.To,4.f,180.f);
         Life->Announce(EHouseEvent::Alert,.25f,14.f);
@@ -223,29 +256,88 @@ void ATinyController::CheckHouse(float Dt)
         TestStep=3;
         Next();break;
     case 4:
+        if(Life->Pinned){Fail(TEXT("grip during swat"));return;}
         if(Life->Threat(H,true)==2&&Life->Cat.Pose==6)
         {
-            SawPaw=true;
-            if(Life->Cat.Alpha(T)>.34&&Life->Cat.Alpha(T)<.42)Shot(TEXT("PawStrike.png"));
+            if(ContactDue==0.)
+            {
+                ContactDue=Life->Cat.Start+.76*Life->Cat.Seconds;
+                ExpectedHealth=H->Health-9.f*(1.f-.09f*H->Pack->Rank(5));
+                Prior=H->GetActorLocation();
+                Away=(Prior-Life->Cat.Point(T)).GetSafeNormal2D();
+            }
+            if(!SawPaw&&Life->Cat.Alpha(T)>=.40f)
+            {
+                Shot(TEXT("PawStrike.png"));
+                SawPaw=true;
+            }
         }
         if(Duration>5.){Fail(TEXT("paw missed"));return;}
-        if(Life->Pinned!=H)return;
-        if(!SawPaw||Life->InHand()){Fail(TEXT("missing paw windup"));return;}
-        Life->bForced=true;
+        if(Life->Cat.Pose!=7)return;
+        ImpactAt=Life->Cat.Start;
+        if(!SawPaw||ImpactAt+.001<ContactDue||!FMath::IsNearlyEqual(Life->Cat.Seconds,.50f,.01f))
+        {Fail(TEXT("mistimed paw strike"));return;}
+        if(!FMath::IsNearlyEqual(H->Health,ExpectedHealth,.1f)||FMath::Abs(Life->NextSwat-ImpactAt-2.)>.05)
+        {Fail(TEXT("wrong paw damage or cooldown"));return;}
         Next();break;
     case 5:
-        if(Duration<.56f)return;
-        if(!Life->Pinned){Fail(TEXT("early release"));return;}
+        // LaunchCharacter queues the impulse for the next movement update.
+        if(Life->Pinned){Fail(TEXT("grip in flight"));return;}
+        if(Duration>1.1f){Fail(TEXT("no airborne knockback"));return;}
+        if(!H->GetCharacterMovement()->IsFalling()||H->GetActorLocation().Z-Prior.Z<40.||
+           FVector::DotProduct(H->GetActorLocation()-Prior,Away)<300.)return;
         Shot(TEXT("Paw.png"));
+        UE_LOG(LogTemp,Display,TEXT("TD paw airborne height=%.1f distance=%.1f speed=%.1f"),
+            H->GetActorLocation().Z-Prior.Z,FVector::Dist2D(H->GetActorLocation(),Prior),H->GetVelocity().Size2D());
         Next();break;
     case 6:
-        if(Count==1&&Life->Pinned&&T-Life->LastEscape>.22)ServerStruggle(Life->NextGrip());
-        if(Duration>3.5f){Fail(TEXT("rescue failed"));return;}
-        if(Life->Pinned)return;
-        if(H->Health>93.f||Life->Protection.FindRef(H)<=T){Fail(TEXT("damage or grace"));return;}
+        if(Life->Pinned){Fail(TEXT("grip before landing"));return;}
+        if(T-ImpactAt>1.9){Fail(TEXT("paw landing timeout"));return;}
+        if(!H->GetCharacterMovement()->IsMovingOnGround())return;
+        Shot(TEXT("PawLand.png"));
+        UE_LOG(LogTemp,Display,TEXT("TD paw landed distance=%.1f flight=%.2f hp=%.1f"),
+            FVector::Dist2D(H->GetActorLocation(),Prior),T-ImpactAt,H->Health);
+        if(FVector::DotProduct(H->GetActorLocation()-Prior,Away)<550.||
+           FVector::Dist2D(H->GetActorLocation(),Prior)>1450.||!H->CanAct())
+        {Fail(TEXT("unsuccessful paw landing"));return;}
+        TestStep=45;Duration=0;break;
+    case 45:
+        if(Life->Pinned||!FMath::IsNearlyEqual(H->Health,ExpectedHealth,.1f)||
+           FMath::Abs(Life->NextSwat-ImpactAt-2.)>.05)
+        {Fail(TEXT("duplicate paw damage or grip"));return;}
+        if(T-ImpactAt<1.80||Duration<.15f)return;
+        if(Life->Cat.Pose==7||Life->Prey.Get()!=H||T>=Life->PressTime)
+        {Fail(TEXT("cat lost pursuit after swat"));return;}
+        UE_LOG(LogTemp,Display,TEXT("TD paw PASS launch, landing, no grip, pursuit and cooldown"));
+        Shot(TEXT("PawChase.png"));
+        if(Count==1){TestStep=46;Duration=0;break;}
+        TestStep=48;Duration=0;break;
+    case 46:
+        if(Duration>2.1){Fail(TEXT("missing second swat"));return;}
+        if(Life->Cat.Pose!=6)return;
+        if(Life->Cat.Start+0.001<Life->NextSwat){Fail(TEXT("early second swat"));return;}
+        TestStep=47;Duration=0;break;
+    case 47:
+        if(Life->Pinned||Life->Cat.Pose==7||!FMath::IsNearlyEqual(H->Health,ExpectedHealth,.1f))
+        {Fail(TEXT("dodge still hit"));return;}
+        if(Duration>1.4){Fail(TEXT("swat did not finish"));return;}
+        if(Life->Cat.Pose==6)
+        {
+            // Walk across the locked strike point with ordinary movement input.
+            H->AddMovementInput(FVector(0.,-1.,0.),1.f);
+            return;
+        }
+        if(Life->Cat.Pose!=9||FVector::Dist2D(H->GetActorLocation(),Life->PawPoint)<213.)
+        {Fail(TEXT("dodge failed to clear target"));return;}
+        UE_LOG(LogTemp,Display,TEXT("TD paw dodge PASS movement=%.1f"),FVector::Dist2D(H->GetActorLocation(),Life->PawPoint));
+        Shot(TEXT("PawDodge.png"));
+        TestStep=48;Duration=0;break;
+    case 48:
+        if(Reel){TestStep=-1;FPlatformMisc::RequestExit(false);return;}
+        Life->bForced=true;
         Warp(H,Bin,{0,90,0});
         if(!Grab()){Fail(TEXT("unique chip"));return;}
-        Next();break;
+        TestStep=6;Next();break;
     case 7:
         if(Duration<.65f)return;
         H->Interact();
@@ -253,8 +345,7 @@ void ATinyController::CheckHouse(float Dt)
         Next();break;
     case 8:
         if(Duration<.75f)return;
-        // Keep the previous rescuer out of the resident's cone until
-        // the subsequent team rescue. The second contract reuses pawns.
+        // Keep the teammate out of the resident's cone until the hand rescue.
         if(Count>1)Warp(Team[1],{-2800,-4900,125},{0,90,0});
         Begin(6);Next();break;
     case 9:

@@ -263,6 +263,20 @@ void UExplorerVisual::EvaluatePose(float Dt)
     const FVector Velocity = Hero->GetVelocity();
     const float Speed = Velocity.Size2D();
     const bool bAirborne = Hero->GetCharacterMovement()->IsFalling();
+    // The body trails the impulse, then the normal air/landing pose takes over.
+    // Only the swatted explorer reacts. The capsule and camera stay upright.
+    float Flinch=0.f;
+    if(bAirborne&&Speed>340.f&&!Hero->IsDown())
+    {
+        const auto* Manager=ADisasterManager::Find(GetWorld());
+        const auto* Life=Manager?Manager->Life.Get():nullptr;
+        if(Life&&Life->Cat.Pose==7&&Life->Threat(Hero,true)==1)
+        {
+            const float A=Life->Cat.Alpha(Life->Now());
+            Flinch=FMath::SmoothStep(0.f,.16f,A)*(1.f-FMath::SmoothStep(.35f,1.f,A));
+        }
+    }
+    const FVector LocalFlight=Hero->GetActorQuat().UnrotateVector(Velocity.GetSafeNormal2D());
     const float StandHeight = Hero->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
     // Work in actor space, with height measured from the soles, so the reach
     // follows the replicated prop even if the capsule changes mid-pickup.
@@ -373,6 +387,20 @@ void UExplorerVisual::EvaluatePose(float Dt)
         {
             const float Pitch = FMath::Clamp(FRotator::NormalizeAxis(Hero->GetBaseAimRotation().Pitch), -45.f, 45.f);
             Delta = FRotator(Pitch * .50f - Bend * 17.f+PinWeight*26.f+Cling*10.f, PinWeight*10.f*FMath::Sin(Rest*3.f), 0).Quaternion() * Delta;
+        }
+        if(Flinch>0.f)
+        {
+            static const FName HipL(TEXT("LeftUpLeg")),HipR(TEXT("RightUpLeg"));
+            static const FName KneeL(TEXT("LeftLeg")),KneeR(TEXT("RightLeg"));
+            const FName Part=Joints[Joint];
+            const bool ArmL=I==UpperArms[0]||I==Forearms[0]||I==Wrists[0];
+            const bool ArmR=I==UpperArms[1]||I==Forearms[1]||I==Wrists[1];
+            double Pitch=0.,Roll=0.;
+            if(TorsoMask[I]||Part==HeadName){Pitch=-LocalFlight.X*18.;Roll=LocalFlight.Y*15.;}
+            else if(Part==HipL||Part==HipR)Pitch=Part==HipL?16.:29.;
+            else if(Part==KneeL||Part==KneeR)Pitch=Part==KneeL?-21.:-9.;
+            else if(ArmL||ArmR){Pitch=13.;Roll=ArmL?29.:-29.;}
+            Delta=FRotator(Pitch*Flinch,0.,Roll*Flinch).Quaternion()*Delta;
         }
         if(GlideWeight>.001f)
         {

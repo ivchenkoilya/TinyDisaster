@@ -128,7 +128,8 @@ private:
     float CycleSeconds() const;
     void SetCat(uint8 Pose,const FVector& Target,float Duration,float Yaw);
     void ReleaseHold(double T);
-    void StartHold(ATinyCharacter* Hero,bool bHand,double T);
+    void StartHandHold(ATinyCharacter* Hero,double T);
+    void SwatPlayer(ATinyCharacter* Hero,double T);
     void LowerHand(double T);
     bool HuntResident(double T);
     bool ExposedPlayer(const ATinyCharacter* Hero,double T) const;
@@ -143,7 +144,7 @@ private:
     TWeakObjectPtr<ATinyCharacter> Quarry;
     FVector LastHumanSight=FVector::ZeroVector,LastAnimalSight=FVector::ZeroVector;
     double HumanDeadline=0.,HumanRetry=0.,HumanScan=0.,NextBeatCue=0.;
-    double NextAnimalScan=0.;
+    double NextAnimalScan=0.,NextSwat=0.;
     TArray<FVector> ReturnPath;
     bool bChasing=false;
     bool bStageRoutine=false;

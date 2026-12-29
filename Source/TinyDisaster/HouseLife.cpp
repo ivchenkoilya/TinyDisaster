@@ -91,7 +91,7 @@ void UHouseLife::ResetRound(ATinyState* State,double T)
     Protection.Reset();
     LastObservation=-1.;
     HumanThreat=AnimalThreat=0;
-    HumanDeadline=HumanRetry=HumanScan=NextAnimalScan=0.;
+    HumanDeadline=HumanRetry=HumanScan=NextAnimalScan=NextSwat=0.;
     bChasing=false;
     Quarry.Reset();
     ReturnPath.Reset();
@@ -326,7 +326,7 @@ void UHouseLife::Advance(float Dt)
             Observe(T);
             if(!bForced&&(bStageRoutine||!HuntResident(T)))Resident(T);
             if(!bForced||Alert.Kind!=EHouseEvent::Quiet)Schedule(State,T);
-            if(!bForced||(Pinned&&!InHand()))Animal(T);
+            if(!bForced)Animal(T);
             Physics(Dt,T);
         }
     }
@@ -363,7 +363,6 @@ FString UHouseLife::Warning(const FVector& P,bool English,bool& Urgent) const
     Urgent=false;
     auto L=[&](const TCHAR* RU,const TCHAR* EN){return FString(English?EN:RU);};
     if(InHand())return L(TEXT("Товарищ в руке жильца"),TEXT("Resident caught a teammate"));
-    if(Pinned)return L(TEXT("Товарищ под лапой"),TEXT("Teammate pinned"));
     if(Alert.Kind==EHouseEvent::Falling&&FVector::Dist2D(P,Alert.Focus)<2950.)
     {Urgent=true;return L(TEXT("Берегись сверху"),TEXT("Look up"));}
     if(Active(EHouseEvent::Wind)&&FVector::Dist2D(P,Fan())<11000&&!Sheltered(P))return L(TEXT("Шквал   ·   Присядьте  {0}"),TEXT("Wind   ·   Crouch  {0}"));

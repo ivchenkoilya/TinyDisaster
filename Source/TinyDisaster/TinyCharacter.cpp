@@ -320,6 +320,32 @@ void ATinyCharacter::ToggleView()
     bUseControllerRotationYaw=bFirstPerson || Carry;
     GetCharacterMovement()->bOrientRotationToMovement=!bUseControllerRotationYaw;
 }
+void ATinyCharacter::PawLaunch(FVector Velocity,double HitTime)
+{
+    if(!HasAuthority())return;
+    CatchUntil=0.;
+    JumpBuffer=0.f;
+    bGliding=false;
+    StopJumping();
+    LaunchCharacter(Velocity,true,true);
+    if(IsLocallyControlled())Tremor(6.f);
+    else if(IsPlayerControlled())ClientPawLaunch(Velocity,HitTime);
+    ForceNetUpdate();
+}
+
+void ATinyCharacter::ClientPawLaunch_Implementation(FVector Velocity,double HitTime)
+{
+    // Predict the authority's absolute launch on the autonomous pawn only.
+    // Never replay an old swipe after a correction, a grab or a respawn.
+    const auto* State=GetWorld()->GetGameState<ATinyState>();
+    if(HasAuthority()||!IsLocallyControlled()||!State||State->GetServerWorldTimeSeconds()-HitTime>.32||!CanAct())return;
+    JumpBuffer=0.f;
+    StopJumping();
+    if(!GetCharacterMovement()->IsFalling()||GetVelocity().Size2D()<Velocity.Size2D()*.86)
+        LaunchCharacter(Velocity,true,true);
+    Tremor(6.f);
+}
+
 void ATinyCharacter::ClientVacuumSeat_Implementation(int32 Slot,FVector Position)
 {
     if(Slot>=0)

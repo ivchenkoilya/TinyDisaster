@@ -41,12 +41,12 @@ bool UHouseLife::MakeStep(const FVector& Origin,const FVector& Goal,bool bCat,FV
     return false;
 }
 
-void UHouseLife::StartHold(ATinyCharacter* Hero,bool bHand,double T)
+void UHouseLife::StartHandHold(ATinyCharacter* Hero,double T)
 {
-    if(Pinned||!GetOwner()->HasAuthority()||!Suspect(Hero,!bHand)||!Hero->CanAct()||
+    if(Pinned||!GetOwner()->HasAuthority()||!Suspect(Hero,false)||!Hero->CanAct()||
         Hero->Casualty||Hero->GetActorLocation().Z>365.)return;
     Hero->Drop(false);
-    Hero->Harm(bHand?14.f:9.f);
+    Hero->Harm(14.f);
     if(Hero->IsDown())return;
     auto* Move=Hero->GetCharacterMovement();
     Move->StopMovementImmediately();
@@ -59,25 +59,16 @@ void UHouseLife::StartHold(ATinyCharacter* Hero,bool bHand,double T)
     const FVector At=Hero->GetActorLocation();
     // No lateral teleport to a fixed socket. The limb closes on the actual
     // capsule, and only the resident lifts it, vertically along a swept path.
-    if(bHand)
-    {
-        HandPoint=At;
-        OwnerTrip.Pose=16;
-        OwnerTrip.Seconds=8.f;
-        OwnerTrip.Start=T;
-        Cue(4,At);
-    }
-    else
-    {
-        PawPoint=At;
-        SetCat(7,Cat.Point(T),8.f,Cat.Yaw);
-        Cue(5,At);
-    }
+    HandPoint=At;
+    OwnerTrip.Pose=16;
+    OwnerTrip.Seconds=8.f;
+    OwnerTrip.Start=T;
+    Cue(4,At);
     if(!Hero->IsLocallyControlled())Hero->ClientVacuumSeat(-2,At);
-    MarkThreat(nullptr,!bHand,0);
+    MarkThreat(nullptr,false,0);
     Hero->ForceNetUpdate();
     Sync();
-    UE_LOG(LogTemp,Display,TEXT("TD capture seat=%d hand=%d at=%s"),Hero->Seat,int(bHand),*At.ToString());
+    UE_LOG(LogTemp,Display,TEXT("TD capture seat=%d hand=1 at=%s"),Hero->Seat,*At.ToString());
 }
 
 float UHouseLife::Lift(double T) const
@@ -197,7 +188,7 @@ bool UHouseLife::HuntResident(double T)
         if(Suspect(Hero,false)&&FVector::Dist(HandPoint,Hero->GetActorLocation())<218.&&
             ClearReach(OwnerTrip.To+FVector(0,0,1810),Hero->GetActorLocation(),32.))
         {
-            StartHold(Hero,true,T);
+            StartHandHold(Hero,T);
             if(InHand())return true;
         }
         FinishChase(T);

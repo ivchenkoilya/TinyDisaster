@@ -345,8 +345,8 @@ void ATinyHUD::DrawHUD()
     if(!State)return;
     const auto* Danger=ADisasterManager::Find(GetWorld());
     const auto* Home=Danger?Danger->Life.Get():nullptr;
-    const bool Paw=Home&&Home->Pinned==Hero;
-    const bool Trapped=Paw||(Danger&&Danger->IsTrapped(Hero));
+    const bool HeldByResident=Home&&Home->InHand()&&Home->Pinned==Hero;
+    const bool Trapped=HeldByResident||(Danger&&Danger->IsTrapped(Hero));
     const bool Nuts=State->Mission==3||State->Mission==7;
     const bool Locked=Home&&!Home->Window(State->Mission);
     const bool Complete=State->DeliveredMask==7;
@@ -451,16 +451,18 @@ void ATinyHUD::DrawHUD()
     if(Home&&!Trapped&&!Hero->IsDown())
     {
         int Active=0;
+        bool CatWindup=false;
         for(int I=0;I<2;++I)
         {
             const uint8 Stage=Home->Threat(Hero,I==1);
+            if(I==1&&Stage==2)CatWindup=true;
             const float Seen=Home->Awareness(Hero,I==1);
             if(!Stage&&Seen<.035f)continue;
             const float X=W-(70+104*Active++)*S,Y=65*S;
             const auto Tint=Stage==3?Sky:(Stage==1||Stage==2||Seen>.78f)?Red:Amber;
             Instinct::FPen{*this,Canvas,X,Y,S}.Track(I==1,Seen,Stage,Tint);
             const TCHAR* Status=Stage==1?Tr(TEXT("Погоня"),TEXT("Pursuit")):Stage==2?
-                Tr(TEXT("Уходи!"),TEXT("Dodge!")):Stage==3?Tr(TEXT("Ищет"),TEXT("Searching")):
+                (I?Tr(TEXT("Замах!"),TEXT("Swipe!")):Tr(TEXT("Уходи!"),TEXT("Dodge!"))):Stage==3?Tr(TEXT("Ищет"),TEXT("Searching")):
                 I?Tr(TEXT("Кот"),TEXT("Cat")):Tr(TEXT("Жилец"),TEXT("Resident"));
             Banner(Status,X,Y+40*S,1.02f,Tint,Dark);
         }
@@ -469,6 +471,11 @@ void ATinyHUD::DrawHUD()
         bool Urgent=false;
         FString Hint=Home->Warning(P,C->bEnglish,Urgent);
         if(Danger->DrawingIn(Hero))Hint=Tr(TEXT("Тяга пылесоса"),TEXT("Vacuum suction"));
+        if(CatWindup&&!Urgent)
+        {
+            Hint=Tr(TEXT("В сторону! Кот бьёт лапой"),TEXT("Sidestep the cat's swipe!"));
+            Urgent=true;
+        }
         if(!Hint.IsEmpty())Banner(FString::Format(*Hint,{C->KeyText(EKeys::LeftControl),C->KeyText(EKeys::F)}),W*.5f,42*S,1.14f,Urgent?Red:Amber,Dark);
     }
     auto Waypoint=[&](FVector Goal,const FString& Name,bool Caption,bool Track)
@@ -491,7 +498,7 @@ void ATinyHUD::DrawHUD()
         }
         if(Caption)Label(Name,XY.X,XY.Y-36*S,1.18f,Amber,true);
     };
-    if(Trapped&&!Paw)
+    if(Trapped&&!HeldByResident)
     {
         const int Bits=Danger->ContactMask()&3;
         const bool Open=Bits==3;
@@ -618,7 +625,7 @@ void ATinyHUD::DrawHUD()
     const auto* Nearby=Hero->Carry?nullptr:Pack->Nearest();
     auto Slot=[&](uint8 Id){return FString::FromInt(1+(Id==3&&Hero->bGliding?Pack->Cells.Find(3):Pack->WorkingSlot(Id)))+TEXT("    ");};
     const auto* Move=Hero->GetCharacterMovement();
-    if(Trapped)
+    if(HeldByResident)
     {
         const int Key=Danger->EscapeKey(Hero);
         const bool Free=Home->Escapes>=4;
@@ -628,8 +635,7 @@ void ATinyHUD::DrawHUD()
             Tr(TEXT("    Рывок вправо"),TEXT("    Twist right")):Tr(TEXT("    Освободиться"),TEXT("    Break free")));
         const float X=W*.5f,Y=.79f*H;
         DrawRect(Ink,X-158*S,Y,316*S,93*S);
-        Label(Home->InHand()?Tr(TEXT("В РУКЕ ЖИЛЬЦА"),TEXT("IN THE OWNER'S HAND")):
-            Tr(TEXT("ПОД ЛАПОЙ"),TEXT("UNDER THE PAW")),X,Y+13*S,1.13f,Amber,true);
+        Label(Tr(TEXT("В РУКЕ ЖИЛЬЦА"),TEXT("IN THE OWNER'S HAND")),X,Y+13*S,1.13f,Amber,true);
         Label(Action,X,Y+42*S,1.55f,White,true);
         for(int I=0;I<4;++I)DrawRect(I<Home->Escapes?Amber:Sky.CopyWithNewOpacity(.27f),X+(-158+80*I)*S,Y+89*S,76*S,4*S);
         return;

@@ -428,6 +428,21 @@ void UHouseLife::Visuals(float Dt,double T)
     {
         if(Cat.Pose==4||Cat.Pose==6||Cat.Pose==7)
             CatArt->Contact(Bengal->GetComponentTransform().InverseTransformPosition(PawPoint));
+        // Use the already replicated threat to look at the correct player.
+        // The gaze can follow a dodge without retargeting the committed paw.
+        FVector LookPoint=FVector::ZeroVector;
+        if(AnimalThreat)
+        {
+            for(TActorIterator<ATinyCharacter> It(GetWorld());It;++It)
+            {
+                const uint8 AlertLevel=Threat(*It,true);
+                if(AlertLevel!=1&&AlertLevel!=2)continue;
+                const FVector AimPoint=It->GetActorLocation()+FVector(0.,0.,44.)+It->GetVelocity()*.042;
+                LookPoint=Bengal->GetComponentTransform().InverseTransformPosition(AimPoint);
+                break;
+            }
+        }
+        CatArt->LookAt(LookPoint);
         CatArt->Animate(Dt,float(T),Cat.Speed(),Cat.Pose,Cat.Alpha(T));
     }
     const bool Rumble=(Cat.Pose==2||Cat.Pose==3)&&!bInMenu;
@@ -466,7 +481,7 @@ void UHouseLife::Cue_Implementation(uint8 Index,FVector_NetQuantize Point)
 {
     if(GetNetMode()==NM_DedicatedServer)return;
     static const TCHAR* Names[]={TEXT("HouseStep1"),TEXT("HouseStep2"),TEXT("DoorOpen"),TEXT("HouseCloth"),
-        TEXT("SeatCreak"),TEXT("CatCall"),TEXT("HouseFall"),TEXT("CatPurr"),TEXT("SwitchOn"),TEXT("HouseRumble")};
+        TEXT("SeatCreak"),TEXT("CatCall"),TEXT("HouseFall"),TEXT("CatPurr"),TEXT("SwitchOn"),TEXT("HouseRumble"),TEXT("Land")};
     if(Index>=UE_ARRAY_COUNT(Names))return;
     auto* Clip=TinyAudio::Find(Names[Index]);
     if(!Clip)return;

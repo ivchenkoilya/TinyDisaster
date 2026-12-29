@@ -46,7 +46,7 @@ void UHouseLife::SetCat(uint8 Pose,const FVector& Target,float Duration,float Ya
 bool UHouseLife::Help(const ATinyCharacter* Hero) const
 {
     if(!IsValid(Pinned)||!Hero)return false;
-    const FVector Reach=InHand()?HandPoint:Pinned->GetActorLocation();
+    const FVector Reach=HandPoint;
     return !Robot()->IsTrapped(Hero)&&Hero!=Pinned&&Hero->CanAct()&&!Hero->Carry&&!Hero->Casualty&&
         FVector::DistSquared(Hero->GetActorLocation(),Reach)<565.*565.&&
         !GetWorld()->LineTraceTestByObjectType(Hero->GetActorLocation(),Reach,
@@ -66,10 +66,7 @@ void UHouseLife::ReleaseHold(double T)
         Pinned->ForceNetUpdate();
     }
     Pinned=nullptr;Escapes=0;
-    if(OwnerTrip.Pose==16){FinishChase(T);return;}
-    Prey.Reset();MarkThreat(nullptr,true,0);
-    SafeUntil=T+7.5;
-    SetCat(9,Cat.Point(T),3.4f,Cat.Yaw+34);
+    if(OwnerTrip.Pose==16)FinishChase(T);
 }
 bool UHouseLife::Rescue(ATinyCharacter* Hero)
 {
@@ -77,7 +74,7 @@ bool UHouseLife::Rescue(ATinyCharacter* Hero)
     if(Help(Hero))
     {
         Protection.Add(Hero,Now()+10.);
-        if(InHand())LowerHand(Now());else ReleaseHold(Now());
+        LowerHand(Now());
         return true;
     }
     if(Pinned!=Hero)return false;
@@ -97,8 +94,7 @@ void UHouseLife::BreakHold(ATinyCharacter* Hero,int Key)
     {
         Hero->Tremor(4);
         if(Escapes<3)++Escapes;
-        else if(InHand())LowerHand(Now());
-        else ReleaseHold(Now());
+        else LowerHand(Now());
     }
     else if(Escapes>0)--Escapes;
     Sync();
@@ -117,18 +113,66 @@ void UHouseLife::YieldToVacuum(FVector Center)
         SetCat(1,Dest,1.04f,(Dest-P).Rotation().Yaw);return;
     }
 }
+void UHouseLife::SwatPlayer(ATinyCharacter* Hero,double T)
+{
+    // The right forepaw sweeps forward and across the cat. Probe with the
+    // player's capsule, favouring a clear arc over a throw into a chair leg.
+    // CharacterMovement still resolves all actual contacts during flight.
+    const FVector At=Hero->GetActorLocation();
+    const FVector Origin=Cat.Point(T);
+    const FVector Away=(At-Origin).GetSafeNormal2D(UE_SMALL_NUMBER,FRotator(0,Cat.Yaw,0).Vector());
+    const auto* Body=Hero->GetCapsuleComponent();
+    const FCollisionShape Shape=FCollisionShape::MakeCapsule(Body->GetScaledCapsuleRadius(),Body->GetScaledCapsuleHalfHeight()-1.f);
+    FCollisionQueryParams Filter(SCENE_QUERY_STAT(PawArc),false,Hero);
+    if(Hero->Carry)Filter.AddIgnoredActor(Hero->Carry.Get());
+    constexpr double Speed=1120.,LiftSpeed=405.;
+    const double Gravity=FMath::Max(1.,-double(Hero->GetCharacterMovement()->GetGravityZ()));
+    const double Flight=FMath::Min(1.,2.*LiftSpeed/Gravity);
+    FVector Launch=Away*Speed+FVector(0,0,LiftSpeed);
+    double Best=-1.;
+    for(float SwatYaw:{-24.f,-10.f,-43.f,7.f,29.f,-60.f,55.f})
+    {
+        const FVector Velocity=Away.RotateAngleAxis(SwatYaw,FVector::UpVector)*Speed+FVector(0,0,LiftSpeed);
+        FVector From=At;
+        double Clearance=1.;
+        constexpr int32 Steps=6;
+        for(int32 I=1;I<=Steps;++I)
+        {
+            const double Time=Flight*I/Steps;
+            const FVector To=At+Velocity*Time-FVector(0,0,.5*Gravity*Time*Time);
+            FHitResult Hit;
+            if(GetWorld()->SweepSingleByChannel(Hit,From,To,FQuat::Identity,ECC_Pawn,Shape,Filter))
+            {
+                Clearance=(I-1.+Hit.Time)/Steps;
+                break;
+            }
+            From=To;
+        }
+        if(Clearance>Best){Best=Clearance;Launch=Velocity;}
+        if(Best>.96)break;
+    }
+
+    Hero->Drop(false);
+    Hero->Harm(9.f);
+    Hero->PawLaunch(Launch,T);
+    NextSwat=T+2.;
+    // Keep tracking the moving toy without granting a second hit on landing.
+    // This cooldown only gates the paw. Protection would also hide the hero.
+    PressTime=FMath::Max(PressTime,T+1.95);
+    LastAnimalSight=At;
+    NextAnimalScan=T+3.1;
+    MarkThreat(Hero,true,1);
+    SetCat(7,Origin,.50f,Cat.Yaw);
+    Cue(10,At);
+    UE_LOG(LogTemp,Display,TEXT("TD paw hit seat=%d launch=%s clearance=%.2f"),Hero->Seat,*Launch.ToString(),Best);
+}
+
 void UHouseLife::Animal(double T)
 {
-    if(Cat.Pose==7)
-    {
-        if(!IsValid(Pinned)||!Pinned->GetController()||Pinned->IsDown()||T>=Cat.End())
-        {
-            if(IsValid(Pinned)&&T>=Cat.End())Pinned->Harm(9.f);
-            ReleaseHold(T);
-        }
-        return;
-    }
-    if(T<NextSense)return;
+    if(Cat.Pose==7&&T<Cat.End())return;
+    // Poll sight at the usual rate, but resolve the brief contact on the first
+    // game frame crossing .76 so the visible paw and the launch stay together.
+    if(Cat.Pose!=6&&T<NextSense)return;
     NextSense=T+.105;
     const FVector P=Cat.Point(T);
     const bool Alerted=Active(EHouseEvent::Alert);
@@ -143,11 +187,12 @@ void UHouseLife::Animal(double T)
     {
         if(Cat.Alpha(T)<.76f)return;
         auto* Hero=Prey.Get();
-        if(!Pinned&&Suspect(Hero,true)&&FVector::Dist(PawPoint,Hero->GetActorLocation())<213.&&
+        if(!Pinned&&T>=NextSwat&&Suspect(Hero,true)&&Hero->CanAct()&&!Hero->Casualty&&
+            Hero->GetActorLocation().Z<=365.&&FVector::Dist(PawPoint,Hero->GetActorLocation())<213.&&
             ClearReach(P+FVector(0,0,510),Hero->GetActorLocation(),28.))
         {
-            StartHold(Hero,false,T);
-            if(Pinned)return;
+            SwatPlayer(Hero,T);
+            return;
         }
         Withdraw();return;
     }
@@ -182,7 +227,7 @@ void UHouseLife::Animal(double T)
         const FVector Dir=D.GetSafeNormal2D(UE_SMALL_NUMBER,FRotator(0,Cat.Yaw,0).Vector());
         const float Yaw=float(Dir.Rotation().Yaw);
         const bool Reachable=Visible&&LastAnimalSight.Z<=365.&&Hero->CanAct()&&!Hero->Casualty;
-        if(Reachable&&D.Size2D()>=375.&&D.Size2D()<=1050.&&
+        if(Reachable&&T>=NextSwat&&D.Size2D()>=375.&&D.Size2D()<=1050.&&
             ClearReach(P+FVector(0,0,510),LastAnimalSight,28.))
         {
             PawPoint=LastAnimalSight;

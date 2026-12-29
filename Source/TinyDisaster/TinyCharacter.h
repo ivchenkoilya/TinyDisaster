@@ -58,6 +58,7 @@ public:
     bool UseGear(uint8 Id);
     void WindEffort(float Cost);
     void Harm(float Damage,FVector Impact=FVector::ZeroVector);
+    void PawLaunch(FVector Velocity,double HitTime);
     void Recover(bool bRespawn);
     ATinyCharacter* RescueTarget() const;
     UFUNCTION(Server,Reliable) void ServerShoulder();
@@ -83,6 +84,7 @@ private:
     UPROPERTY(Replicated) bool bExhausted=false;
     UFUNCTION() void OnRep_Carrier();
     UFUNCTION() void Struck(UPrimitiveComponent* Body,AActor* Other,UPrimitiveComponent* OtherBody,FVector Impulse,const FHitResult& Hit);
+    UFUNCTION(Client,Reliable) void ClientPawLaunch(FVector Velocity,double HitTime);
     UFUNCTION(Client,Reliable) void ClientReseat(FVector Position);
     UFUNCTION(Server,Reliable) void ServerGetUp();
     void Die();
