@@ -328,7 +328,7 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
     if(ObjectGrip&&!Catch&&Grip>0.f&&Skin->MorphTargetWeights.IsValidIndex(Shape))
     {
         // A spoon needs a lighter pinch than the drawer's broad handle.
-        const float Curl=Pose==KitchenVisit::Eat?.84f:1.f;
+        const float Curl=Pose==KitchenVisit::Eat?.78f:KitchenVisit::Dish(Pose)?.90f:1.f;
         Skin->MorphTargetWeights[Shape]=Curl*FMath::SmoothStep(.66f,1.f,GripWeight);
         Skin->ActiveMorphTargets.Add(Skin->GetSkinnedAsset()->GetMorphTargets()[Shape].Get(),Shape);
     }
@@ -350,8 +350,8 @@ void FResidentVisual::Animate(float Delta,float Time,float Speed,int32 Pose,floa
             // the rim. Offset the palm outwards to clear the inner wall.
             const FVector Offset(-3.4,-2.35,11.5);
             const FVector Loop=HandPoint-GripAxis.RotateVector(Offset)*(6480./178.);
-            HandAxis=FQuat(FVector::UpVector,FMath::DegreesToRadians(28.))*GripAxis;
-            HandPoint=Loop+HandAxis.RotateVector(Offset)*(6480./178.)+(Loop-Targets[0]).GetSafeNormal2D()*73.;
+            HandAxis=FQuat(FVector::UpVector,FMath::DegreesToRadians(42.))*GripAxis;
+            HandPoint=Loop+HandAxis.RotateVector(Offset)*(6480./178.)+(Loop-Targets[0]).GetSafeNormal2D()*136.-FVector(0,0,24);
         }
         const FVector Tip=Skin->GetAttachParent()->GetComponentTransform().InverseTransformPosition(HandPoint)*(178./6480.);
         // Measurements from the weighted SK_Resident hand vertices. Use

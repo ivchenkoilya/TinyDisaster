@@ -34,13 +34,15 @@ def mul(a,b,y,p=''):
     wire(a,v,'A',p)
     wire(b,v,'B')
     return v
+usage_only='-TDUsageOnly' in u.SystemLibrary.get_command_line()
 custom={}
 for label,tint,roughness,source in [
  ('Stone',(.58,.64,.62),.43,'Plaster'),('Quartz',(.95,.91,.82),.27,'Plaster'),
  ('Sage',(.16,.337,.29),.36,'Wood'),('Olive',(.27,.309,.062),.38,'Plaster'),
  ('Red',(.73,.048,.017),.26,'Plaster'),('Glassware',(.29,.58,.62),.115,None),
- ('Pool',(.053,.273,.32),.087,None),('Burner',(.21,.045,.018),.26,None),
+ ('Pool',(.039,.269,.351),.126,None),('Burner',(.21,.045,.018),.26,None),
  ('Fog',(.81,.87,.92),.7,None),('View',(.95,.87,.82),.48,None)]:
+    if usage_only:continue
     if '-TDWaterOnly' in u.SystemLibrary.get_command_line() and label!='Pool':
         custom[label]=lib.load_asset(folder+'/M_'+label)
         continue
@@ -64,26 +66,24 @@ for label,tint,roughness,source in [
             props(m,two_sided=True,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,translucency_lighting_mode=u.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
             if label=='Pool':
                 props(m,screen_space_reflections=True)
-                # Two crossing short waves in world space break up reflections.
-                # Independent phases keep ripples moving as the footprint grows.
+                # Opposing wave trains on the same UVs. No per-frame render targets.
                 pos=node('WorldPosition',-2540,1370)
-                clock=node('Time',-2570,1880)
-                def ripple(direction,speed,y):
-                    phase=node('DotProduct',-1910,y)
-                    wire(pos,phase,'A')
-                    wire(col(direction,y+130),phase,'B')
-                    scroll=node('Add',-1430,y)
-                    wire(phase,scroll,'A')
-                    wire(mul(clock,value(speed,y+330),y+188),scroll,'B')
-                    osc=node('Sine',-1100,y,period=1.)
-                    wire(scroll,osc,'')
-                    return osc
-                nx=ripple((.0038,.0091,.0008),-.95,2360)
-                ny=ripple((-.0052,.0025,.0011),.60,3060)
-                # Tangent-space micro-normal. One add for each XY contribution.
-                n=node('Add',-445,2170)
-                wire(mul(nx,col((.077,.037,0.),2110),2080),n,'A')
-                wire(mul(ny,col((-.034,.065,1.),2430),2600),n,'B')
+                tex=u.load_object(None,'/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n.water_n')
+                assert tex
+                print('TD_WATER_NORMAL',tex.get_editor_property('compression_settings'))
+                def ripple(tile,x,y,row):
+                    coord=node('TextureCoordinate',-2420,row,u_tiling=tile,v_tiling=tile)
+                    pan=node('Panner',-2050,row,speed_x=x,speed_y=y)
+                    wire(coord,pan,'Coordinate')
+                    n=node('TextureSample',-1610,row,texture=tex,sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+                    wire(pan,n,'UVs')
+                    return n
+                a=ripple(.72,.041,-.112,2120)
+                b=ripple(1.37,-.09,.062,2630)
+                combined=node('Add',-1140,2260)
+                wire(a,combined,'A','RGB')
+                wire(b,combined,'B','RGB')
+                n=mul(combined,col((.43,.43,1.),2670),2330)
                 unit=node('Normalize',-201,2170)
                 wire(n,unit,'')
                 send(unit,'NORMAL')
@@ -103,7 +103,7 @@ for label,tint,roughness,source in [
 
     assert lib.save_loaded_asset(m,False)
     print('TD_KITCHEN_MATERIAL',label)
-if '-TDMaterialsOnly' not in u.SystemLibrary.get_command_line():
+if not usage_only and '-TDMaterialsOnly' not in u.SystemLibrary.get_command_line():
     for path in sorted(base.glob('SM_*.fbx')):
         name=path.stem[3:]
         if '-TDWaterOnly' in u.SystemLibrary.get_command_line() and name!='Puddle':continue
@@ -149,6 +149,13 @@ if '-TDMaterialsOnly' not in u.SystemLibrary.get_command_line():
         exp={'Puddle':1000,'Casework':6975,'Galley':8925,'OpenPlan':8712,'Contact':8712,'Dining':3567,'Pantry':8062,'Appliances':7925}
         if name in exp:assert abs(obj.get_bounds().box_extent.x/exp[name]-1.)<.015,(name,'unexpected scale')
         assert lib.save_loaded_asset(obj,False)
+# Explicit flags are required in cooked builds, which cannot compile new permutations.
+for path in [folder+'/M_'+key for key in ('Stone','View','Sage','Olive','Red')]+['/Game/Gear/M_Gear_Cloth','/Game/Gear/M_Gear_Gold']:
+    surface=lib.load_asset(path)
+    assert surface,path
+    mel.set_material_usage(surface,u.MaterialUsage.MATUSAGE_NANITE)
+    assert lib.save_loaded_asset(surface,False)
+    print('TD_KITCHEN_USAGE',path)
 # Whole-room sections are costly in the non-Nanite virtual shadow marking pass.
 # Keep exact fallback triangles for capsule sweeps and individual grout seams.
 for name in ('Galley','Dining'):
